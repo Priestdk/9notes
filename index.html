@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Noter</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#2f6fed">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">Noter</div>
+    <button class="new-note" id="newNote">+ Ny note</button>
+    <nav>
+      <button class="nav-item active" data-view="notes">Alle noter <span class="count" id="noteCount"></span></button>
+      <button class="nav-item" data-view="tasks">Opgaver <span class="count" id="taskCount"></span></button>
+    </nav>
+  </aside>
+
+  <!-- Noter -->
+  <section class="note-list" id="noteListPane">
+    <header class="pane-header">Alle noter</header>
+    <ul id="noteList"></ul>
+  </section>
+
+  <main class="editor-pane" id="editorPane">
+    <div class="toolbar" id="toolbar">
+      <select id="blockStyle" title="Tekststil">
+        <option value="p">Normal</option>
+        <option value="h1">Overskrift 1</option>
+        <option value="h2">Overskrift 2</option>
+        <option value="h3">Overskrift 3</option>
+        <option value="h4">Overskrift 4</option>
+      </select>
+      <button data-cmd="bold" title="Fed (⌘B)"><b>F</b></button>
+      <button data-cmd="italic" title="Kursiv (⌘I)"><i>K</i></button>
+      <button data-cmd="underline" title="Understreget (⌘U)"><u>U</u></button>
+      <button data-cmd="insertUnorderedList" title="Punktopstilling">• Liste</button>
+      <button data-cmd="insertOrderedList" title="Nummereret liste">1. Liste</button>
+      <span class="spacer"></span>
+      <button id="deleteNote" class="danger" title="Slet note">Slet</button>
+    </div>
+    <div id="editor" class="editor" contenteditable="true" spellcheck="true"></div>
+    <div id="emptyEditor" class="empty">Ingen note valgt. Tryk “+ Ny note”.</div>
+  </main>
+
+  <!-- Opgaver -->
+  <main class="tasks-pane" id="tasksPane" hidden>
+    <header class="pane-header">Opgaver</header>
+    <form id="taskForm">
+      <input id="taskInput" placeholder="Tilføj opgave og tryk Enter" autocomplete="off">
+    </form>
+    <ul id="openTasks" class="task-list"></ul>
+    <details id="doneSection">
+      <summary>Færdige <span id="doneCount"></span></summary>
+      <ul id="doneTasks" class="task-list"></ul>
+    </details>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

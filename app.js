@@ -237,7 +237,8 @@ function cleanHtml(html) {
   return div.innerHTML;
 }
 
-let saveTimer;
+let saveTimer = null;
+let pendingNote = null;
 function scheduleSave() {
   const note = notes.find((n) => n.id === currentId);
   if (!note) return;
@@ -245,7 +246,17 @@ function scheduleSave() {
   note.html = cleanHtml(editor.innerHTML);
   note.updatedAt = Date.now();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { save('notes', note); renderNoteList(); }, 300);
+  pendingNote = note;
+  saveTimer = setTimeout(() => { flushSave(); renderNoteList(); }, 300);
+}
+
+// Gemmer en ventende note med det samme (fx før en automatisk opdatering).
+function flushSave() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const note = pendingNote;
+  pendingNote = null;
+  return note ? save('notes', note) : Promise.resolve();
 }
 
 function updatePinButton() {
@@ -565,14 +576,39 @@ function wireEvents() {
 /* ---------- Opdateringsbesked ----------
  * Et fingeraftryk af appens filer gemmes. Er det ændret siden sidste start,
  * vises en diskret besked, der forsvinder ved første klik eller tastetryk. */
+let loadedVersion = null;
+
+async function fingerprint(cacheMode) {
+  const files = ['index.html', 'app.js', 'style.css'];
+  const texts = await Promise.all(files.map((f) =>
+    fetch(f, { cache: cacheMode }).then((r) => {
+      if (!r.ok) throw new Error(`${f}: ${r.status}`);
+      return r.text();
+    })));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0')));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* Et app-vindue står ofte åbent i dagevis. Når brugeren forlader vinduet,
+ * tjekkes serveren; er der en ny version, genindlæses appen i baggrunden. */
+let lastUpdateCheck = 0;
+async function reloadIfUpdated() {
+  if (!loadedVersion || Date.now() - lastUpdateCheck < 60_000) return;
+  lastUpdateCheck = Date.now();
+  try {
+    if (await fingerprint('no-cache') === loadedVersion) return;
+    // Et tekstfelt i gang med at blive redigeret ville miste teksten: prøv næste gang.
+    if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { lastUpdateCheck = 0; return; }
+    await flushSave();
+    location.reload();
+  } catch { /* offline: prøv næste gang */ }
+}
+
 async function checkForNewVersion() {
   try {
-    const files = ['index.html', 'app.js', 'style.css'];
     // force-cache: samme kopi som den, der netop er indlæst.
-    const texts = await Promise.all(files.map((f) =>
-      fetch(f, { cache: 'force-cache' }).then((r) => r.text())));
-    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0')));
-    const version = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const version = await fingerprint('force-cache');
+    loadedVersion = version;
     const previous = localStorage.getItem('appVersion');
     localStorage.setItem('appVersion', version);
     if (!previous || previous === version) return;
@@ -601,6 +637,10 @@ async function start() {
     navigator.serviceWorker.register('sw.js');
   }
   checkForNewVersion();
+  window.addEventListener('blur', reloadIfUpdated);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') reloadIfUpdated();
+  });
 }
 
 start();

@@ -297,6 +297,30 @@ function wireEvents() {
   });
 }
 
+/* ---------- Opdateringsbesked ----------
+ * Et fingeraftryk af appens filer gemmes. Er det ændret siden sidste start,
+ * vises en diskret besked, der forsvinder ved første klik eller tastetryk. */
+async function checkForNewVersion() {
+  try {
+    const files = ['index.html', 'app.js', 'style.css'];
+    // force-cache: samme kopi som den, der netop er indlæst.
+    const texts = await Promise.all(files.map((f) =>
+      fetch(f, { cache: 'force-cache' }).then((r) => r.text())));
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0')));
+    const version = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const previous = localStorage.getItem('appVersion');
+    localStorage.setItem('appVersion', version);
+    if (!previous || previous === version) return;
+    const banner = $('updateBanner');
+    banner.hidden = false;
+    const hide = () => {
+      banner.hidden = true;
+      ['pointerdown', 'keydown'].forEach((t) => document.removeEventListener(t, hide, true));
+    };
+    ['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, hide, true));
+  } catch { /* fx offline første gang: ingen besked */ }
+}
+
 /* ---------- Start ---------- */
 async function start() {
   db = await openDB();
@@ -310,6 +334,7 @@ async function start() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js');
   }
+  checkForNewVersion();
 }
 
 start();

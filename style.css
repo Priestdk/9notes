@@ -11,6 +11,14 @@ body.tasks-view { grid-template-columns: 200px 1fr; }
 [hidden] { display: none !important; }
 button { font: inherit; cursor: pointer; }
 
+/* Opdateringsbesked: lille, øverst i midten, over alt andet. */
+.update-banner {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10;
+  padding: 6px 14px; border-radius: 999px;
+  background: #eaf0fe; color: #1f4fbf; font-size: 13px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .12); pointer-events: none;
+}
+
 /* Sidebar */
 .sidebar { background: #f4f5f7; border-right: 1px solid #e3e4e8; padding: 16px 10px; }
 .brand { font-weight: 700; font-size: 16px; padding: 0 8px 14px; }

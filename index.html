@@ -16,8 +16,10 @@
     <div class="brand">9Notes</div>
     <button class="new-note" id="newNote">+ Ny note</button>
     <nav>
-      <button class="nav-item active" data-view="notes">Alle noter <span class="count" id="noteCount"></span></button>
-      <button class="nav-item" data-view="tasks">Opgaver <span class="count" id="taskCount"></span></button>
+      <button class="nav-item active" id="notesNav">Alle noter <span class="count" id="noteCount"></span></button>
+      <div class="nav-heading">Opgavelister</div>
+      <div id="listNav"></div>
+      <button class="nav-add" id="newList">+ Ny liste</button>
     </nav>
   </aside>
 
@@ -50,7 +52,10 @@
 
   <!-- Opgaver -->
   <main class="tasks-pane" id="tasksPane" hidden>
-    <header class="pane-header">Opgaver</header>
+    <header class="pane-header list-header">
+      <input id="listName" class="list-name" title="Klik for at omdøbe listen" autocomplete="off" spellcheck="false">
+      <button id="deleteList" class="danger" title="Slet listen og dens opgaver">Slet liste</button>
+    </header>
     <form id="taskForm">
       <input id="taskInput" placeholder="Tilføj opgave og tryk Enter" autocomplete="off">
     </form>

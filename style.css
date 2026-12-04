@@ -34,6 +34,28 @@ button { font: inherit; cursor: pointer; }
 .nav-item:hover { background: #e8e9ee; }
 .nav-item.active { background: #dde6fb; color: #1f4fbf; font-weight: 600; }
 .count { color: #8a8d96; font-weight: 400; }
+.nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-heading {
+  margin: 18px 8px 4px; font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .04em; color: #8a8d96;
+}
+.nav-add {
+  width: 100%; padding: 6px 8px; border: 0; border-radius: 6px;
+  background: none; color: #6b6e76; text-align: left;
+}
+.nav-add:hover { background: #e8e9ee; color: #1d1d1f; }
+
+/* Opgavelistens navn: ligner en overskrift, kan redigeres ved klik. */
+.list-header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; }
+.list-name {
+  flex: 1; max-width: 600px; padding: 4px 6px; margin-left: -6px;
+  border: 1px solid transparent; border-radius: 6px;
+  font: inherit; font-weight: 600; background: none; outline: none;
+}
+.list-name:hover { border-color: #e3e4e8; }
+.list-name:focus { border-color: #2f6fed; }
+.list-header .danger { border: 0; background: none; color: #c0392b; padding: 4px 9px; border-radius: 5px; }
+.list-header .danger:hover { background: #f0f1f4; }
 
 /* Note list */
 .note-list { border-right: 1px solid #e3e4e8; overflow-y: auto; }

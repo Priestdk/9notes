@@ -5,17 +5,31 @@
  * rigtig sletning), så synkronisering kan tilføjes senere uden datamigrering. */
 // Databasens interne navn beholdes, så eksisterende noter ikke forsvinder.
 const DB_NAME = 'noter';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2: opgavelister ('lists'); opgaver får listId
 let db;
 
 function openDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore('notes', { keyPath: 'id' });
-      req.result.createObjectStore('tasks', { keyPath: 'id' });
+      for (const name of ['notes', 'tasks', 'lists']) {
+        if (!req.result.objectStoreNames.contains(name)) {
+          req.result.createObjectStore(name, { keyPath: 'id' });
+        }
+      }
     };
-    req.onsuccess = () => resolve(req.result);
+    // Et andet 9Notes-vindue med en ældre version holder databasen åben.
+    req.onblocked = () => {
+      const banner = $('updateBanner');
+      banner.textContent = 'Luk de andre 9Notes-vinduer for at opdatere';
+      banner.hidden = false;
+    };
+    req.onsuccess = () => {
+      const d = req.result;
+      // En nyere version i et andet vindue vil opgradere: giv slip og genindlæs.
+      d.onversionchange = () => { d.close(); location.reload(); };
+      resolve(d);
+    };
     req.onerror = () => reject(req.error);
   });
 }
@@ -39,7 +53,9 @@ function newRecord(fields) {
 /* ---------- Tilstand ---------- */
 let notes = [];
 let tasks = [];
+let lists = [];
 let currentId = null;
+let currentListId = localStorage.getItem('currentList');
 let view = 'notes';
 
 const $ = (id) => document.getElementById(id);
@@ -52,9 +68,81 @@ function setView(v) {
   $('noteListPane').hidden = v !== 'notes';
   $('editorPane').hidden = v !== 'notes';
   $('tasksPane').hidden = v !== 'tasks';
-  document.querySelectorAll('.nav-item').forEach((b) =>
-    b.classList.toggle('active', b.dataset.view === v));
-  if (v === 'tasks') $('taskInput').focus();
+  $('notesNav').classList.toggle('active', v === 'notes');
+  renderLists();
+  if (v === 'tasks') { renderTasks(); $('taskInput').focus(); }
+}
+
+/* ---------- Opgavelister ---------- */
+const liveLists = () =>
+  lists.filter((l) => !l.deleted).sort((a, b) => a.createdAt - b.createdAt);
+
+function renderLists() {
+  const nav = $('listNav');
+  nav.innerHTML = '';
+  for (const l of liveLists()) {
+    const open = tasks.filter((t) => t.listId === l.id && !t.deleted && !t.done).length;
+    const b = document.createElement('button');
+    b.className = 'nav-item' + (view === 'tasks' && l.id === currentListId ? ' active' : '');
+    b.dataset.listId = l.id;
+    const name = document.createElement('span'); name.className = 'nav-name'; name.textContent = l.name;
+    const count = document.createElement('span'); count.className = 'count'; count.textContent = open || '';
+    b.append(name, count);
+    nav.append(b);
+  }
+}
+
+function openList(id) {
+  currentListId = id;
+  localStorage.setItem('currentList', id);
+  setView('tasks');
+}
+
+async function createList() {
+  const list = newRecord({ name: 'Ny liste' });
+  lists.push(list);
+  openList(list.id);
+  $('listName').focus();
+  $('listName').select();
+  await save('lists', list);
+}
+
+async function renameList() {
+  const list = lists.find((l) => l.id === currentListId);
+  const name = $('listName').value.trim();
+  if (!list || !name || name === list.name) { $('listName').value = list ? list.name : ''; return; }
+  Object.assign(list, { name, updatedAt: Date.now() });
+  await save('lists', list);
+  renderLists();
+}
+
+async function deleteList() {
+  const list = lists.find((l) => l.id === currentListId);
+  if (!list || !confirm(`Slet listen "${list.name}" og alle dens opgaver?`)) return;
+  const now = Date.now();
+  Object.assign(list, { deleted: true, updatedAt: now });
+  await save('lists', list);
+  for (const t of tasks.filter((x) => x.listId === list.id && !x.deleted)) {
+    Object.assign(t, { deleted: true, updatedAt: now });
+    await save('tasks', t);
+  }
+  const next = liveLists()[0];
+  if (next) openList(next.id); else setView('notes');
+}
+
+/* Første start med lister: opret "Opgaver" og flyt opgaver uden liste ind i den. */
+async function ensureLists() {
+  if (!liveLists().length) {
+    const list = newRecord({ name: 'Opgaver' });
+    lists.push(list);
+    await save('lists', list);
+  }
+  const first = liveLists()[0];
+  for (const t of tasks.filter((x) => !x.listId)) {
+    Object.assign(t, { listId: first.id, updatedAt: Date.now() });
+    await save('tasks', t);
+  }
+  if (!liveLists().some((l) => l.id === currentListId)) currentListId = first.id;
 }
 
 /* ---------- Noter ---------- */
@@ -188,14 +276,16 @@ function setBlock(tag) {
 
 /* ---------- Opgaver ---------- */
 function renderTasks() {
-  const live = tasks.filter((t) => !t.deleted);
+  const list = lists.find((l) => l.id === currentListId);
+  $('listName').value = list ? list.name : '';
+  const live = tasks.filter((t) => !t.deleted && t.listId === currentListId);
   const open = live.filter((t) => !t.done).sort((a, b) => a.createdAt - b.createdAt);
   const done = live.filter((t) => t.done).sort((a, b) => b.updatedAt - a.updatedAt);
   fillTaskList($('openTasks'), open);
   fillTaskList($('doneTasks'), done);
   $('doneCount').textContent = done.length ? `(${done.length})` : '';
   $('doneSection').hidden = done.length === 0;
-  $('taskCount').textContent = open.length || '';
+  renderLists();
 }
 
 function fillTaskList(ul, items) {
@@ -227,8 +317,17 @@ function wireEvents() {
   $('newNote').addEventListener('mousedown', (e) => e.preventDefault());
   $('newNote').addEventListener('click', createNote);
   $('deleteNote').addEventListener('click', deleteNote);
-  document.querySelectorAll('.nav-item').forEach((b) =>
-    b.addEventListener('click', () => setView(b.dataset.view)));
+  $('notesNav').addEventListener('click', () => setView('notes'));
+  $('listNav').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-list-id]');
+    if (b) openList(b.dataset.listId);
+  });
+  $('newList').addEventListener('click', createList);
+  $('deleteList').addEventListener('click', deleteList);
+  $('listName').addEventListener('change', renameList);
+  $('listName').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); $('taskInput').focus(); }
+  });
 
   $('noteList').addEventListener('click', (e) => {
     const li = e.target.closest('li');
@@ -253,7 +352,7 @@ function wireEvents() {
     }));
   $('blockStyle').addEventListener('change', (e) => setBlock(e.target.value));
 
-  // Genveje: ⌘⌥0 normal, ⌘⌥1–4 overskrifter, ⌃⌥N ny note, ⌃⌥T opgaver.
+  // Genveje: ⌘⌥0 normal, ⌘⌥1–4 overskrifter, ⌃⌥N ny note, ⌃⌥T seneste opgaveliste.
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.altKey && /^Digit[0-4]$/.test(e.code) && document.activeElement === editor) {
@@ -263,15 +362,15 @@ function wireEvents() {
     } else if (e.ctrlKey && e.altKey && e.code === 'KeyN') {
       e.preventDefault(); createNote();
     } else if (e.ctrlKey && e.altKey && e.code === 'KeyT') {
-      e.preventDefault(); setView('tasks');
+      e.preventDefault(); if (currentListId) setView('tasks');
     }
   });
 
   $('taskForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = $('taskInput').value.trim();
-    if (!text) return;
-    const t = newRecord({ text, done: false });
+    if (!text || !currentListId) return;
+    const t = newRecord({ text, done: false, listId: currentListId });
     tasks.push(t);
     $('taskInput').value = '';
     await save('tasks', t);
@@ -325,7 +424,8 @@ async function checkForNewVersion() {
 async function start() {
   db = await openDB();
   if (navigator.storage?.persist) navigator.storage.persist();
-  [notes, tasks] = await Promise.all([getAll('notes'), getAll('tasks')]);
+  [notes, tasks, lists] = await Promise.all([getAll('notes'), getAll('tasks'), getAll('lists')]);
+  await ensureLists();
   wireEvents();
   renderTasks();
   const first = liveNotes()[0];

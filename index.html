@@ -20,6 +20,7 @@
       <div class="nav-heading">Opgavelister</div>
       <div id="listNav"></div>
       <button class="nav-add" id="newList">+ Ny liste</button>
+      <button class="nav-item trash-nav" id="trashNav">Papirkurv <span class="count" id="trashCount"></span></button>
     </nav>
   </aside>
 
@@ -44,7 +45,8 @@
       <button data-cmd="insertUnorderedList" title="Punktopstilling">• Liste</button>
       <button data-cmd="insertOrderedList" title="Nummereret liste">1. Liste</button>
       <span class="spacer"></span>
-      <button id="deleteNote" class="danger" title="Slet note">Slet</button>
+      <button id="pinNote" title="Fastgør noten øverst i listen">Fastgør</button>
+      <button id="deleteNote" class="danger" title="Flyt til papirkurven">Slet</button>
     </div>
     <div id="editor" class="editor" contenteditable="true" spellcheck="true"></div>
     <div id="emptyEditor" class="empty">Ingen note valgt. Tryk “+ Ny note”.</div>
@@ -54,7 +56,7 @@
   <main class="tasks-pane" id="tasksPane" hidden>
     <header class="pane-header list-header">
       <input id="listName" class="list-name" title="Klik for at omdøbe listen" autocomplete="off" spellcheck="false">
-      <button id="deleteList" class="danger" title="Slet listen og dens opgaver">Slet liste</button>
+      <button id="deleteList" class="danger" title="Flyt listen og dens opgaver til papirkurven">Slet liste</button>
     </header>
     <form id="taskForm">
       <input id="taskInput" placeholder="Tilføj opgave og tryk Enter" autocomplete="off">
@@ -64,6 +66,16 @@
       <summary>Færdige <span id="doneCount"></span></summary>
       <ul id="doneTasks" class="task-list"></ul>
     </details>
+  </main>
+
+  <!-- Papirkurv -->
+  <main class="trash-pane" id="trashPane" hidden>
+    <header class="pane-header list-header">
+      <span class="trash-title">Papirkurv</span>
+      <button id="emptyTrash" class="danger">Tøm papirkurven</button>
+    </header>
+    <p id="trashEmpty" class="trash-empty">Papirkurven er tom.</p>
+    <ul id="trashList" class="trash-list"></ul>
   </main>
 
   <script src="app.js"></script>

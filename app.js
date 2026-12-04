@@ -50,6 +50,9 @@ function newRecord(fields) {
   return { id: crypto.randomUUID(), createdAt: now, updatedAt: now, deleted: false, ...fields };
 }
 
+// Levende poster: hverken slettet permanent (deleted) eller i papirkurven (trashedAt).
+const isLive = (r) => !r.deleted && !r.trashedAt;
+
 /* ---------- Tilstand ---------- */
 let notes = [];
 let tasks = [];
@@ -64,24 +67,27 @@ const editor = $('editor');
 /* ---------- Navigation ---------- */
 function setView(v) {
   view = v;
-  document.body.classList.toggle('tasks-view', v === 'tasks');
+  document.body.classList.toggle('single-view', v !== 'notes');
   $('noteListPane').hidden = v !== 'notes';
   $('editorPane').hidden = v !== 'notes';
   $('tasksPane').hidden = v !== 'tasks';
+  $('trashPane').hidden = v !== 'trash';
   $('notesNav').classList.toggle('active', v === 'notes');
+  $('trashNav').classList.toggle('active', v === 'trash');
   renderLists();
   if (v === 'tasks') { renderTasks(); $('taskInput').focus(); }
+  if (v === 'trash') renderTrash();
 }
 
 /* ---------- Opgavelister ---------- */
 const liveLists = () =>
-  lists.filter((l) => !l.deleted).sort((a, b) => a.createdAt - b.createdAt);
+  lists.filter(isLive).sort((a, b) => a.createdAt - b.createdAt);
 
 function renderLists() {
   const nav = $('listNav');
   nav.innerHTML = '';
   for (const l of liveLists()) {
-    const open = tasks.filter((t) => t.listId === l.id && !t.deleted && !t.done).length;
+    const open = tasks.filter((t) => t.listId === l.id && isLive(t) && !t.done).length;
     const b = document.createElement('button');
     b.className = 'nav-item' + (view === 'tasks' && l.id === currentListId ? ' active' : '');
     b.dataset.listId = l.id;
@@ -90,6 +96,7 @@ function renderLists() {
     b.append(name, count);
     nav.append(b);
   }
+  renderTrashCount();
 }
 
 function openList(id) {
@@ -118,26 +125,23 @@ async function renameList() {
 
 async function deleteList() {
   const list = lists.find((l) => l.id === currentListId);
-  if (!list || !confirm(`Slet listen "${list.name}" og alle dens opgaver?`)) return;
-  const now = Date.now();
-  Object.assign(list, { deleted: true, updatedAt: now });
-  await save('lists', list);
-  for (const t of tasks.filter((x) => x.listId === list.id && !x.deleted)) {
-    Object.assign(t, { deleted: true, updatedAt: now });
-    await save('tasks', t);
-  }
+  if (!list) return;
+  // Opgaverne bliver liggende med listId og kommer tilbage, hvis listen gendannes.
+  await moveToTrash('lists', list);
   const next = liveLists()[0];
   if (next) openList(next.id); else setView('notes');
 }
 
 /* Første start med lister: opret "Opgaver" og flyt opgaver uden liste ind i den. */
 async function ensureLists() {
-  if (!liveLists().length) {
+  // Kun ved allerførste start; ligger alle lister i papirkurven, oprettes ingen ny.
+  if (!lists.length) {
     const list = newRecord({ name: 'Opgaver' });
     lists.push(list);
     await save('lists', list);
   }
   const first = liveLists()[0];
+  if (!first) { currentListId = null; return; }
   for (const t of tasks.filter((x) => !x.listId)) {
     Object.assign(t, { listId: first.id, updatedAt: Date.now() });
     await save('tasks', t);
@@ -147,7 +151,7 @@ async function ensureLists() {
 
 /* ---------- Noter ---------- */
 const liveNotes = () =>
-  notes.filter((n) => !n.deleted).sort((a, b) => b.updatedAt - a.updatedAt);
+  notes.filter(isLive).sort((a, b) => (!!b.pinned - !!a.pinned) || b.updatedAt - a.updatedAt);
 
 function textLines(html) {
   const div = document.createElement('div');
@@ -164,7 +168,16 @@ function renderNoteList() {
   const list = $('noteList');
   list.innerHTML = '';
   const items = liveNotes();
+  const anyPinned = items.some((n) => n.pinned);
+  let lastGroup = null;
   for (const n of items) {
+    // Overskrifter vises kun, når der er fastgjorte noter.
+    const group = n.pinned ? 'Fastgjort' : 'Noter';
+    if (anyPinned && group !== lastGroup) {
+      const h = document.createElement('li'); h.className = 'list-group'; h.textContent = group;
+      list.append(h);
+      lastGroup = group;
+    }
     const [title = 'Ny note', ...rest] = textLines(n.html);
     const li = document.createElement('li');
     li.className = n.id === currentId ? 'active' : '';
@@ -183,6 +196,7 @@ function openNote(id) {
   const note = notes.find((n) => n.id === id);
   editor.innerHTML = note ? cleanHtml(note.html) : '';
   editor.hidden = !note;
+  updatePinButton();
   $('toolbar').hidden = !note;
   $('emptyEditor').hidden = !!note;
   renderNoteList();
@@ -234,11 +248,27 @@ function scheduleSave() {
   saveTimer = setTimeout(() => { save('notes', note); renderNoteList(); }, 300);
 }
 
+function updatePinButton() {
+  const note = notes.find((n) => n.id === currentId);
+  const b = $('pinNote');
+  b.classList.toggle('on', !!note?.pinned);
+  b.textContent = note?.pinned ? 'Fastgjort' : 'Fastgør';
+  b.title = note?.pinned ? 'Frigør noten' : 'Fastgør noten øverst i listen';
+}
+
+async function togglePin() {
+  const note = notes.find((n) => n.id === currentId);
+  if (!note) return;
+  Object.assign(note, { pinned: !note.pinned, updatedAt: Date.now() });
+  await save('notes', note);
+  updatePinButton();
+  renderNoteList();
+}
+
 async function deleteNote() {
   const note = notes.find((n) => n.id === currentId);
-  if (!note || !confirm('Slet denne note?')) return;
-  Object.assign(note, { deleted: true, html: '', updatedAt: Date.now() });
-  await save('notes', note);
+  if (!note) return;
+  await moveToTrash('notes', note);
   const next = liveNotes()[0];
   openNote(next ? next.id : null);
 }
@@ -278,7 +308,7 @@ function setBlock(tag) {
 function renderTasks() {
   const list = lists.find((l) => l.id === currentListId);
   $('listName').value = list ? list.name : '';
-  const live = tasks.filter((t) => !t.deleted && t.listId === currentListId);
+  const live = tasks.filter((t) => isLive(t) && t.listId === currentListId);
   const open = live.filter((t) => !t.done).sort((a, b) => a.createdAt - b.createdAt);
   const done = live.filter((t) => t.done).sort((a, b) => b.updatedAt - a.updatedAt);
   fillTaskList($('openTasks'), open);
@@ -295,11 +325,20 @@ function fillTaskList(ul, items) {
     li.dataset.id = t.id;
     const cb = document.createElement('input');
     cb.type = 'checkbox'; cb.checked = t.done;
+    const body = document.createElement('div'); body.className = 'task-body';
     const text = document.createElement('input');
     text.type = 'text'; text.value = t.text;
+    // Detaljer: fri tekst under opgaven; skjult, når der ingen er.
+    const details = document.createElement('textarea');
+    details.className = 'details'; details.placeholder = 'Detaljer'; details.rows = 1;
+    details.value = t.details || ''; details.hidden = !t.details;
+    body.append(text, details);
+    const add = document.createElement('button');
+    add.className = 'task-action add-details'; add.title = 'Tilføj detaljer'; add.textContent = '≡';
+    add.hidden = !!t.details;
     const rm = document.createElement('button');
-    rm.className = 'remove'; rm.title = 'Slet opgave'; rm.textContent = '×';
-    li.append(cb, text, rm);
+    rm.className = 'task-action remove'; rm.title = 'Flyt til papirkurven'; rm.textContent = '×';
+    li.append(cb, body, add, rm);
     ul.append(li);
   }
 }
@@ -311,12 +350,123 @@ async function updateTask(id, changes) {
   renderTasks();
 }
 
+/* ---------- Papirkurv ----------
+ * Slettede noter, lister og opgaver får trashedAt og kan gendannes.
+ * "Slet permanent" gør dem til gravsten (deleted) uden indhold. */
+const STORES = { notes: () => notes, lists: () => lists, tasks: () => tasks };
+
+async function moveToTrash(store, rec) {
+  if (!rec) return;
+  Object.assign(rec, { trashedAt: Date.now(), updatedAt: Date.now() });
+  await save(store, rec);
+  if (store === 'tasks') renderTasks();
+  else renderLists();
+  renderTrashCount();
+}
+
+// Opgaver i en liste i papirkurven vises ikke for sig: de følger listen.
+function trashItems() {
+  const inTrash = (r) => r.trashedAt && !r.deleted;
+  const listById = (id) => lists.find((l) => l.id === id);
+  return {
+    notes: notes.filter(inTrash),
+    lists: lists.filter(inTrash),
+    tasks: tasks.filter((t) => inTrash(t) && !listById(t.listId)?.trashedAt),
+  };
+}
+
+function renderTrashCount() {
+  const t = trashItems();
+  $('trashCount').textContent = (t.notes.length + t.lists.length + t.tasks.length) || '';
+}
+
+function renderTrash() {
+  const t = trashItems();
+  const ul = $('trashList');
+  ul.innerHTML = '';
+  const groups = [
+    ['Noter', 'notes', t.notes, (n) => [textLines(n.html)[0] || 'Ny note', '']],
+    ['Opgavelister', 'lists', t.lists, (l) => {
+      const n = tasks.filter((x) => x.listId === l.id && !x.deleted && !x.trashedAt).length;
+      return [l.name, n === 1 ? '1 opgave' : `${n} opgaver`];
+    }],
+    ['Opgaver', 'tasks', t.tasks, (x) => [x.text, `fra ${listById(x.listId)?.name ?? 'en slettet liste'}`]],
+  ];
+  function listById(id) { return lists.find((l) => l.id === id); }
+  for (const [label, store, items, describe] of groups) {
+    if (!items.length) continue;
+    const h = document.createElement('li'); h.className = 'list-group'; h.textContent = label;
+    ul.append(h);
+    for (const rec of items.sort((a, b) => b.trashedAt - a.trashedAt)) {
+      const [name, meta] = describe(rec);
+      const li = document.createElement('li'); li.className = 'trash-item';
+      li.dataset.store = store; li.dataset.id = rec.id;
+      const text = document.createElement('div'); text.className = 'trash-text';
+      const n = document.createElement('div'); n.className = 'trash-name'; n.textContent = name;
+      const m = document.createElement('div'); m.className = 'note-date';
+      m.textContent = [meta, `slettet ${formatDate(rec.trashedAt)}`].filter(Boolean).join(' · ');
+      text.append(n, m);
+      const restore = document.createElement('button'); restore.dataset.act = 'restore'; restore.textContent = 'Gendan';
+      const purge = document.createElement('button'); purge.dataset.act = 'purge'; purge.className = 'danger'; purge.textContent = 'Slet permanent';
+      li.append(text, restore, purge);
+      ul.append(li);
+    }
+  }
+  const empty = !ul.children.length;
+  $('trashEmpty').hidden = !empty;
+  $('emptyTrash').hidden = empty;
+  renderTrashCount();
+}
+
+async function restoreItem(store, id) {
+  const rec = STORES[store]().find((r) => r.id === id);
+  Object.assign(rec, { trashedAt: null, updatedAt: Date.now() });
+  await save(store, rec);
+  renderNoteList();
+  renderLists();
+  renderTrash();
+}
+
+// Gravsten: indholdet fjernes, id'et bliver, så en senere synkronisering ved, at posten er væk.
+async function purge(store, rec) {
+  const blank = { notes: { html: '' }, lists: { name: '' }, tasks: { text: '', details: '' } }[store];
+  Object.assign(rec, blank, { deleted: true, trashedAt: null, updatedAt: Date.now() });
+  await save(store, rec);
+  if (store === 'lists') {
+    for (const t of tasks.filter((x) => x.listId === rec.id && !x.deleted)) await purge('tasks', t);
+  }
+}
+
+async function purgeItem(store, id) {
+  if (!confirm('Slet permanent? Det kan ikke fortrydes.')) return;
+  await purge(store, STORES[store]().find((r) => r.id === id));
+  renderTrash();
+}
+
+async function emptyTrash() {
+  const t = trashItems();
+  const n = t.notes.length + t.lists.length + t.tasks.length;
+  if (!confirm(`Slet ${n === 1 ? '1 element' : `${n} elementer`} permanent? Det kan ikke fortrydes.`)) return;
+  for (const [store, items] of Object.entries(t)) for (const rec of items) await purge(store, rec);
+  renderTrash();
+}
+
 /* ---------- Hændelser ---------- */
 function wireEvents() {
   // mousedown + preventDefault: knappen tager ikke fokus fra editoren.
   $('newNote').addEventListener('mousedown', (e) => e.preventDefault());
   $('newNote').addEventListener('click', createNote);
   $('deleteNote').addEventListener('click', deleteNote);
+  $('pinNote').addEventListener('click', togglePin);
+  $('trashNav').addEventListener('click', () => setView('trash'));
+  $('emptyTrash').addEventListener('click', emptyTrash);
+  $('trashPane').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const row = b.closest('li');
+    if (b.dataset.act === 'restore') restoreItem(row.dataset.store, row.dataset.id);
+    else purgeItem(row.dataset.store, row.dataset.id);
+  });
   $('notesNav').addEventListener('click', () => setView('notes'));
   $('listNav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-list-id]');
@@ -330,7 +480,7 @@ function wireEvents() {
   });
 
   $('noteList').addEventListener('click', (e) => {
-    const li = e.target.closest('li');
+    const li = e.target.closest('li[data-id]');
     if (li) openNote(li.dataset.id);
   });
 
@@ -384,15 +534,31 @@ function wireEvents() {
     if (e.target.type === 'checkbox') updateTask(id, { done: e.target.checked });
     else if (e.target.type === 'text') {
       const text = e.target.value.trim();
-      updateTask(id, text ? { text } : { deleted: true });
+      if (text) updateTask(id, { text });
+      else moveToTrash('tasks', tasks.find((t) => t.id === id));
+    } else if (e.target.classList.contains('details')) {
+      updateTask(id, { details: e.target.value.replace(/\s+$/, '') });
     }
   });
   taskPane.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.type === 'text' && e.target.closest('.task-list')) e.target.blur();
   });
   taskPane.addEventListener('click', (e) => {
-    if (!e.target.classList.contains('remove')) return;
-    updateTask(e.target.closest('li').dataset.id, { deleted: true });
+    const li = e.target.closest('li');
+    if (e.target.classList.contains('remove')) {
+      moveToTrash('tasks', tasks.find((t) => t.id === li.dataset.id));
+    } else if (e.target.classList.contains('add-details')) {
+      e.target.hidden = true;
+      const d = li.querySelector('.details');
+      d.hidden = false;
+      d.focus();
+    }
+  });
+  // Tomme detaljer skjules igen, når feltet forlades.
+  taskPane.addEventListener('focusout', (e) => {
+    if (!e.target.classList?.contains('details') || e.target.value.trim()) return;
+    e.target.hidden = true;
+    e.target.closest('li').querySelector('.add-details').hidden = false;
   });
 }
 

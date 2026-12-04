@@ -7,7 +7,7 @@ body {
   color: #1d1d1f;
   background: #fff;
 }
-body.tasks-view { grid-template-columns: 200px 1fr; }
+body.single-view { grid-template-columns: 200px 1fr; }
 [hidden] { display: none !important; }
 button { font: inherit; cursor: pointer; }
 
@@ -98,11 +98,40 @@ button { font: inherit; cursor: pointer; }
   border: 1px solid #d6d8de; border-radius: 8px; font: inherit;
 }
 .task-list { list-style: none; margin: 0; padding: 0 16px; max-width: 672px; }
-.task-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f0f0f2; }
-.task-list input[type=text] { flex: 1; border: 0; font: inherit; padding: 4px; outline: none; background: none; }
-.task-list input[type=checkbox] { width: 17px; height: 17px; }
-.task-list .remove { border: 0; background: none; color: #b0b3ba; font-size: 16px; visibility: hidden; }
-.task-list li:hover .remove { visibility: visible; }
+.task-list li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f0f0f2; }
+.task-list input[type=checkbox] { width: 17px; height: 17px; margin-top: 6px; flex: none; }
+.task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.task-list input[type=text] { border: 0; font: inherit; padding: 4px; outline: none; background: none; }
+/* Detaljer: vokser med indholdet; linjeskift bevares. */
+.task-list .details {
+  field-sizing: content; min-height: 1.5em; resize: none;
+  border: 0; outline: none; background: none; padding: 0 4px 4px;
+  font: inherit; font-size: 13px; color: #6b6e76;
+}
+.task-list .task-action { border: 0; background: none; color: #b0b3ba; font-size: 16px; padding: 2px 4px; visibility: hidden; }
+.task-list .task-action:hover { color: #1d1d1f; }
+.task-list li:hover .task-action, .task-list li:focus-within .task-action { visibility: visible; }
 #doneTasks input[type=text] { text-decoration: line-through; color: #9a9da5; }
 #doneSection { padding: 16px 0 0; }
 #doneSection summary { padding: 0 16px 6px; color: #6b6e76; cursor: pointer; }
+
+/* Grupper i lister (Fastgjort / Noter, papirkurvens afsnit) */
+.list-group {
+  padding: 12px 16px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .04em; color: #8a8d96; cursor: default; border-bottom: 0 !important;
+}
+#noteList li.list-group:hover { background: none; }
+#pinNote.on { background: #dde6fb; color: #1f4fbf; }
+
+/* Papirkurv */
+.trash-nav { margin-top: 18px; }
+.trash-pane { overflow-y: auto; padding-bottom: 40px; }
+.trash-title { flex: 1; font-weight: 600; padding: 4px 0; }
+.trash-empty { padding: 16px; color: #8a8d96; }
+.trash-list { list-style: none; margin: 0; padding: 0 0 0 0; max-width: 720px; }
+.trash-item { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid #f0f0f2; }
+.trash-text { flex: 1; min-width: 0; }
+.trash-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trash-item button { border: 1px solid #e3e4e8; background: #fff; border-radius: 6px; padding: 4px 10px; }
+.trash-item button:hover { background: #f4f5f7; }
+.trash-item .danger { color: #c0392b; }

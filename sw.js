@@ -1,5 +1,5 @@
 // Netværk først, cache som reserve: appen virker offline, men henter altid nyeste version når den kan.
-const CACHE = 'noter-v1';
+const CACHE = '9notes-v1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {

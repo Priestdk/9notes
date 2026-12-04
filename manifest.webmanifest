@@ -1,6 +1,6 @@
 {
-  "name": "Noter",
-  "short_name": "Noter",
+  "name": "9Notes",
+  "short_name": "9Notes",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

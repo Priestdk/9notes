@@ -3,6 +3,7 @@
 /* ---------- Lokal database (IndexedDB) ----------
  * Alle poster har id, createdAt, updatedAt og deleted (gravsten i stedet for
  * rigtig sletning), så synkronisering kan tilføjes senere uden datamigrering. */
+// Databasens interne navn beholdes, så eksisterende noter ikke forsvinder.
 const DB_NAME = 'noter';
 const DB_VERSION = 1;
 let db;

@@ -1,3 +1,15 @@
+/* Outfit (SIL Open Font License, se fonts/Outfit-OFL.txt), som i The Nine Design. */
+@font-face {
+  font-family: Outfit; src: url(fonts/Outfit-Variable-latin.woff2) format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: Outfit; src: url(fonts/Outfit-Variable-latin-ext.woff2) format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* Farver, skrift, afstand og hjørner kommer fra Number9's designsystem
  * "The Nine Design" (tokens v7). Navnene er de samme som i systemet. */
 :root {
@@ -15,7 +27,7 @@
   --secondary-brown-dark: #6a4129;
   --danger: #b03a2e;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: Outfit, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -50,13 +62,13 @@ html, body { height: 100%; margin: 0; }
 body {
   display: grid;
   grid-template-columns: 200px 280px 1fr;
-  font: 14px/21px var(--font-sans); /* ui */
+  font: 14px/20px var(--font-sans); /* ui */
   color: var(--ink);
   background: var(--surface);
 }
 body.single-view { grid-template-columns: 200px 1fr; }
 [hidden] { display: none !important; }
-button { font: inherit; color: inherit; cursor: pointer; }
+button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* ui: 500 */
 
 /* Opdateringsbesked: lille, øverst i midten, over alt andet. */
 .update-banner {
@@ -71,7 +83,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: flex; flex-direction: column;
   background: var(--surface-muted); border-right: 1px solid var(--line); padding: var(--space-4) 10px;
 }
-.brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; font-size: 16px; padding: 0 var(--space-2) 14px; }
+.brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: 16px; padding: 0 var(--space-2) 14px; }
 /* Number9-logoet nederst: mindst 80 px bredt og med luft omkring (The Nine Design). */
 .company-logo { margin-top: auto; padding: var(--space-4) var(--space-2) var(--space-1); }
 .company-logo img { display: block; width: 80px; height: auto; }
@@ -85,11 +97,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: 7px var(--space-2); border: 0; border-radius: var(--radius-md); background: none; text-align: left;
 }
 .nav-item:hover { background: var(--line); }
-.nav-item.active { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); font-weight: 600; }
+.nav-item.active { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 .count { color: var(--ink-muted); font-weight: 400; }
 .nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-heading {
-  margin: 18px var(--space-2) var(--space-1); font-size: 12px; line-height: 16px; font-weight: 600;
+  margin: 18px var(--space-2) var(--space-1); font-size: 13px; line-height: 18px; font-weight: 600;
   text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted);
 }
 .nav-add {
@@ -118,8 +130,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #noteList li:hover { background: var(--surface-muted); }
 #noteList li.active { background: var(--secondary-brown-light); }
 .note-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.note-snippet { color: var(--ink-muted); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.note-date { color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+.note-snippet { color: var(--ink-muted); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-date { color: var(--ink-muted); font-size: 13px; line-height: 18px; }
 
 /* Editor */
 .editor-pane { display: flex; flex-direction: column; min-width: 0; }
@@ -138,12 +150,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .toolbar .danger { color: var(--danger); }
 .editor {
   flex: 1; overflow-y: auto; padding: var(--space-6) 40px; outline: none;
-  font-size: 15px; line-height: 22px; /* body */
+  font-size: 16px; line-height: 24px; /* body */
 }
-.editor h1 { font-size: 26px; line-height: 32px; margin: .6em 0 .3em; }
-.editor h2 { font-size: 21px; line-height: 28px; margin: .6em 0 .3em; }
+.editor h1 { font-size: 28px; line-height: 34px; letter-spacing: -0.01em; margin: .6em 0 .3em; }
+.editor h2 { font-size: 22px; line-height: 28px; margin: .6em 0 .3em; }
 .editor h3 { font-size: 18px; line-height: 24px; margin: .6em 0 .3em; }
 .editor h4 { font-size: 16px; line-height: 22px; margin: .6em 0 .3em; }
+.editor h1, .editor h2, .editor h3, .editor h4 { font-weight: 600; }
 .editor p { margin: 0 0 .4em; }
 .empty { margin: auto; color: var(--ink-muted); }
 
@@ -175,7 +188,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* Grupper i lister (Fastgjort / Noter, papirkurvens afsnit) */
 .list-group {
-  padding: 12px var(--space-4) var(--space-1); font-size: 12px; line-height: 16px; font-weight: 600;
+  padding: 12px var(--space-4) var(--space-1); font-size: 13px; line-height: 18px; font-weight: 600;
   text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted);
   cursor: default; border-bottom: 0 !important;
 }

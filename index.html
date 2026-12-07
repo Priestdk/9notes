@@ -31,12 +31,17 @@
 
   <!-- Noter -->
   <section class="note-list" id="noteListPane">
-    <header class="pane-header">Alle noter</header>
+    <header class="pane-header note-list-header">
+      <button class="back-btn" data-go="menu" aria-label="Menu">☰</button>
+      <span class="pane-title">Alle noter</span>
+      <button class="back-btn add-btn" id="newNoteMobile" aria-label="Ny note">+</button>
+    </header>
     <ul id="noteList"></ul>
   </section>
 
   <main class="editor-pane" id="editorPane">
     <div class="toolbar" id="toolbar">
+      <button class="back-btn" data-back aria-label="Tilbage til noterne">‹</button>
       <select id="blockStyle" title="Tekststil">
         <option value="p">Normal</option>
         <option value="h1">Overskrift 1</option>
@@ -60,6 +65,7 @@
   <!-- Opgaver -->
   <main class="tasks-pane" id="tasksPane" hidden>
     <header class="pane-header list-header">
+      <button class="back-btn" data-back aria-label="Tilbage til menuen">‹</button>
       <input id="listName" class="list-name" title="Klik for at omdøbe listen" autocomplete="off" spellcheck="false">
       <button id="deleteList" class="danger" title="Flyt listen og dens opgaver til papirkurven">Slet liste</button>
     </header>
@@ -76,6 +82,7 @@
   <!-- Papirkurv -->
   <main class="trash-pane" id="trashPane" hidden>
     <header class="pane-header list-header">
+      <button class="back-btn" data-back aria-label="Tilbage til menuen">‹</button>
       <span class="trash-title">Papirkurv</span>
       <button id="emptyTrash" class="danger">Tøm papirkurven</button>
     </header>

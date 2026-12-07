@@ -206,3 +206,40 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .trash-item button { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) 10px; }
 .trash-item button:hover { background: var(--surface-muted); }
 .trash-item .danger { color: var(--danger); }
+
+/* Tilbage- og menuknapper: kun på mobil. */
+.back-btn {
+  display: none; align-items: center; justify-content: center; flex: none;
+  min-width: 36px; height: 36px; padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-md); background: none;
+  font-size: 20px; line-height: 1; color: var(--ink);
+}
+.back-btn:hover { background: var(--surface-muted); }
+.note-list-header { display: flex; align-items: center; gap: var(--space-2); }
+.pane-title { flex: 1; }
+.add-btn { color: var(--secondary-brown); font-size: 24px; }
+
+/* Mobil: én skærm ad gangen (styres af body[data-screen] i app.js). */
+@media (max-width: 700px) {
+  body, body.single-view { grid-template-columns: 1fr; height: 100dvh; }
+  body:not([data-screen="menu"]) .sidebar { display: none; }
+  body[data-screen="menu"] main,
+  body[data-screen="menu"] .note-list { display: none; }
+  body[data-screen="list"] #editorPane { display: none; }
+  body[data-screen="detail"] #noteListPane { display: none; }
+  .sidebar { border-right: 0; padding-top: var(--space-6); }
+  .note-list { border-right: 0; }
+  .back-btn { display: inline-flex; }
+  .update-banner { top: auto; bottom: var(--space-4); max-width: calc(100% - 2 * var(--space-4)); text-align: center; }
+  .pane-header { padding: var(--space-2); }
+  .toolbar { overflow-x: auto; padding: var(--space-1) var(--space-2); }
+  .toolbar > * { flex: none; }
+  .editor { padding: var(--space-4); }
+  .nav-item, .nav-add { padding-top: 10px; padding-bottom: 10px; }
+  #taskForm { padding: var(--space-2) var(--space-4) var(--space-4); }
+}
+
+/* Berøringsskærme har ingen hover: vis opgavernes knapper hele tiden. */
+@media (hover: none) {
+  .task-list .task-action { visibility: visible; }
+}

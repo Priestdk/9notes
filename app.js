@@ -75,9 +75,45 @@ function setView(v) {
   $('notesNav').classList.toggle('active', v === 'notes');
   $('trashNav').classList.toggle('active', v === 'trash');
   renderLists();
-  if (v === 'tasks') { renderTasks(); $('taskInput').focus(); }
+  // På mobil åbnes tastaturet ikke af sig selv.
+  if (v === 'tasks') { renderTasks(); if (!mobile.matches) $('taskInput').focus(); }
   if (v === 'trash') renderTrash();
 }
+
+/* ---------- Mobil: én skærm ad gangen ----------
+ * Skærmene er 'list' (noteliste), 'menu' (sidebaren) og 'detail' (note, opgaveliste
+ * eller papirkurv). På smalle skærme vises kun den aktuelle, og hver ny skærm lægges i
+ * browserens historik, så Androids tilbage-knap går et skridt tilbage. */
+const mobile = matchMedia('(max-width: 700px)');
+let screens = ['list'];
+
+function setScreen(s) {
+  if (s === 'list' && view !== 'notes') setView('notes');
+  document.body.dataset.screen = s;
+}
+
+function go(s) {
+  if (!mobile.matches) return;
+  if (s === 'list') {
+    const depth = screens.length - 1;
+    if (depth > 0) history.go(-depth); else setScreen('list');
+    return;
+  }
+  if (screens[screens.length - 1] === s) { setScreen(s); return; }
+  screens.push(s);
+  history.pushState({ depth: screens.length - 1 }, '');
+  setScreen(s);
+}
+
+function back() {
+  if (screens.length > 1) history.back(); else setScreen('list');
+}
+
+window.addEventListener('popstate', (e) => {
+  const depth = Math.min(e.state?.depth || 0, screens.length - 1);
+  screens.length = depth + 1;
+  setScreen(screens[depth]);
+});
 
 /* ---------- Opgavelister ---------- */
 const liveLists = () =>
@@ -109,6 +145,7 @@ async function createList() {
   const list = newRecord({ name: 'Ny liste' });
   lists.push(list);
   openList(list.id);
+  go('detail');
   $('listName').focus();
   $('listName').select();
   await save('lists', list);
@@ -207,6 +244,7 @@ async function createNote() {
   notes.push(note);
   setView('notes');
   openNote(note.id);
+  go('detail');
   focusEditorStart();
   await save('notes', note);
 }
@@ -282,6 +320,7 @@ async function deleteNote() {
   await moveToTrash('notes', note);
   const next = liveNotes()[0];
   openNote(next ? next.id : null);
+  if (mobile.matches) back();
 }
 
 /* ---------- Editor-formatering ---------- */
@@ -469,7 +508,11 @@ function wireEvents() {
   $('newNote').addEventListener('click', createNote);
   $('deleteNote').addEventListener('click', deleteNote);
   $('pinNote').addEventListener('click', togglePin);
-  $('trashNav').addEventListener('click', () => setView('trash'));
+  $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });
+  $('newNoteMobile').addEventListener('click', createNote);
+  document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', back));
+  document.querySelectorAll('[data-go]').forEach((b) =>
+    b.addEventListener('click', () => go(b.dataset.go)));
   $('emptyTrash').addEventListener('click', emptyTrash);
   $('trashPane').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-act]');
@@ -478,10 +521,10 @@ function wireEvents() {
     if (b.dataset.act === 'restore') restoreItem(row.dataset.store, row.dataset.id);
     else purgeItem(row.dataset.store, row.dataset.id);
   });
-  $('notesNav').addEventListener('click', () => setView('notes'));
+  $('notesNav').addEventListener('click', () => { setView('notes'); go('list'); });
   $('listNav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-list-id]');
-    if (b) openList(b.dataset.listId);
+    if (b) { openList(b.dataset.listId); go('detail'); }
   });
   $('newList').addEventListener('click', createList);
   $('deleteList').addEventListener('click', deleteList);
@@ -492,7 +535,7 @@ function wireEvents() {
 
   $('noteList').addEventListener('click', (e) => {
     const li = e.target.closest('li[data-id]');
-    if (li) openNote(li.dataset.id);
+    if (li) { openNote(li.dataset.id); go('detail'); }
   });
 
   editor.addEventListener('input', scheduleSave);
@@ -633,6 +676,8 @@ async function start() {
   const first = liveNotes()[0];
   openNote(first ? first.id : null);
   setView('notes');
+  history.replaceState({ depth: 0 }, '');
+  setScreen('list');
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js');
   }

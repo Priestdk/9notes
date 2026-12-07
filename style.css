@@ -67,8 +67,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 
 /* Sidebar */
-.sidebar { background: var(--surface-muted); border-right: 1px solid var(--line); padding: var(--space-4) 10px; }
-.brand { font-weight: 700; font-size: 16px; padding: 0 var(--space-2) 14px; }
+.sidebar {
+  display: flex; flex-direction: column;
+  background: var(--surface-muted); border-right: 1px solid var(--line); padding: var(--space-4) 10px;
+}
+.brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; font-size: 16px; padding: 0 var(--space-2) 14px; }
+/* Number9-logoet nederst: mindst 80 px bredt og med luft omkring (The Nine Design). */
+.company-logo { margin-top: auto; padding: var(--space-4) var(--space-2) var(--space-1); }
+.company-logo img { display: block; width: 80px; height: auto; }
 .new-note {
   width: 100%; padding: var(--space-2); margin-bottom: 14px;
   background: var(--secondary-brown); color: var(--on-brown); border: 0; border-radius: var(--radius-md);

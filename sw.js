@@ -1,7 +1,7 @@
 // Netværk først, cache som reserve: appen virker offline, men henter altid nyeste version når den kan.
 const CACHE = '9notes-v1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
-  'assets/9notes-ikon.svg', 'assets/9notes-ikon-lille.svg', 'assets/number9-logo.svg', 'assets/number9-logo-hvid.svg',
+  'assets/9notes-ikon.svg', 'assets/9notes-192.png', 'assets/9notes-512.png', 'assets/9notes-1024.png', 'assets/9notes-ikon-lille.svg', 'assets/number9-logo.svg', 'assets/number9-logo-hvid.svg',
   'fonts/Outfit-Variable-latin.woff2', 'fonts/Outfit-Variable-latin-ext.woff2'];
 
 self.addEventListener('install', (e) => {

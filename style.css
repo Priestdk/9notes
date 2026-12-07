@@ -1,5 +1,5 @@
 /* Farver, skrift, afstand og hjørner kommer fra Number9's designsystem
- * "The good people design" (tokens v4). Navnene er de samme som i systemet. */
+ * "The Nine Design" (tokens v7). Navnene er de samme som i systemet. */
 :root {
   --primary-white: #ffffff;
   --surface: var(--primary-white);
@@ -25,6 +25,24 @@
   --radius-sm: 5px;
   --radius-md: 6px;
   --radius-lg: 8px;
+  color-scheme: light dark;
+}
+
+/* Mørkt tema fra The Nine Design. Følger Mac'ens indstilling for lys og mørk tilstand. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #1a1715;
+    --surface-muted: #24201d;
+    --line: #3a3531;
+    --ink: #f3eee9;
+    --ink-muted: #aba49d;
+    --secondary-grey-light: #3a3531;
+    --secondary-brown: #c48c66;
+    --on-brown: #1a1715;
+    --secondary-brown-light: #3b2c22;
+    --secondary-brown-dark: #ecc9ad;
+    --danger: #e8826e;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -45,7 +63,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 10;
   padding: 6px 14px; border-radius: 999px;
   background: var(--secondary-brown-light); color: var(--secondary-brown-dark); font-size: 13px;
-  box-shadow: 0 1px 4px rgba(33, 29, 26, .12); pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .15); pointer-events: none;
 }
 
 /* Sidebar */

@@ -322,6 +322,7 @@ function buildNoteList(list, compact) {
   for (const s of secs) groups.push({ key: s.id, section: s, name: s.name, notes: items.filter((n) => !n.pinned && sectionOf(n) === s.id) });
   const rest = items.filter((n) => !n.pinned && !sectionOf(n));
   const showHeaders = groups.length > 0;
+  list.classList.toggle('grouped', showHeaders);
   groups.push({ key: '', name: secs.length ? 'Uden sektion' : 'Noter', notes: rest });
   for (const g of groups) {
     if (showHeaders) list.append(sectionHeader(g.key, g.name, g.notes.length, g.section));

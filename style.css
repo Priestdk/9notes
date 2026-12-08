@@ -98,12 +98,18 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 }
 .side-notes li[data-id]:hover { background: var(--line); }
 .side-notes li[data-id].active { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+/* Sektionerne er overskrifter (kraftige), noterne står indrykket under dem. */
 .side-notes li.section-header {
-  display: flex; align-items: center; gap: var(--space-1); padding: 10px var(--space-2) 2px;
-  font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-muted);
+  display: flex; align-items: center; gap: 6px; padding: 10px var(--space-2) var(--space-1);
+  font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink);
   text-transform: none; letter-spacing: 0; cursor: pointer; user-select: none; -webkit-user-select: none;
 }
 .side-notes li.add-section { padding: 0; }
+.side-notes li.section-header .chev { width: 12px; font-size: 12px; color: var(--ink-muted); }
+.side-notes.grouped li[data-id] { padding-left: 26px; color: var(--ink-muted); font-weight: 400; }
+.side-notes.grouped li[data-id]:hover { color: var(--ink); }
+.side-notes.grouped li[data-id].active { color: var(--secondary-brown-dark); }
+.side-notes li.section-header + li.section-header { margin-top: 2px; }
 .brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: 16px; padding: 0 var(--space-2) 14px; }
 /* Number9-logoet nederst: mindst 80 px bredt og med luft omkring (The Nine Design). */
 .company-logo { margin-top: auto; padding: var(--space-4) var(--space-2) var(--space-1); }
@@ -276,12 +282,11 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   font-size: 20px; line-height: 1; color: var(--ink);
 }
 .back-btn:hover { background: var(--surface-muted); }
-/* Tilbage-knappen: tydelig, i brunt med tekst. */
+/* Tilbage-knappen: tydeligt ikon i brunt på lys flade. */
 .back-btn[data-back] {
-  gap: 2px; padding: 0 10px 0 6px; color: var(--secondary-brown); font-size: 26px; font-weight: 400;
-  background: var(--secondary-brown-light);
+  width: 40px; height: 40px; padding: 0; color: var(--secondary-brown);
+  background: var(--secondary-brown-light); border-radius: 50%;
 }
-.back-btn[data-back] span { font-size: 15px; font-weight: 600; }
 .back-btn[data-back]:hover { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 /* I værktøjslinjen bliver knappen stående, når linjen scrolles sidelæns. */
 .toolbar .back-btn[data-back] { position: sticky; left: 0; z-index: 1; box-shadow: 0 0 0 var(--space-1) var(--surface); }

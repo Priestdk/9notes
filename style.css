@@ -61,12 +61,12 @@
 html, body { height: 100%; margin: 0; }
 body {
   display: grid;
-  grid-template-columns: 200px 280px 1fr;
+  grid-template-columns: 260px 280px 1fr;
   font: 14px/20px var(--font-sans); /* ui */
   color: var(--ink);
   background: var(--surface);
 }
-body.single-view { grid-template-columns: 200px 1fr; }
+body.single-view { grid-template-columns: 260px 1fr; }
 [hidden] { display: none !important; }
 button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* ui: 500 */
 
@@ -82,7 +82,28 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .sidebar {
   display: flex; flex-direction: column;
   background: var(--surface-muted); border-right: 1px solid var(--line); padding: var(--space-4) 10px;
+  min-height: 0; height: 100%;
 }
+/* Midten af sidepanelet scroller; papirkurv, sync og logo står fast i bunden. */
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px; padding: 0 10px; }
+.side-bottom { border-top: 1px solid var(--line); margin: 0 -10px; padding: var(--space-2) 10px 0; }
+.side-bottom .sync-status { margin-top: 0; }
+.side-bottom .company-logo { margin-top: 0; }
+
+/* Noterne i sidepanelet: kun titlen, som chats i Claude. */
+.side-notes { list-style: none; margin: 0; padding: 0; }
+.side-notes li[data-id] {
+  display: flex; padding: 6px var(--space-2); border-radius: var(--radius-md); cursor: pointer;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.side-notes li[data-id]:hover { background: var(--line); }
+.side-notes li[data-id].active { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+.side-notes li.section-header {
+  display: flex; align-items: center; gap: var(--space-1); padding: 10px var(--space-2) 2px;
+  font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-muted);
+  text-transform: none; letter-spacing: 0; cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+.side-notes li.add-section { padding: 0; }
 .brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: 16px; padding: 0 var(--space-2) 14px; }
 /* Number9-logoet nederst: mindst 80 px bredt og med luft omkring (The Nine Design). */
 .company-logo { margin-top: auto; padding: var(--space-4) var(--space-2) var(--space-1); }
@@ -255,6 +276,15 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   font-size: 20px; line-height: 1; color: var(--ink);
 }
 .back-btn:hover { background: var(--surface-muted); }
+/* Tilbage-knappen: tydelig, i brunt med tekst. */
+.back-btn[data-back] {
+  gap: 2px; padding: 0 10px 0 6px; color: var(--secondary-brown); font-size: 26px; font-weight: 400;
+  background: var(--secondary-brown-light);
+}
+.back-btn[data-back] span { font-size: 15px; font-weight: 600; }
+.back-btn[data-back]:hover { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+/* I værktøjslinjen bliver knappen stående, når linjen scrolles sidelæns. */
+.toolbar .back-btn[data-back] { position: sticky; left: 0; z-index: 1; box-shadow: 0 0 0 var(--space-1) var(--surface); }
 .note-list-header { display: flex; align-items: center; gap: var(--space-2); }
 .pane-title { flex: 1; }
 .add-btn { color: var(--secondary-brown); font-size: 24px; }
@@ -275,7 +305,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .toolbar { overflow-x: auto; padding: var(--space-1) var(--space-2); }
   .toolbar > * { flex: none; }
   .editor { padding: var(--space-4); }
-  .nav-item, .nav-add { padding-top: 10px; padding-bottom: 10px; }
+  .nav-item, .nav-add, .side-notes li[data-id] { padding-top: 10px; padding-bottom: 10px; }
   #taskForm { padding: var(--space-2) var(--space-4) var(--space-4); }
 }
 
@@ -283,3 +313,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 @media (hover: none) {
   .task-list .task-action { visibility: visible; }
 }
+/* I sidepanelet fylder Omdøb/Slet først, når musen er over overskriften. */
+.side-notes .section-action { display: none; }
+.side-notes .section-header:hover .section-action { display: inline-block; }
+@media (hover: none) { .side-notes .section-action { display: inline-block; } }

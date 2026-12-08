@@ -80,37 +80,38 @@ function remember() {
 function setView(v) {
   view = v;
   queueMicrotask(remember);
+  // 'notes': hele notelisten med datoer + editoren. 'note': kun editoren (noten er valgt i sidepanelet).
   document.body.classList.toggle('single-view', v !== 'notes');
   $('noteListPane').hidden = v !== 'notes';
-  $('editorPane').hidden = v !== 'notes';
+  $('editorPane').hidden = v !== 'notes' && v !== 'note';
   $('tasksPane').hidden = v !== 'tasks';
   $('trashPane').hidden = v !== 'trash';
   $('notesNav').classList.toggle('active', v === 'notes');
   $('trashNav').classList.toggle('active', v === 'trash');
   renderLists();
+  renderNoteList();
   // På mobil åbnes tastaturet ikke af sig selv.
   if (v === 'tasks') { renderTasks(); if (!mobile.matches) $('taskInput').focus(); }
   if (v === 'trash') renderTrash();
 }
 
 /* ---------- Mobil: én skærm ad gangen ----------
- * Skærmene er 'list' (noteliste), 'menu' (sidebaren) og 'detail' (note, opgaveliste
- * eller papirkurv). På smalle skærme vises kun den aktuelle, og hver ny skærm lægges i
+ * Skærmene er 'menu' (sidepanelet, startskærmen), 'list' (alle noter med datoer) og
+ * 'detail' (note, opgaveliste eller papirkurv). På smalle skærme vises kun den aktuelle, og hver ny skærm lægges i
  * browserens historik, så Androids tilbage-knap går et skridt tilbage. */
 const mobile = matchMedia('(max-width: 700px)');
-let screens = ['list'];
+let screens = ['menu'];
 
 function setScreen(s) {
-  if (s === 'list' && view !== 'notes') setView('notes');
   document.body.dataset.screen = s;
   remember();
 }
 
 function go(s) {
   if (!mobile.matches) return;
-  if (s === 'list') {
+  if (s === 'menu') {
     const depth = screens.length - 1;
-    if (depth > 0) history.go(-depth); else setScreen('list');
+    if (depth > 0) history.go(-depth); else setScreen('menu');
     return;
   }
   if (screens[screens.length - 1] === s) { setScreen(s); return; }
@@ -120,7 +121,7 @@ function go(s) {
 }
 
 function back() {
-  if (screens.length > 1) history.back(); else setScreen('list');
+  if (screens.length > 1) history.back(); else setScreen('menu');
 }
 
 window.addEventListener('popstate', (e) => {
@@ -265,12 +266,17 @@ function formatDate(ts) {
   return new Date(ts).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function noteItem(n, group) {
+function noteItem(n, group, compact) {
   const [title = 'Ny note', ...rest] = textLines(n.html);
   const li = document.createElement('li');
-  li.className = n.id === currentId ? 'active' : '';
+  li.className = n.id === currentId && (view === 'notes' || view === 'note') ? 'active' : '';
   li.dataset.id = n.id;
   li.dataset.group = group;
+  if (compact) { // sidepanelet: kun titlen
+    const t = document.createElement('span'); t.className = 'nav-name'; t.textContent = title;
+    li.append(t);
+    return li;
+  }
   const t = document.createElement('div'); t.className = 'note-title'; t.textContent = title;
   const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
   const d = document.createElement('div'); d.className = 'note-date'; d.textContent = formatDate(n.updatedAt);
@@ -300,7 +306,11 @@ function sectionHeader(key, name, count, section) {
 /* Notelisten: Fastgjort, brugerens sektioner og "Uden sektion". Uden sektioner og
  * fastgjorte noter vises en ren liste uden overskrifter. */
 function renderNoteList() {
-  const list = $('noteList');
+  buildNoteList($('noteList'), false);
+  buildNoteList($('sideNotes'), true);
+}
+
+function buildNoteList(list, compact) {
   list.innerHTML = '';
   const items = liveNotes();
   const secs = liveSections();
@@ -316,7 +326,7 @@ function renderNoteList() {
   for (const g of groups) {
     if (showHeaders) list.append(sectionHeader(g.key, g.name, g.notes.length, g.section));
     if (showHeaders && collapsed.has(g.key || 'none')) continue;
-    for (const n of g.notes) list.append(noteItem(n, g.key === 'pinned' ? 'pinned' : 'notes'));
+    for (const n of g.notes) list.append(noteItem(n, g.key === 'pinned' ? 'pinned' : 'notes', compact));
   }
   const add = document.createElement('li');
   add.className = 'add-section';
@@ -340,7 +350,7 @@ function openNote(id) {
 async function createNote() {
   const note = newRecord({ html: '<p><br></p>' });
   notes.push(note);
-  setView('notes');
+  if (view !== 'notes') setView('note');
   openNote(note.id);
   go('detail');
   focusEditorStart();
@@ -453,6 +463,20 @@ function setBlock(tag) {
   updateToolbar();
 }
 
+function onNoteListClick(e, alone) {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  const header = e.target.closest('.section-header');
+  if (act === 'new-section') createSection();
+  else if (act === 'rename') renameSection(header.dataset.sid);
+  else if (act === 'delete') deleteSection(header.dataset.sid);
+  else if (header) toggleSection(header.dataset.key || 'none');
+  const li = e.target.closest('li[data-id]');
+  if (!li) return;
+  if (alone) setView('note');
+  openNote(li.dataset.id);
+  go('detail');
+}
+
 /* ---------- Træk og slip ----------
  * Mus: trækket starter, når musen er flyttet 5 px. Touch: hold fingeren stille
  * et øjeblik og træk så (et almindeligt træk scroller). Elementer flyttes kun
@@ -562,7 +586,7 @@ async function dropList(el) {
 
 // Hvad et element kan trækkes hen til.
 function noteListTargets(el) {
-  const list = $('noteList');
+  const list = el.closest('ul');
   if (el.dataset.sid) return [...list.querySelectorAll('li[data-sid]')];
   if (el.dataset.group === 'pinned') return [...list.querySelectorAll('li[data-group="pinned"]')];
   return [...list.querySelectorAll('li[data-group="notes"], li.section-header:not([data-key="pinned"])')];
@@ -736,29 +760,23 @@ function wireEvents() {
     else purgeItem(row.dataset.store, row.dataset.id);
   });
   $('notesNav').addEventListener('click', () => { setView('notes'); go('list'); });
+  // Sidepanelet viser noterne med titler; et klik åbner noten alene.
+  for (const [id, alone] of [['noteList', false], ['sideNotes', true]]) {
+    $(id).addEventListener('click', (e) => onNoteListClick(e, alone));
+    makeSortable($(id), 'li[data-id], li[data-sid]', noteListTargets, (el) => (el.dataset.sid ? dropSection(el) : dropNote(el)));
+  }
   $('listNav').addEventListener('click', (e) => {
     const b = e.target.closest('[data-list-id]');
     if (b) { openList(b.dataset.listId); go('detail'); }
   });
   $('newList').addEventListener('click', createList);
   makeSortable($('listNav'), '[data-list-id]', () => [...$('listNav').querySelectorAll('[data-list-id]')], dropList);
-  makeSortable($('noteList'), 'li[data-id], li[data-sid]', noteListTargets, (el) => (el.dataset.sid ? dropSection(el) : dropNote(el)));
   $('deleteList').addEventListener('click', deleteList);
   $('listName').addEventListener('change', renameList);
   $('listName').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); $('taskInput').focus(); }
   });
 
-  $('noteList').addEventListener('click', (e) => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    const header = e.target.closest('.section-header');
-    if (act === 'new-section') createSection();
-    else if (act === 'rename') renameSection(header.dataset.sid);
-    else if (act === 'delete') deleteSection(header.dataset.sid);
-    else if (header) toggleSection(header.dataset.key || 'none');
-    const li = e.target.closest('li[data-id]');
-    if (li) { openNote(li.dataset.id); go('detail'); }
-  });
 
   editor.addEventListener('input', scheduleSave);
   // Indsæt altid som ren tekst, så kun de tilladte formater findes i noterne.
@@ -951,13 +969,13 @@ function restoreLastScreen() {
   try { last = JSON.parse(localStorage.getItem('lastScreen')) || {}; } catch { /* ingen gemt skærm */ }
   const note = liveNotes().find((n) => n.id === last.noteId) || liveNotes()[0];
   openNote(note ? note.id : null);
-  setView('notes');
   history.replaceState({ depth: 0 }, '');
-  setScreen('list');
+  setScreen('menu');
   if (last.view === 'tasks' && liveLists().some((l) => l.id === currentListId)) setView('tasks');
-  else if (last.view === 'trash') setView('trash');
-  if (last.screen === 'menu' || (last.screen === 'detail' && view !== 'notes')) go('menu');
-  if (last.screen === 'detail' && (view !== 'notes' || note)) go('detail');
+  else if (['trash', 'notes'].includes(last.view)) setView(last.view);
+  else setView('note');
+  if (view === 'notes' && (last.screen === 'list' || last.screen === 'detail')) go('list');
+  if (last.screen === 'detail' && (note || (view !== 'notes' && view !== 'note'))) go('detail');
 }
 
 /* ---------- Start ---------- */

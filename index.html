@@ -19,24 +19,27 @@
   <aside class="sidebar">
     <div class="brand"><img src="assets/9notes-ikon-lille.svg" alt="" width="22" height="22">9Notes</div>
     <button class="new-note" id="newNote">+ Ny note</button>
-    <nav>
+    <nav class="side-scroll">
       <div class="nav-heading">Opgavelister</div>
       <div id="listNav"></div>
       <button class="nav-add" id="newList">+ Ny liste</button>
-      <button class="nav-heading nav-heading-btn notes-nav active" id="notesNav">Alle noter <span class="count" id="noteCount"></span></button>
-      <button class="nav-item trash-nav" id="trashNav">Papirkurv <span class="count" id="trashCount"></span></button>
+      <button class="nav-heading nav-heading-btn notes-nav" id="notesNav" title="Vis alle noter med datoer">Alle noter <span class="count" id="noteCount"></span></button>
+      <ul id="sideNotes" class="side-notes"></ul>
     </nav>
+    <div class="side-bottom">
+    <button class="nav-item trash-nav" id="trashNav">Papirkurv <span class="count" id="trashCount"></span></button>
     <button class="sync-status" id="syncStatus" hidden></button>
     <picture class="company-logo">
       <source srcset="assets/number9-logo-hvid.svg" media="(prefers-color-scheme: dark)">
       <img src="assets/number9-logo.svg" alt="Number9" width="80">
     </picture>
+    </div>
   </aside>
 
   <!-- Noter -->
   <section class="note-list" id="noteListPane">
     <header class="pane-header note-list-header">
-      <button class="back-btn" data-go="menu" aria-label="Menu">☰</button>
+      <button class="back-btn" data-back aria-label="Tilbage">‹<span>Tilbage</span></button>
       <span class="pane-title">Alle noter</span>
       <button class="back-btn add-btn" id="newNoteMobile" aria-label="Ny note">+</button>
     </header>
@@ -45,7 +48,7 @@
 
   <main class="editor-pane" id="editorPane">
     <div class="toolbar" id="toolbar">
-      <button class="back-btn" data-back aria-label="Tilbage til noterne">‹</button>
+      <button class="back-btn" data-back aria-label="Tilbage">‹<span>Tilbage</span></button>
       <select id="blockStyle" title="Tekststil">
         <option value="p">Normal</option>
         <option value="h1">Overskrift 1</option>
@@ -69,7 +72,7 @@
   <!-- Opgaver -->
   <main class="tasks-pane" id="tasksPane" hidden>
     <header class="pane-header list-header">
-      <button class="back-btn" data-back aria-label="Tilbage til menuen">‹</button>
+      <button class="back-btn" data-back aria-label="Tilbage">‹<span>Tilbage</span></button>
       <input id="listName" class="list-name" title="Klik for at omdøbe listen" autocomplete="off" spellcheck="false">
       <button id="deleteList" class="danger" title="Flyt listen og dens opgaver til papirkurven">Slet liste</button>
     </header>
@@ -86,7 +89,7 @@
   <!-- Papirkurv -->
   <main class="trash-pane" id="trashPane" hidden>
     <header class="pane-header list-header">
-      <button class="back-btn" data-back aria-label="Tilbage til menuen">‹</button>
+      <button class="back-btn" data-back aria-label="Tilbage">‹<span>Tilbage</span></button>
       <span class="trash-title">Papirkurv</span>
       <button id="emptyTrash" class="danger">Tøm papirkurven</button>
     </header>

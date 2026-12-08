@@ -351,7 +351,7 @@ function openNote(id) {
 }
 
 async function createNote() {
-  const note = newRecord({ html: '<p><br></p>' });
+  const note = newRecord({ html: '<h1><br></h1>' }); // første linje er altid Overskrift 1
   notes.push(note);
   if (view !== 'notes') setView('note');
   openNote(note.id);

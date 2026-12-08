@@ -4,7 +4,7 @@ Broen lader Claude oprette og læse opgaver i 9Notes. Den er en Cloud Function i
 
 ## Værktøjer
 
-- `opret_opgave(tekst, detaljer?, liste?)` opretter en opgave. Uden liste havner den i "Opgaver".
+- `opret_opgave(tekst, detaljer?, liste?)` opretter en opgave. Uden liste havner den i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 - `vis_opgaver(liste?)` viser åbne opgaver med id, grupperet efter liste.
 - `marker_faerdig(id)` markerer en opgave som færdig.
 

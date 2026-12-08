@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { opretOpgave, visOpgaver, markerFaerdig, OpgaveFejl } from './opgaver.js';
 
-const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver. Opgaverne ligger i opgavelister, og standardlisten hedder "Opgaver".
+const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver. Opgaverne ligger i opgavelister. Angives ingen liste, havner en ny opgave i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 En opgave har kun en tekst, valgfri detaljer og en liste. Der er ingen frist eller dato, så skriv en frist ind i teksten.
 Brug vis_opgaver for at se listernes navne og opgavernes id'er, før en opgave markeres som færdig.`;
 
@@ -21,7 +21,7 @@ export function buildServer(db, uid) {
     inputSchema: {
       tekst: z.string().max(1000).describe('Selve opgaven, kort og præcis.'),
       detaljer: z.string().max(10000).optional().describe('Valgfri ekstra tekst, der vises under opgaven.'),
-      liste: z.string().max(200).optional().describe('Navnet på listen. Udelades den, havner opgaven i "Opgaver".'),
+      liste: z.string().max(200).optional().describe('Navnet på listen. Udelades den, havner opgaven i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen. Svaret fortæller, hvilken liste det blev.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, (args) => svar(() => opretOpgave(db, uid, args)));

@@ -72,8 +72,14 @@ const $ = (id) => document.getElementById(id);
 const editor = $('editor');
 
 /* ---------- Navigation ---------- */
+/* Det sidste skærmbillede huskes pr. enhed, så appen starter samme sted næste gang. */
+function remember() {
+  localStorage.setItem('lastScreen', JSON.stringify({ view, noteId: currentId, screen: document.body.dataset.screen }));
+}
+
 function setView(v) {
   view = v;
+  queueMicrotask(remember);
   document.body.classList.toggle('single-view', v !== 'notes');
   $('noteListPane').hidden = v !== 'notes';
   $('editorPane').hidden = v !== 'notes';
@@ -97,6 +103,7 @@ let screens = ['list'];
 function setScreen(s) {
   if (s === 'list' && view !== 'notes') setView('notes');
   document.body.dataset.screen = s;
+  remember();
 }
 
 function go(s) {
@@ -320,6 +327,7 @@ function renderNoteList() {
 
 function openNote(id) {
   currentId = id;
+  remember();
   const note = notes.find((n) => n.id === id);
   editor.innerHTML = note ? cleanHtml(note.html) : '';
   editor.hidden = !note;
@@ -936,6 +944,22 @@ async function checkForNewVersion() {
   } catch { /* fx offline første gang: ingen besked */ }
 }
 
+/* Åbner det skærmbillede, der sidst var åbent. På mobil lægges de mellemliggende
+ * skærme i historikken, så Androids tilbage-knap virker som før. */
+function restoreLastScreen() {
+  let last = {};
+  try { last = JSON.parse(localStorage.getItem('lastScreen')) || {}; } catch { /* ingen gemt skærm */ }
+  const note = liveNotes().find((n) => n.id === last.noteId) || liveNotes()[0];
+  openNote(note ? note.id : null);
+  setView('notes');
+  history.replaceState({ depth: 0 }, '');
+  setScreen('list');
+  if (last.view === 'tasks' && liveLists().some((l) => l.id === currentListId)) setView('tasks');
+  else if (last.view === 'trash') setView('trash');
+  if (last.screen === 'menu' || (last.screen === 'detail' && view !== 'notes')) go('menu');
+  if (last.screen === 'detail' && (view !== 'notes' || note)) go('detail');
+}
+
 /* ---------- Start ---------- */
 async function start() {
   db = await openDB();
@@ -944,11 +968,7 @@ async function start() {
   await ensureLists();
   wireEvents();
   renderTasks();
-  const first = liveNotes()[0];
-  openNote(first ? first.id : null);
-  setView('notes');
-  history.replaceState({ depth: 0 }, '');
-  setScreen('list');
+  restoreLastScreen();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js');
   }

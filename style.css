@@ -181,15 +181,20 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
   display: flex; gap: var(--space-1); align-items: center;
   padding: var(--space-2) 12px; border-bottom: 1px solid var(--line);
 }
-.toolbar button, .toolbar select {
+.toolbar button, .toolbar select, .format-bar button, .format-bar select {
   padding: var(--space-1) 9px; border: 1px solid transparent; border-radius: var(--radius-sm);
   background: none; font: inherit; color: inherit;
 }
-.toolbar select { border-color: var(--secondary-grey); }
-.toolbar button:hover { background: var(--surface-muted); }
-.toolbar button.on { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+.toolbar select, .format-bar select { border-color: var(--secondary-grey); }
+.toolbar button:hover, .format-bar button:hover { background: var(--surface-muted); }
+.toolbar button.on, .format-bar button.on { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 .toolbar .spacer { flex: 1; }
-.toolbar .danger { color: var(--danger); }
+.format-bar { flex: 0 1 auto; min-width: 0; }
+.format-bar, .table-tools { display: flex; gap: var(--space-1); align-items: center; flex-wrap: wrap; }
+.table-tools[hidden] { display: none; }
+.table-tools { padding-left: var(--space-2); margin-left: var(--space-1); border-left: 1px solid var(--line); }
+.format-bar button { display: inline-flex; align-items: center; min-height: 30px; }
+.toolbar .danger, .format-bar .danger { color: var(--danger); }
 .editor {
   flex: 1; overflow-y: auto; padding: var(--space-6) 40px; outline: none;
   font-size: 16px; line-height: 24px; /* body */
@@ -200,6 +205,14 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .editor h4 { font-size: 16px; line-height: 22px; margin: .6em 0 .3em; }
 .editor h1, .editor h2, .editor h3, .editor h4 { font-weight: 600; }
 .editor p { margin: 0 0 .4em; }
+.editor ul, .editor ol { margin: 0 0 .4em; padding-left: 1.6em; }
+.editor li > ul, .editor li > ol { margin: 0; }
+.editor ol ol { list-style-type: lower-alpha; }
+.editor ol ol ol { list-style-type: lower-roman; }
+/* Tabeller: rammer om alle celler; brede tabeller kan scrolles sidelæns. */
+.editor table { display: block; overflow-x: auto; max-width: 100%; border-collapse: collapse; margin: 0 0 .6em; }
+.editor td { border: 1px solid var(--secondary-grey-light); padding: 6px 10px; min-width: 90px; vertical-align: top; }
+.editor td p { margin: 0; }
 .empty { margin: auto; color: var(--ink-muted); }
 
 /* Tasks */
@@ -298,7 +311,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 
 /* Mobil: én skærm ad gangen (styres af body[data-screen] i app.js). */
 @media (max-width: 700px) {
-  body, body.single-view { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
+  body, body.single-view { grid-template-columns: minmax(0, 1fr); height: var(--vvh, 100dvh); }
   body:not([data-screen="menu"]) .sidebar { display: none; }
   body[data-screen="menu"] main,
   body[data-screen="menu"] .note-list { display: none; }
@@ -337,4 +350,19 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
     box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
   }
   .fab:active { background: var(--secondary-brown-dark); }
+}
+
+/* Mobil: formateringslinjen står nederst (over tastaturet) og kun mens man skriver. */
+@media (max-width: 700px) {
+  .toolbar { flex-wrap: nowrap; }
+  .format-bar {
+    display: none; flex-wrap: nowrap; overflow-x: auto; flex: none;
+    padding: var(--space-1) var(--space-2); border-top: 1px solid var(--line); background: var(--surface);
+  }
+  .format-bar > *, .table-tools > * { flex: none; }
+  .table-tools { flex-wrap: nowrap; }
+  body.editing .format-bar { display: flex; }
+  /* Lister og indrykning først, så de kan nås uden at scrolle. */
+  .format-bar [data-cmd$="List"], #outdent, #indent, #insertTable, .table-tools { order: -1; }
+  .format-bar button { min-width: 40px; min-height: 40px; justify-content: center; }
 }

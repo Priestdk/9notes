@@ -2,7 +2,7 @@
 <html lang="da">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>9Notes</title>
   <link rel="manifest" id="manifest" href="manifest.webmanifest">
   <!-- Chrome på Mac bruger det maskable ikon i Docken. Mac'en får derfor et kvadratisk
@@ -49,18 +49,30 @@
   <main class="editor-pane" id="editorPane">
     <div class="toolbar" id="toolbar">
       <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <select id="blockStyle" title="Tekststil">
-        <option value="p">Normal</option>
-        <option value="h1">Overskrift 1</option>
-        <option value="h2">Overskrift 2</option>
-        <option value="h3">Overskrift 3</option>
-        <option value="h4">Overskrift 4</option>
-      </select>
-      <button data-cmd="bold" title="Fed (⌘B)"><b>F</b></button>
-      <button data-cmd="italic" title="Kursiv (⌘I)"><i>K</i></button>
-      <button data-cmd="underline" title="Understreget (⌘U)"><u>U</u></button>
-      <button data-cmd="insertUnorderedList" title="Punktopstilling">• Liste</button>
-      <button data-cmd="insertOrderedList" title="Nummereret liste">1. Liste</button>
+      <div class="format-bar" id="formatBar">
+        <select id="blockStyle" title="Tekststil">
+          <option value="p">Normal</option>
+          <option value="h1">Overskrift 1</option>
+          <option value="h2">Overskrift 2</option>
+          <option value="h3">Overskrift 3</option>
+          <option value="h4">Overskrift 4</option>
+        </select>
+        <button data-cmd="bold" title="Fed (⌘B)"><b>F</b></button>
+        <button data-cmd="italic" title="Kursiv (⌘I)"><i>K</i></button>
+        <button data-cmd="underline" title="Understreget (⌘U)"><u>U</u></button>
+        <button data-cmd="insertUnorderedList" title="Punktopstilling">• Liste</button>
+        <button data-cmd="insertOrderedList" title="Nummereret liste">1. Liste</button>
+        <button id="outdent" title="Ryk ud (⇧Tab)" aria-label="Ryk ud"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M7 8l-4 4 4 4"/></svg></button>
+        <button id="indent" title="Ryk ind (Tab)" aria-label="Ryk ind"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M3 8l4 4-4 4"/></svg></button>
+        <button id="insertTable" title="Indsæt tabel" aria-label="Indsæt tabel"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/></svg></button>
+        <span class="table-tools" id="tableTools" hidden>
+          <button data-table="row" title="Tilføj række under">+ Række</button>
+          <button data-table="col" title="Tilføj kolonne til højre">+ Kolonne</button>
+          <button data-table="delrow" title="Slet rækken">− Række</button>
+          <button data-table="delcol" title="Slet kolonnen">− Kolonne</button>
+          <button data-table="deltable" class="danger" title="Slet hele tabellen">Slet tabel</button>
+        </span>
+      </div>
       <span class="spacer"></span>
       <button id="pinNote" title="Fastgør noten øverst i listen">Fastgør</button>
       <button id="deleteNote" class="danger" title="Flyt til papirkurven">Slet</button>

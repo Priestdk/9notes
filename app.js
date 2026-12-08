@@ -259,6 +259,8 @@ function textLines(html) {
   const div = document.createElement('div');
   div.innerHTML = html;
   div.querySelectorAll('p,h1,h2,h3,h4,li,div,br').forEach((el) => el.after('\n'));
+  div.querySelectorAll('ul,ol,tr').forEach((el) => el.before('\n')); // underpunkter og tabelrækker
+  div.querySelectorAll('td').forEach((el) => el.after(' '));
   return div.textContent.split('\n').map((s) => s.trim()).filter(Boolean);
 }
 
@@ -390,6 +392,7 @@ function scheduleSave() {
   const note = notes.find((n) => n.id === currentId);
   if (!note) return;
   stripStyles(editor); // ændrer ikke markøren
+  fixNestedLists();
   note.html = cleanHtml(editor.innerHTML);
   note.updatedAt = Date.now();
   note.order = note.updatedAt; // en rettet note hopper op øverst
@@ -455,6 +458,7 @@ function updateToolbar() {
   $('blockStyle').value = /^h[1-4]$/.test(tag) ? tag : 'p';
   document.querySelectorAll('[data-cmd]').forEach((b) =>
     b.classList.toggle('on', document.queryCommandState(b.dataset.cmd)));
+  $('tableTools').hidden = !currentCell();
 }
 
 function setBlock(tag) {
@@ -462,6 +466,190 @@ function setBlock(tag) {
   document.execCommand('formatBlock', false, `<${tag}>`);
   scheduleSave();
   updateToolbar();
+}
+
+/* ---------- Indrykning i lister ----------
+ * Et underpunkt ligger i en ny liste inde i punktet ovenover (<li>…<ul><li>…</li></ul></li>). */
+function inEditor(node) {
+  const el = node?.nodeType === 3 ? node.parentNode : node;
+  return el && editor.contains(el) ? el : null;
+}
+
+// Punkterne i markeringen; underpunkter følger med deres overpunkt.
+function selectedItems() {
+  const sel = getSelection();
+  if (!sel.rangeCount) return [];
+  const range = sel.getRangeAt(0);
+  const first = inEditor(range.startContainer)?.closest('li');
+  if (!first || !editor.contains(first)) return [];
+  const hits = [...editor.querySelectorAll('li')].filter((li) =>
+    li === first || (range.intersectsNode(li) && range.comparePoint(li, 0) >= 0));
+  return hits.filter((li) => !hits.some((o) => o !== li && o.contains(li)));
+}
+
+// Flytning af noder nulstiller markeringen; den sættes tilbage bagefter.
+function keepSelection(fn) {
+  const sel = getSelection();
+  const r = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  const pos = r && [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+  fn();
+  if (pos) sel.setBaseAndExtent(...pos);
+}
+
+function subList(li, tag) {
+  let sub = li.lastElementChild;
+  if (!sub || !/^(UL|OL)$/.test(sub.tagName)) {
+    sub = document.createElement(tag);
+    li.append(sub);
+  }
+  return sub;
+}
+
+function indentItems() {
+  const items = selectedItems();
+  if (!items.length) return false;
+  keepSelection(() => items.forEach((li) => {
+    const prev = li.previousElementSibling;
+    if (prev?.tagName === 'LI') subList(prev, li.parentNode.tagName).append(li);
+  }));
+  return true;
+}
+
+function outdentItems() {
+  const items = selectedItems();
+  if (!items.length) return false;
+  if (items.some((li) => li.parentNode.parentNode.tagName !== 'LI')) {
+    // Øverste niveau: punktet bliver til almindelig tekst igen.
+    document.execCommand(items[0].parentNode.tagName === 'OL' ? 'insertOrderedList' : 'insertUnorderedList');
+    return true;
+  }
+  keepSelection(() => items.reverse().forEach((li) => {
+    const list = li.parentNode;
+    const parentLi = list.parentNode;
+    const after = [];
+    for (let n = li.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
+    if (after.length) subList(li, list.tagName).append(...after);
+    parentLi.after(li);
+    if (!list.children.length) list.remove();
+  }));
+  return true;
+}
+
+function indent(out) {
+  editor.focus();
+  if (out ? outdentItems() : indentItems()) { scheduleSave(); updateToolbar(); }
+}
+
+/* ---------- Tabeller ---------- */
+const emptyCell = () => '<td><br></td>';
+
+function currentCell() {
+  const sel = getSelection();
+  return sel.rangeCount ? inEditor(sel.anchorNode)?.closest('td') || null : null;
+}
+
+function placeCaret(el) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(true);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function insertTable() {
+  editor.focus();
+  if (!editor.contains(getSelection().anchorNode)) placeCaret(editor);
+  const before = new Set(editor.querySelectorAll('table'));
+  const row = `<tr>${emptyCell().repeat(3)}</tr>`;
+  document.execCommand('insertHTML', false, `<table><tbody>${row.repeat(3)}</tbody></table><p><br></p>`);
+  const table = [...editor.querySelectorAll('table')].find((t) => !before.has(t));
+  if (table) placeCaret(table.querySelector('td'));
+  scheduleSave();
+  updateToolbar();
+}
+
+function tableAction(act) {
+  const td = currentCell();
+  if (!td) return;
+  const tr = td.parentNode;
+  const table = td.closest('table');
+  const col = td.cellIndex;
+  let target = td;
+  if (act === 'row') {
+    const row = document.createElement('tr');
+    row.innerHTML = emptyCell().repeat(tr.cells.length);
+    tr.after(row);
+    target = row.cells[col];
+  } else if (act === 'col') {
+    [...table.rows].forEach((r) => r.cells[col].insertAdjacentHTML('afterend', emptyCell()));
+    target = tr.cells[col + 1];
+  } else if (act === 'delrow') {
+    const next = tr.nextElementSibling || tr.previousElementSibling;
+    tr.remove();
+    target = next ? next.cells[Math.min(col, next.cells.length - 1)] : null;
+  } else if (act === 'delcol') {
+    [...table.rows].forEach((r) => r.cells[col]?.remove());
+    target = tr.cells[Math.min(col, tr.cells.length - 1)] || null;
+  }
+  if (act === 'deltable' || !table.querySelector('td')) {
+    const after = table.nextElementSibling;
+    table.remove();
+    target = after;
+  }
+  editor.focus();
+  if (target) placeCaret(target);
+  scheduleSave();
+  updateToolbar();
+}
+
+// Tab går til næste celle; i sidste celle kommer der en ny række.
+function moveCell(td, back) {
+  const cells = [...td.closest('table').querySelectorAll('td')];
+  const i = cells.indexOf(td) + (back ? -1 : 1);
+  if (i < 0) return;
+  if (i >= cells.length) {
+    placeCaret(td.parentNode.cells[0]);
+    tableAction('row');
+    return;
+  }
+  const range = document.createRange();
+  range.selectNodeContents(cells[i]);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+// Chrome lægger nogle gange en liste direkte i en liste; den flyttes ind i punktet ovenover.
+function fixNestedLists() {
+  const stray = [...editor.querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol')];
+  if (!stray.length) return;
+  keepSelection(() => stray.forEach((list) => {
+    const prev = list.previousElementSibling;
+    if (prev?.tagName === 'LI') prev.append(list);
+    else {
+      const li = document.createElement('li');
+      list.before(li);
+      li.append(list);
+    }
+  }));
+}
+
+function onEditorKeydown(e) {
+  // Enter i et tomt underpunkt rykker det et niveau ud, som i andre noteapps.
+  if (e.key === 'Enter' && !e.shiftKey) {
+    const li = selectedItems()[0];
+    if (li && !li.textContent.trim() && !li.querySelector('ul, ol') && li.parentNode.parentNode.tagName === 'LI') {
+      e.preventDefault();
+      indent(true);
+    }
+    return;
+  }
+  if (e.key !== 'Tab' || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault(); // Tab bliver i noten i stedet for at flytte fokus
+  const td = currentCell();
+  if (td) moveCell(td, e.shiftKey);
+  else indent(e.shiftKey);
 }
 
 function onNoteListClick(e, alone) {
@@ -798,6 +986,32 @@ function wireEvents() {
       updateToolbar();
     }));
   $('blockStyle').addEventListener('change', (e) => setBlock(e.target.value));
+  editor.addEventListener('keydown', onEditorKeydown);
+  const tap = (el, fn) => el.addEventListener('mousedown', (e) => { e.preventDefault(); fn(e); });
+  tap($('indent'), () => indent(false));
+  tap($('outdent'), () => indent(true));
+  tap($('insertTable'), insertTable);
+  document.querySelectorAll('[data-table]').forEach((b) => tap(b, () => tableAction(b.dataset.table)));
+
+  // Mobil: formateringen ligger i en linje lige over tastaturet, mens man skriver.
+  const placeFormatBar = () => {
+    if (mobile.matches) editor.after($('formatBar'));
+    else $('toolbar').querySelector('.back-btn').after($('formatBar'));
+  };
+  placeFormatBar();
+  mobile.addEventListener('change', placeFormatBar);
+  const editingCheck = () => setTimeout(() => {
+    const a = document.activeElement;
+    document.body.classList.toggle('editing', a === editor || $('formatBar').contains(a));
+  });
+  document.addEventListener('focusin', editingCheck);
+  document.addEventListener('focusout', editingCheck);
+  // Uden understøttelse af interactive-widget (fx iOS) følger højden det synlige område.
+  if (window.visualViewport) {
+    const fit = () => document.documentElement.style.setProperty('--vvh', `${visualViewport.height}px`);
+    visualViewport.addEventListener('resize', fit);
+    fit();
+  }
 
   // Genveje: ⌘⌥0 normal, ⌘⌥1–4 overskrifter, ⌃⌥N ny note, ⌃⌥T seneste opgaveliste.
   document.addEventListener('keydown', (e) => {

@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>9Notes</title>
-  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="manifest" id="manifest" href="manifest.webmanifest">
+  <!-- Chrome på Mac bruger det maskable ikon i Docken. Mac'en får derfor et kvadratisk
+       ikon med 9-tal (macOS runder selv hjørnerne); Android beholder ikonet uden 9-tal. -->
+  <script>if (/Mac/.test(navigator.platform)) document.getElementById('manifest').href = 'manifest-mac.webmanifest';</script>
   <link rel="icon" href="assets/9notes-ikon-lille.svg" type="image/svg+xml">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1a1715" media="(prefers-color-scheme: dark)">

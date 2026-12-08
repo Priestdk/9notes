@@ -61,12 +61,14 @@
 html, body { height: 100%; margin: 0; }
 body {
   display: grid;
-  grid-template-columns: 260px 280px 1fr;
+  grid-template-columns: 260px 280px minmax(0, 1fr);
   font: 14px/20px var(--font-sans); /* ui */
   color: var(--ink);
   background: var(--surface);
 }
-body.single-view { grid-template-columns: 260px 1fr; }
+body.single-view { grid-template-columns: 260px minmax(0, 1fr); }
+/* Lange titler må ikke gøre kolonnerne bredere end skærmen; de afkortes med … */
+body > * { min-width: 0; }
 [hidden] { display: none !important; }
 button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* ui: 500 */
 
@@ -139,7 +141,7 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .nav-item:hover { background: var(--line); }
 .nav-item.active { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 .count { color: var(--ink-muted); font-weight: 400; }
-.nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-heading {
   margin: 18px var(--space-2) var(--space-1); font-size: 13px; line-height: 18px; font-weight: 600;
   text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted);
@@ -296,7 +298,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 
 /* Mobil: én skærm ad gangen (styres af body[data-screen] i app.js). */
 @media (max-width: 700px) {
-  body, body.single-view { grid-template-columns: 1fr; height: 100dvh; }
+  body, body.single-view { grid-template-columns: minmax(0, 1fr); height: 100dvh; }
   body:not([data-screen="menu"]) .sidebar { display: none; }
   body[data-screen="menu"] main,
   body[data-screen="menu"] .note-list { display: none; }
@@ -322,3 +324,17 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .side-notes .section-action { display: none; }
 .side-notes .section-header:hover .section-action { display: inline-block; }
 @media (hover: none) { .side-notes .section-action { display: inline-block; } }
+
+/* Mobil: rund "Ny note"-knap nederst til højre på startskærmen og notelisten. */
+.fab { display: none; }
+@media (max-width: 700px) {
+  .new-note, #newNoteMobile { display: none; }
+  body[data-screen="menu"] .fab, body[data-screen="list"] .fab {
+    display: flex; align-items: center; justify-content: center;
+    position: fixed; right: var(--space-4); bottom: calc(var(--space-6) + env(safe-area-inset-bottom)); z-index: 5;
+    width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--secondary-brown); color: var(--on-brown);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+  }
+  .fab:active { background: var(--secondary-brown-dark); }
+}

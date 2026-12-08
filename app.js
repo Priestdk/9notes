@@ -749,6 +749,8 @@ function wireEvents() {
   $('pinNote').addEventListener('click', togglePin);
   $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });
   $('newNoteMobile').addEventListener('click', createNote);
+  $('fab').addEventListener('mousedown', (e) => e.preventDefault());
+  $('fab').addEventListener('click', createNote);
   document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', back));
   document.querySelectorAll('[data-go]').forEach((b) =>
     b.addEventListener('click', () => go(b.dataset.go)));

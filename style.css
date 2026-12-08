@@ -87,6 +87,19 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 /* Number9-logoet nederst: mindst 80 px bredt og med luft omkring (The Nine Design). */
 .company-logo { margin-top: auto; padding: var(--space-4) var(--space-2) var(--space-1); }
 .company-logo img { display: block; width: 80px; height: auto; }
+/* Sync-linjen står lige over logoet og tager logoets plads som "skub ned". */
+.sync-status {
+  margin-top: auto; text-align: left; padding: var(--space-2); border: 0; border-radius: var(--radius-md);
+  background: none; color: var(--ink-muted); font-size: 13px; line-height: 18px; font-weight: 400;
+}
+.sync-status::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; margin-right: var(--space-2);
+  border-radius: 50%; background: var(--secondary-brown);
+}
+.sync-status.offline::before { background: var(--secondary-grey); }
+.sync-status.signed-out::before { display: none; }
+.sync-status:hover { background: var(--line); color: var(--ink); }
+.sync-status:not([hidden]) + .company-logo { margin-top: 0; padding-top: var(--space-2); }
 .new-note {
   width: 100%; padding: var(--space-2); margin-bottom: 14px;
   background: var(--secondary-brown); color: var(--on-brown); border: 0; border-radius: var(--radius-md);

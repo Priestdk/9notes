@@ -43,7 +43,13 @@ function run(store, mode, fn) {
   });
 }
 const getAll = (store) => run(store, 'readonly', (s) => s.getAll());
-const save = (store, obj) => run(store, 'readwrite', (s) => s.put(obj));
+// Lokal gemning uden sync (bruges til poster, der kommer fra en anden enhed).
+const putLocal = (store, obj) => run(store, 'readwrite', (s) => s.put(obj));
+// Al gemning går herigennem, så sync.js også får ændringen med.
+const save = async (store, obj) => {
+  await putLocal(store, obj);
+  window.nineSync?.push(store, obj);
+};
 
 function newRecord(fields) {
   const now = Date.now();
@@ -616,6 +622,63 @@ function wireEvents() {
   });
 }
 
+/* ---------- Sync ----------
+ * sync.js (Firebase) bruger nineApp til at læse lokale poster og aflevere
+ * poster fra andre enheder. Den nyeste ændring (updatedAt) vinder. */
+let rerenderTimer = null;
+
+async function applyRemote(store, rec) {
+  const arr = STORES[store]();
+  const local = arr.find((r) => r.id === rec.id);
+  if (local && local.updatedAt >= rec.updatedAt) return false;
+  let target = rec;
+  if (local) {
+    for (const k of Object.keys(local)) delete local[k];
+    target = Object.assign(local, rec);
+  } else arr.push(rec);
+  await putLocal(store, target);
+  clearTimeout(rerenderTimer);
+  rerenderTimer = setTimeout(rerenderAfterSync, 100);
+  return true;
+}
+
+/* Hver enhed har oprettet sin egen standardliste "Opgaver". Findes der to, og er
+ * den ene tom, ryger den tomme i papirkurven. Valget er det samme på alle enheder. */
+async function dedupeDefaultLists() {
+  const hasTasks = (l) => tasks.some((t) => t.listId === l.id && !t.deleted && !t.trashedAt);
+  const dupes = liveLists().filter((l) => l.name === 'Opgaver');
+  if (dupes.length < 2) return;
+  const empty = dupes.filter((l) => !hasTasks(l)).sort((a, b) => (a.id < b.id ? 1 : -1));
+  // Mindst én "Opgaver" bliver: er alle tomme, beholdes den med det mindste id.
+  const remove = empty.length === dupes.length ? empty.slice(0, -1) : empty;
+  for (const l of remove) await moveToTrash('lists', l);
+}
+
+// Den åbne note opdateres kun, når der ikke bliver skrevet i den.
+function refreshOpenNote() {
+  if (document.activeElement === editor || pendingNote) return;
+  const note = notes.find((n) => n.id === currentId);
+  if (!note) return;
+  if (!isLive(note)) { openNote(liveNotes()[0]?.id ?? null); return; }
+  const html = cleanHtml(note.html);
+  if (html !== cleanHtml(editor.innerHTML)) editor.innerHTML = html;
+  updatePinButton();
+}
+
+async function rerenderAfterSync() {
+  await dedupeDefaultLists();
+  if (!liveLists().some((l) => l.id === currentListId)) currentListId = liveLists()[0]?.id ?? null;
+  renderNoteList();
+  renderLists();
+  refreshOpenNote();
+  const busy = document.activeElement;
+  const typingInTasks = busy && busy.id !== 'taskInput' && $('tasksPane').contains(busy) && /^(INPUT|TEXTAREA)$/.test(busy.tagName);
+  if (view === 'tasks' && !typingInTasks) renderTasks();
+  if (view === 'trash') renderTrash();
+}
+
+window.nineApp = { getAll, applyRemote };
+
 /* ---------- Opdateringsbesked ----------
  * Et fingeraftryk af appens filer gemmes. Er det ændret siden sidste start,
  * vises en diskret besked, der forsvinder ved første klik eller tastetryk. */
@@ -682,6 +745,9 @@ async function start() {
     navigator.serviceWorker.register('sw.js');
   }
   checkForNewVersion();
+  editor.addEventListener('blur', () => setTimeout(refreshOpenNote, 400));
+  // Sync er en tilføjelse: fejler indlæsningen (fx offline), virker appen som før.
+  import('./sync.js').catch((e) => console.warn('Sync ikke tilgængelig:', e));
   window.addEventListener('blur', reloadIfUpdated);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') reloadIfUpdated();

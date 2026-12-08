@@ -1,6 +1,6 @@
 // Netværk først, cache som reserve: appen virker offline, men henter altid nyeste version når den kan.
-const CACHE = '9notes-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
+const CACHE = '9notes-v2';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'firebase-config.js', 'manifest.webmanifest',
   'assets/9notes-ikon.svg', 'assets/9notes-192.png', 'assets/9notes-512.png', 'assets/9notes-1024.png',
   'assets/9notes-maskable-192.png', 'assets/9notes-maskable-512.png', 'assets/9notes-ikon-lille.svg', 'assets/number9-logo.svg', 'assets/number9-logo-hvid.svg',
   'fonts/Outfit-Variable-latin.woff2', 'fonts/Outfit-Variable-latin-ext.woff2'];
@@ -18,6 +18,8 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  // Firebase (login, database og biblioteker) går direkte på nettet.
+  if (new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
     // no-cache: spørg altid serveren, så nye og gamle filer ikke blandes.
     fetch(e.request, { cache: 'no-cache' })

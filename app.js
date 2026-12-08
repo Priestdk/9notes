@@ -122,8 +122,12 @@ window.addEventListener('popstate', (e) => {
 });
 
 /* ---------- Opgavelister ---------- */
+// Rækkefølgen styres af order; ældre poster uden order bruger tidspunkterne.
+const listOrder = (l) => l.order ?? l.createdAt;
+const noteOrder = (n) => n.order ?? n.updatedAt;
+
 const liveLists = () =>
-  lists.filter(isLive).sort((a, b) => a.createdAt - b.createdAt);
+  lists.filter(isLive).sort((a, b) => listOrder(a) - listOrder(b));
 
 function renderLists() {
   const nav = $('listNav');
@@ -194,7 +198,7 @@ async function ensureLists() {
 
 /* ---------- Noter ---------- */
 const liveNotes = () =>
-  notes.filter(isLive).sort((a, b) => (!!b.pinned - !!a.pinned) || b.updatedAt - a.updatedAt);
+  notes.filter(isLive).sort((a, b) => (!!b.pinned - !!a.pinned) || noteOrder(b) - noteOrder(a));
 
 function textLines(html) {
   const div = document.createElement('div');
@@ -225,6 +229,7 @@ function renderNoteList() {
     const li = document.createElement('li');
     li.className = n.id === currentId ? 'active' : '';
     li.dataset.id = n.id;
+    li.dataset.group = group;
     const t = document.createElement('div'); t.className = 'note-title'; t.textContent = title;
     const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
     const d = document.createElement('div'); d.className = 'note-date'; d.textContent = formatDate(n.updatedAt);
@@ -289,6 +294,7 @@ function scheduleSave() {
   stripStyles(editor); // ændrer ikke markøren
   note.html = cleanHtml(editor.innerHTML);
   note.updatedAt = Date.now();
+  note.order = note.updatedAt; // en rettet note hopper op øverst
   clearTimeout(saveTimer);
   pendingNote = note;
   saveTimer = setTimeout(() => { flushSave(); renderNoteList(); }, 300);
@@ -358,6 +364,90 @@ function setBlock(tag) {
   document.execCommand('formatBlock', false, `<${tag}>`);
   scheduleSave();
   updateToolbar();
+}
+
+/* ---------- Træk og slip ----------
+ * Mus: trækket starter, når musen er flyttet 5 px. Touch: hold fingeren stille
+ * et øjeblik og træk så (et almindeligt træk scroller). Elementer flyttes kun
+ * inden for samme gruppe (data-group), fx fastgjorte noter for sig. */
+let suppressClickUntil = 0;
+document.addEventListener('click', (e) => {
+  if (Date.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+
+function makeSortable(container, selector, idOf, onDrop) {
+  let drag = null;
+  const group = (el) => el.dataset.group || '';
+  const items = () => [...container.querySelectorAll(selector)];
+
+  function start() {
+    drag.active = true;
+    drag.el.classList.add('dragging');
+    document.body.classList.add('is-dragging');
+    navigator.vibrate?.(10);
+  }
+
+  async function finish() {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    const { el, active } = drag;
+    drag = null;
+    if (!active) return;
+    el.classList.remove('dragging');
+    document.body.classList.remove('is-dragging');
+    suppressClickUntil = Date.now() + 300; // klikket efter et træk må ikke åbne elementet
+    const same = items().filter((s) => group(s) === group(el));
+    const i = same.indexOf(el);
+    await onDrop(idOf(el), same[i - 1] && idOf(same[i - 1]), same[i + 1] && idOf(same[i + 1]));
+  }
+
+  container.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest(selector);
+    if (!el || e.button !== 0) return;
+    drag = { el, x: e.clientX, y: e.clientY, active: false, touch: e.pointerType !== 'mouse' };
+    if (drag.touch) drag.timer = setTimeout(() => drag && start(), 350);
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const moved = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
+    if (!drag.active) {
+      if (drag.touch) { if (moved > 8) { clearTimeout(drag.timer); drag = null; } return; }
+      if (moved < 5) return;
+      start();
+    }
+    const others = items().filter((s) => s !== drag.el && group(s) === group(drag.el));
+    const below = others.find((s) => { const r = s.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    if (below) { if (drag.el.nextElementSibling !== below) below.before(drag.el); }
+    else if (others.length) others[others.length - 1].after(drag.el);
+  });
+
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+  // Mens der trækkes på touch, må siden ikke scrolle eller vise lang-tryk-menuen.
+  document.addEventListener('touchmove', (e) => { if (drag?.active) e.preventDefault(); }, { passive: false });
+  container.addEventListener('contextmenu', (e) => { if (drag) e.preventDefault(); });
+}
+
+// Ny placering midt mellem naboerne. Noter står med højeste order øverst, lister med laveste.
+async function moveNote(id, aboveId, belowId) {
+  const by = (x) => notes.find((n) => n.id === x);
+  const note = by(id), a = by(aboveId), b = by(belowId);
+  const order = a && b ? (noteOrder(a) + noteOrder(b)) / 2
+    : a ? noteOrder(a) - 1000 : b ? Math.max(Date.now(), noteOrder(b) + 1) : noteOrder(note);
+  Object.assign(note, { order, updatedAt: Date.now() });
+  await save('notes', note);
+  renderNoteList();
+}
+
+async function moveList(id, aboveId, belowId) {
+  const by = (x) => lists.find((l) => l.id === x);
+  const list = by(id), a = by(aboveId), b = by(belowId);
+  const order = a && b ? (listOrder(a) + listOrder(b)) / 2
+    : a ? listOrder(a) + 1000 : b ? listOrder(b) - 1000 : listOrder(list);
+  Object.assign(list, { order, updatedAt: Date.now() });
+  await save('lists', list);
+  renderLists();
 }
 
 /* ---------- Opgaver ---------- */
@@ -533,6 +623,8 @@ function wireEvents() {
     if (b) { openList(b.dataset.listId); go('detail'); }
   });
   $('newList').addEventListener('click', createList);
+  makeSortable($('listNav'), '[data-list-id]', (el) => el.dataset.listId, moveList);
+  makeSortable($('noteList'), 'li[data-id]', (el) => el.dataset.id, moveNote);
   $('deleteList').addEventListener('click', deleteList);
   $('listName').addEventListener('change', renameList);
   $('listName').addEventListener('keydown', (e) => {

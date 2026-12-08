@@ -43,7 +43,7 @@ const initialize = (path, headers = {}) => fetch(base + path, {
 test('nøgle i adressen: opret, vis og markér som færdig', async () => {
   const client = await connect(`/${KEY}/mcp`);
   const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['marker_faerdig', 'opret_opgave', 'vis_opgaver']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['marker_faerdig', 'opret_note', 'opret_opgave', 'vis_noter', 'vis_opgaver']);
   assert.deepEqual(tools.find((t) => t.name === 'opret_opgave').inputSchema.required, ['tekst']);
   assert.match(client.getInstructions(), /9Notes/);
 
@@ -66,10 +66,33 @@ test('nøgle i adressen: opret, vis og markér som færdig', async () => {
   await client.close();
 });
 
+test('noter: opret og vis gennem MCP', async () => {
+  const client = await connect(`/${KEY}/mcp`);
+  const tools = (await client.listTools()).tools;
+  assert.deepEqual(tools.find((t) => t.name === 'opret_note').inputSchema.required, ['indhold']);
+  assert.equal(tools.find((t) => t.name === 'opret_note').inputSchema.properties.indhold.maxLength, 20000);
+  assert.match(client.getInstructions(), /Noter er/);
+
+  const r = await client.callTool({ name: 'opret_note', arguments: { titel: 'Møde', indhold: 'Aftalt:\n- budget' } });
+  assert.ok(!r.isError);
+  const { id, titel } = json(r);
+  assert.equal(titel, 'Møde');
+  assert.equal(db.read(`users/${UID}/notes/${id}`).html, '<h1>Møde</h1><p>Aftalt:</p><ul><li>budget</li></ul>');
+  assert.equal(db.read(`users/andre/notes/${id}`), undefined);
+
+  const vist = json(await client.callTool({ name: 'vis_noter', arguments: {} }));
+  assert.equal(vist.noter[0].id, id);
+  assert.equal(vist.noter[0].uddrag, 'Aftalt: budget');
+
+  const tom = await client.callTool({ name: 'opret_note', arguments: { indhold: '   ' } });
+  assert.equal(tom.isError, true);
+  await client.close();
+});
+
 test('nøgle i headeren og adressen med /ninemcp/ foran virker også', async () => {
   for (const [path, headers] of [['/mcp', { authorization: `Bearer ${KEY}` }], [`/ninemcp/${KEY}/mcp`, {}], [`/${KEY}`, {}]]) {
     const client = await connect(path, headers);
-    assert.equal((await client.listTools()).tools.length, 3);
+    assert.equal((await client.listTools()).tools.length, 5);
     await client.close();
   }
 });

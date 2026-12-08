@@ -6,10 +6,14 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { opretOpgave, visOpgaver, markerFaerdig, OpgaveFejl } from './opgaver.js';
+import { opretNote, visNoter } from './noter.js';
 
-const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver. Opgaverne ligger i opgavelister. Angives ingen liste, havner en ny opgave i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
+const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver.
+Opgaver er korte gøremål i opgavelister, som kan markeres som færdige. Angives ingen liste, havner en ny opgave i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 En opgave har kun en tekst, valgfri detaljer og en liste. Der er ingen frist eller dato, så skriv en frist ind i teksten.
-Brug vis_opgaver for at se listernes navne og opgavernes id'er, før en opgave markeres som færdig.`;
+Brug vis_opgaver for at se listernes navne og opgavernes id'er, før en opgave markeres som færdig.
+Noter er længere tekster til at læse og skrive i, fx referater, idéer og opskrifter. De kan ikke markeres som færdige. Brug opret_note til noget, der skal gemmes og læses, og opret_opgave til noget, der skal gøres.
+En note har intet titelfelt: appen viser notens første linje som titel. Brug vis_noter for at se, hvilke noter der allerede findes.`;
 
 export function buildServer(db, uid) {
   const server = new McpServer({ name: '9notes', version: '1.0.0' }, { instructions: INSTRUKTIONER });
@@ -44,6 +48,27 @@ export function buildServer(db, uid) {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, (args) => svar(() => markerFaerdig(db, uid, args)));
+
+  server.registerTool('opret_note', {
+    title: 'Opret note i 9Notes',
+    description: 'Opretter en ny note i 9Notes til tekst, der skal gemmes og læses, fx et referat eller en idé. '
+      + 'Den dukker op øverst i noterne på alle Dennis\' enheder inden for få sekunder. Brug opret_opgave til gøremål.',
+    inputSchema: {
+      titel: z.string().max(200).optional().describe('Valgfri titel. Den bliver notens første linje som Overskrift 1.'),
+      indhold: z.string().max(20000).describe('Notens tekst. Hver linje bliver et afsnit; linjer, der starter med "- ", bliver punkter.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (args) => svar(() => opretNote(db, uid, args)));
+
+  server.registerTool('vis_noter', {
+    title: 'Vis noter i 9Notes',
+    description: 'Viser de senest ændrede noter i 9Notes med id, titel og et kort uddrag. '
+      + 'Brug den for at se, hvad der allerede findes, før du opretter en ny note.',
+    inputSchema: {
+      antal: z.number().int().min(1).max(50).optional().describe('Hvor mange noter der vises (standard 10).'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => svar(() => visNoter(db, uid, args)));
 
   return server;
 }

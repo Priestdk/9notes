@@ -1,14 +1,16 @@
 # 9Notes-broen (MCP)
 
-Broen lader Claude oprette og læse opgaver i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. Selve appen er uændret. `sync.js` henter de nye opgaver som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
+Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. Selve appen er uændret. `sync.js` henter de nye opgaver og noter som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
 
 ## Værktøjer
 
 - `opret_opgave(tekst, detaljer?, liste?)` opretter en opgave. Uden liste havner den i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 - `vis_opgaver(liste?)` viser åbne opgaver med id, grupperet efter liste.
 - `marker_faerdig(id)` markerer en opgave som færdig.
+- `opret_note(indhold, titel?)` opretter en note. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
+- `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag.
 
-Broen kan ikke slette noget og rører ikke noter og sektioner. Opgaver i 9Notes har ingen frist, så en frist skrives ind i teksten.
+Broen kan ikke slette eller ændre noget, der findes i forvejen, ud over at markere opgaver som færdige. Den rører ikke sektioner. Opgaver i 9Notes har ingen frist, så en frist skrives ind i teksten.
 
 ## Opsætning (én gang)
 
@@ -56,7 +58,7 @@ Det eneste, der kan koste lidt, er lagring af broens container-image ud over 500
 
 - Nøglen er den eneste adgang. Står den i adressen, kommer den også med i Googles logs for dit eget projekt.
 - En forkert nøgle giver 404, så broen afslører ikke, at den findes.
-- Broen skriver kun under dit bruger-id og kun i `tasks`.
+- Broen skriver kun under dit bruger-id og kun i `tasks` og `notes`.
 
 ## Udvikling
 

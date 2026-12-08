@@ -5,14 +5,14 @@
  * rigtig sletning), så synkronisering kan tilføjes senere uden datamigrering. */
 // Databasens interne navn beholdes, så eksisterende noter ikke forsvinder.
 const DB_NAME = 'noter';
-const DB_VERSION = 2; // v2: opgavelister ('lists'); opgaver får listId
+const DB_VERSION = 3; // v2: opgavelister ('lists'); v3: notesektioner ('sections')
 let db;
 
 function openDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
-      for (const name of ['notes', 'tasks', 'lists']) {
+      for (const name of ['notes', 'tasks', 'lists', 'sections']) {
         if (!req.result.objectStoreNames.contains(name)) {
           req.result.createObjectStore(name, { keyPath: 'id' });
         }
@@ -63,6 +63,7 @@ const isLive = (r) => !r.deleted && !r.trashedAt;
 let notes = [];
 let tasks = [];
 let lists = [];
+let sections = [];
 let currentId = null;
 let currentListId = localStorage.getItem('currentList');
 let view = 'notes';
@@ -125,6 +126,7 @@ window.addEventListener('popstate', (e) => {
 // Rækkefølgen styres af order; ældre poster uden order bruger tidspunkterne.
 const listOrder = (l) => l.order ?? l.createdAt;
 const noteOrder = (n) => n.order ?? n.updatedAt;
+const sectionOrder = (s) => s.order ?? s.createdAt;
 
 const liveLists = () =>
   lists.filter(isLive).sort((a, b) => listOrder(a) - listOrder(b));
@@ -196,6 +198,51 @@ async function ensureLists() {
   if (!liveLists().some((l) => l.id === currentListId)) currentListId = first.id;
 }
 
+/* ---------- Notesektioner ----------
+ * Sektioner deler notelisten op og kan foldes sammen. Om en sektion er foldet
+ * sammen, huskes kun på denne enhed. */
+const liveSections = () =>
+  sections.filter(isLive).sort((a, b) => sectionOrder(a) - sectionOrder(b));
+const collapsed = new Set(JSON.parse(localStorage.getItem('collapsedSections') || '[]'));
+
+function toggleSection(key) {
+  if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+  localStorage.setItem('collapsedSections', JSON.stringify([...collapsed]));
+  renderNoteList();
+}
+
+async function createSection() {
+  const name = prompt('Navn på den nye sektion')?.trim();
+  if (!name) return;
+  const last = liveSections().at(-1);
+  const s = newRecord({ name, order: last ? sectionOrder(last) + 1000 : Date.now() });
+  sections.push(s);
+  await save('sections', s);
+  renderNoteList();
+}
+
+async function renameSection(id) {
+  const s = sections.find((x) => x.id === id);
+  const name = prompt('Nyt navn på sektionen', s.name)?.trim();
+  if (!name || name === s.name) return;
+  Object.assign(s, { name, updatedAt: Date.now() });
+  await save('sections', s);
+  renderNoteList();
+}
+
+// Noterne slettes ikke: de flyttes til "Uden sektion".
+async function deleteSection(id) {
+  const s = sections.find((x) => x.id === id);
+  if (!confirm(`Slet sektionen "${s.name}"? Noterne i den flyttes til "Uden sektion".`)) return;
+  for (const n of notes.filter((x) => x.sectionId === id)) {
+    Object.assign(n, { sectionId: null, updatedAt: Date.now() });
+    await save('notes', n);
+  }
+  Object.assign(s, { name: '', deleted: true, updatedAt: Date.now() });
+  await save('sections', s);
+  renderNoteList();
+}
+
 /* ---------- Noter ---------- */
 const liveNotes = () =>
   notes.filter(isLive).sort((a, b) => (!!b.pinned - !!a.pinned) || noteOrder(b) - noteOrder(a));
@@ -211,31 +258,63 @@ function formatDate(ts) {
   return new Date(ts).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+function noteItem(n, group) {
+  const [title = 'Ny note', ...rest] = textLines(n.html);
+  const li = document.createElement('li');
+  li.className = n.id === currentId ? 'active' : '';
+  li.dataset.id = n.id;
+  li.dataset.group = group;
+  const t = document.createElement('div'); t.className = 'note-title'; t.textContent = title;
+  const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
+  const d = document.createElement('div'); d.className = 'note-date'; d.textContent = formatDate(n.updatedAt);
+  li.append(t, s, d);
+  return li;
+}
+
+function sectionHeader(key, name, count, section) {
+  const li = document.createElement('li');
+  li.className = 'list-group section-header';
+  li.dataset.key = key;
+  if (section) li.dataset.sid = section.id;
+  const folded = collapsed.has(key || 'none');
+  const chev = document.createElement('span'); chev.className = 'chev'; chev.textContent = folded ? '▸' : '▾';
+  const label = document.createElement('span'); label.className = 'section-name'; label.textContent = name;
+  const c = document.createElement('span'); c.className = 'count'; c.textContent = count || '';
+  li.append(chev, label, c);
+  if (section) {
+    for (const [act, text] of [['rename', 'Omdøb'], ['delete', 'Slet']]) {
+      const b = document.createElement('button'); b.className = 'section-action'; b.dataset.act = act; b.textContent = text;
+      li.append(b);
+    }
+  }
+  return li;
+}
+
+/* Notelisten: Fastgjort, brugerens sektioner og "Uden sektion". Uden sektioner og
+ * fastgjorte noter vises en ren liste uden overskrifter. */
 function renderNoteList() {
   const list = $('noteList');
   list.innerHTML = '';
   const items = liveNotes();
-  const anyPinned = items.some((n) => n.pinned);
-  let lastGroup = null;
-  for (const n of items) {
-    // Overskrifter vises kun, når der er fastgjorte noter.
-    const group = n.pinned ? 'Fastgjort' : 'Noter';
-    if (anyPinned && group !== lastGroup) {
-      const h = document.createElement('li'); h.className = 'list-group'; h.textContent = group;
-      list.append(h);
-      lastGroup = group;
-    }
-    const [title = 'Ny note', ...rest] = textLines(n.html);
-    const li = document.createElement('li');
-    li.className = n.id === currentId ? 'active' : '';
-    li.dataset.id = n.id;
-    li.dataset.group = group;
-    const t = document.createElement('div'); t.className = 'note-title'; t.textContent = title;
-    const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
-    const d = document.createElement('div'); d.className = 'note-date'; d.textContent = formatDate(n.updatedAt);
-    li.append(t, s, d);
-    list.append(li);
+  const secs = liveSections();
+  const secIds = new Set(secs.map((s) => s.id));
+  const sectionOf = (n) => (secIds.has(n.sectionId) ? n.sectionId : '');
+  const pinned = items.filter((n) => n.pinned);
+  const groups = [];
+  if (pinned.length) groups.push({ key: 'pinned', name: 'Fastgjort', notes: pinned });
+  for (const s of secs) groups.push({ key: s.id, section: s, name: s.name, notes: items.filter((n) => !n.pinned && sectionOf(n) === s.id) });
+  const rest = items.filter((n) => !n.pinned && !sectionOf(n));
+  const showHeaders = groups.length > 0;
+  groups.push({ key: '', name: secs.length ? 'Uden sektion' : 'Noter', notes: rest });
+  for (const g of groups) {
+    if (showHeaders) list.append(sectionHeader(g.key, g.name, g.notes.length, g.section));
+    if (showHeaders && collapsed.has(g.key || 'none')) continue;
+    for (const n of g.notes) list.append(noteItem(n, g.key === 'pinned' ? 'pinned' : 'notes'));
   }
+  const add = document.createElement('li');
+  add.className = 'add-section';
+  add.innerHTML = '<button class="nav-add" data-act="new-section">+ Ny sektion</button>';
+  list.append(add);
   $('noteCount').textContent = items.length || '';
 }
 
@@ -375,10 +454,8 @@ document.addEventListener('click', (e) => {
   if (Date.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); }
 }, true);
 
-function makeSortable(container, selector, idOf, onDrop) {
+function makeSortable(container, selector, targetsFor, onDrop) {
   let drag = null;
-  const group = (el) => el.dataset.group || '';
-  const items = () => [...container.querySelectorAll(selector)];
 
   function start() {
     drag.active = true;
@@ -396,14 +473,12 @@ function makeSortable(container, selector, idOf, onDrop) {
     el.classList.remove('dragging');
     document.body.classList.remove('is-dragging');
     suppressClickUntil = Date.now() + 300; // klikket efter et træk må ikke åbne elementet
-    const same = items().filter((s) => group(s) === group(el));
-    const i = same.indexOf(el);
-    await onDrop(idOf(el), same[i - 1] && idOf(same[i - 1]), same[i + 1] && idOf(same[i + 1]));
+    await onDrop(el);
   }
 
   container.addEventListener('pointerdown', (e) => {
     const el = e.target.closest(selector);
-    if (!el || e.button !== 0) return;
+    if (!el || e.button !== 0 || e.target.closest('button:not(.nav-item)')) return;
     drag = { el, x: e.clientX, y: e.clientY, active: false, touch: e.pointerType !== 'mouse' };
     if (drag.touch) drag.timer = setTimeout(() => drag && start(), 350);
   });
@@ -416,8 +491,10 @@ function makeSortable(container, selector, idOf, onDrop) {
       if (moved < 5) return;
       start();
     }
-    const others = items().filter((s) => s !== drag.el && group(s) === group(drag.el));
+    const others = targetsFor(drag.el).filter((s) => s !== drag.el);
     const below = others.find((s) => { const r = s.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    // En note må ikke lægges over den første sektionsoverskrift (ind blandt de fastgjorte).
+    if (below && below === others[0] && below.classList.contains('section-header') && drag.el.dataset.id) return;
     if (below) { if (drag.el.nextElementSibling !== below) below.before(drag.el); }
     else if (others.length) others[others.length - 1].after(drag.el);
   });
@@ -429,25 +506,58 @@ function makeSortable(container, selector, idOf, onDrop) {
   container.addEventListener('contextmenu', (e) => { if (drag) e.preventDefault(); });
 }
 
-// Ny placering midt mellem naboerne. Noter står med højeste order øverst, lister med laveste.
-async function moveNote(id, aboveId, belowId) {
-  const by = (x) => notes.find((n) => n.id === x);
-  const note = by(id), a = by(aboveId), b = by(belowId);
-  const order = a && b ? (noteOrder(a) + noteOrder(b)) / 2
-    : a ? noteOrder(a) - 1000 : b ? Math.max(Date.now(), noteOrder(b) + 1) : noteOrder(note);
-  Object.assign(note, { order, updatedAt: Date.now() });
+// Nærmeste søskende i DOM'en, der opfylder test (springer andre elementer over).
+function sibling(el, dir, test, stop = () => false) {
+  for (let s = el[dir]; s; s = s[dir]) { if (test(s)) return s; if (stop(s)) return null; }
+  return null;
+}
+
+// Ny placering midt mellem naboerne: højeste order øverst (noter) eller laveste øverst (lister, sektioner).
+function between(a, b, ord, desc) {
+  if (a && b) return (ord(a) + ord(b)) / 2;
+  if (desc) return a ? ord(a) - 1000 : b ? Math.max(Date.now(), ord(b) + 1) : Date.now();
+  return a ? ord(a) + 1000 : b ? ord(b) - 1000 : Date.now();
+}
+
+async function dropNote(el) {
+  const isHeader = (s) => s.classList.contains('section-header');
+  const byId = (s) => s && notes.find((n) => n.id === s.dataset.id);
+  const note = byId(el);
+  const above = byId(sibling(el, 'previousElementSibling', (s) => !!s.dataset.id, isHeader));
+  const below = byId(sibling(el, 'nextElementSibling', (s) => !!s.dataset.id, isHeader));
+  const changes = { order: between(above, below, noteOrder, true) };
+  if (!note.pinned) changes.sectionId = sibling(el, 'previousElementSibling', isHeader)?.dataset.key || null;
+  Object.assign(note, changes, { updatedAt: Date.now() });
   await save('notes', note);
   renderNoteList();
 }
 
-async function moveList(id, aboveId, belowId) {
-  const by = (x) => lists.find((l) => l.id === x);
-  const list = by(id), a = by(aboveId), b = by(belowId);
-  const order = a && b ? (listOrder(a) + listOrder(b)) / 2
-    : a ? listOrder(a) + 1000 : b ? listOrder(b) - 1000 : listOrder(list);
+async function dropSection(el) {
+  const isSec = (s) => !!s.dataset.sid;
+  const byId = (s) => s && sections.find((x) => x.id === s.dataset.sid);
+  const sec = byId(el);
+  const order = between(byId(sibling(el, 'previousElementSibling', isSec)),
+    byId(sibling(el, 'nextElementSibling', isSec)), sectionOrder, false);
+  Object.assign(sec, { order, updatedAt: Date.now() });
+  await save('sections', sec);
+  renderNoteList();
+}
+
+async function dropList(el) {
+  const byId = (s) => s && lists.find((l) => l.id === s.dataset.listId);
+  const list = byId(el);
+  const order = between(byId(el.previousElementSibling), byId(el.nextElementSibling), listOrder, false);
   Object.assign(list, { order, updatedAt: Date.now() });
   await save('lists', list);
   renderLists();
+}
+
+// Hvad et element kan trækkes hen til.
+function noteListTargets(el) {
+  const list = $('noteList');
+  if (el.dataset.sid) return [...list.querySelectorAll('li[data-sid]')];
+  if (el.dataset.group === 'pinned') return [...list.querySelectorAll('li[data-group="pinned"]')];
+  return [...list.querySelectorAll('li[data-group="notes"], li.section-header:not([data-key="pinned"])')];
 }
 
 /* ---------- Opgaver ---------- */
@@ -499,7 +609,7 @@ async function updateTask(id, changes) {
 /* ---------- Papirkurv ----------
  * Slettede noter, lister og opgaver får trashedAt og kan gendannes.
  * "Slet permanent" gør dem til gravsten (deleted) uden indhold. */
-const STORES = { notes: () => notes, lists: () => lists, tasks: () => tasks };
+const STORES = { notes: () => notes, lists: () => lists, tasks: () => tasks, sections: () => sections };
 
 async function moveToTrash(store, rec) {
   if (!rec) return;
@@ -575,7 +685,7 @@ async function restoreItem(store, id) {
 
 // Gravsten: indholdet fjernes, id'et bliver, så en senere synkronisering ved, at posten er væk.
 async function purge(store, rec) {
-  const blank = { notes: { html: '' }, lists: { name: '' }, tasks: { text: '', details: '' } }[store];
+  const blank = { notes: { html: '' }, lists: { name: '' }, tasks: { text: '', details: '' }, sections: { name: '' } }[store];
   Object.assign(rec, blank, { deleted: true, trashedAt: null, updatedAt: Date.now() });
   await save(store, rec);
   if (store === 'lists') {
@@ -623,8 +733,8 @@ function wireEvents() {
     if (b) { openList(b.dataset.listId); go('detail'); }
   });
   $('newList').addEventListener('click', createList);
-  makeSortable($('listNav'), '[data-list-id]', (el) => el.dataset.listId, moveList);
-  makeSortable($('noteList'), 'li[data-id]', (el) => el.dataset.id, moveNote);
+  makeSortable($('listNav'), '[data-list-id]', () => [...$('listNav').querySelectorAll('[data-list-id]')], dropList);
+  makeSortable($('noteList'), 'li[data-id], li[data-sid]', noteListTargets, (el) => (el.dataset.sid ? dropSection(el) : dropNote(el)));
   $('deleteList').addEventListener('click', deleteList);
   $('listName').addEventListener('change', renameList);
   $('listName').addEventListener('keydown', (e) => {
@@ -632,6 +742,12 @@ function wireEvents() {
   });
 
   $('noteList').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    const header = e.target.closest('.section-header');
+    if (act === 'new-section') createSection();
+    else if (act === 'rename') renameSection(header.dataset.sid);
+    else if (act === 'delete') deleteSection(header.dataset.sid);
+    else if (header) toggleSection(header.dataset.key || 'none');
     const li = e.target.closest('li[data-id]');
     if (li) { openNote(li.dataset.id); go('detail'); }
   });
@@ -824,7 +940,7 @@ async function checkForNewVersion() {
 async function start() {
   db = await openDB();
   if (navigator.storage?.persist) navigator.storage.persist();
-  [notes, tasks, lists] = await Promise.all([getAll('notes'), getAll('tasks'), getAll('lists')]);
+  [notes, tasks, lists, sections] = await Promise.all(['notes', 'tasks', 'lists', 'sections'].map(getAll));
   await ensureLists();
   wireEvents();
   renderTasks();

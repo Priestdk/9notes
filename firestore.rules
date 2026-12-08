@@ -1,10 +1,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Hver bruger kan kun læse og skrive sine egne noter, lister og opgaver.
+    // Hver bruger kan kun læse og skrive sine egne noter, sektioner, lister og opgaver.
     match /users/{uid}/{store}/{id} {
       allow read, write: if request.auth != null && request.auth.uid == uid
-        && store in ['notes', 'tasks', 'lists'];
+        && store in ['notes', 'tasks', 'lists', 'sections'];
     }
   }
 }

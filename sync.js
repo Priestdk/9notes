@@ -3,7 +3,7 @@
  * Placering: users/{uid}/{notes|tasks|lists}/{id}. Nyeste updatedAt vinder. */
 import { firebaseConfig } from './firebase-config.js';
 
-const STORES = ['notes', 'tasks', 'lists'];
+const STORES = ['notes', 'tasks', 'lists', 'sections'];
 const V = '13.4.0';
 const button = document.getElementById('syncStatus');
 

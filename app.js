@@ -468,6 +468,169 @@ function setBlock(tag) {
   updateToolbar();
 }
 
+/* ---------- Indsæt fra andre programmer ----------
+ * Formateringen oversættes til det, 9Notes kan: overskrifter, fed, kursiv, understreget,
+ * lister og tabeller. Alt andet (farver, skrifttyper, billeder, links) bliver til ren tekst. */
+const BLOCK_TAGS = /^(P|DIV|H[1-6]|UL|OL|LI|TABLE|THEAD|TBODY|TFOOT|TR|TD|TH|BLOCKQUOTE|PRE|SECTION|ARTICLE|HEADER|FOOTER|MAIN|ASIDE|NAV|FIGURE|DL|DT|DD|HR)$/;
+const DROP_TAGS = /^(SCRIPT|STYLE|META|LINK|TITLE|HEAD|IMG|SVG|PICTURE|VIDEO|AUDIO|CANVAS|IFRAME|OBJECT|BUTTON|INPUT|SELECT|TEXTAREA|TEMPLATE|NOSCRIPT)$/;
+const hasBlock = (el) => [...el.children].some((c) => BLOCK_TAGS.test(c.tagName) || hasBlock(c));
+
+function pasteHtml(html, text) {
+  if (!html) return textToHtml(text);
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const out = document.createElement('div');
+  for (const n of [...doc.body.childNodes]) out.append(...convertNode(n));
+  buildWordLists(out);
+  // Løs tekst mellem afsnit og lister samles i afsnit; løse punkter i en liste.
+  if ([...out.children].some((c) => BLOCK_TAGS.test(c.tagName))) {
+    let run = null;
+    for (const n of [...out.childNodes]) {
+      const isBlock = n.nodeType === 1 && BLOCK_TAGS.test(n.tagName) && n.tagName !== 'LI';
+      if (isBlock) { run = null; continue; }
+      if (n.nodeType === 1 && n.tagName === 'LI') {
+        if (run?.tagName !== 'UL') { run = document.createElement('ul'); n.before(run); }
+      } else if (n.nodeType === 1 && n.tagName === 'BR') { run = null; n.remove(); continue; }
+      else if (run?.tagName !== 'P') {
+        if (n.nodeType === 3 && !n.data.trim()) { n.remove(); continue; }
+        run = document.createElement('p'); n.before(run);
+      }
+      run.append(n);
+    }
+  }
+  // Tomme afsnit og overskrifter fjernes; en liste skal have punkter.
+  out.querySelectorAll('p, h1, h2, h3, h4').forEach((el) => { if (!el.textContent.trim() && !el.querySelector('br')) el.remove(); });
+  out.querySelectorAll('ul, ol, table').forEach((el) => { if (!el.textContent.trim()) el.remove(); });
+  if (!out.textContent.trim()) return textToHtml(text);
+  // Ét enkelt afsnit sættes ind i den linje, markøren står i.
+  if (out.children.length === 1 && out.firstElementChild.tagName === 'P' && !out.firstElementChild.nextSibling && !out.firstChild.previousSibling) {
+    return out.firstElementChild.innerHTML;
+  }
+  return out.innerHTML;
+}
+
+// Formatering, der ligger i style i stedet for tags (fx fra Google Docs).
+function styleWrap(el, nodes) {
+  const s = el.style;
+  if (!s || !nodes.length) return nodes;
+  const wrap = (tag) => { const w = document.createElement(tag); w.append(...nodes); nodes = [w]; };
+  const weight = s.fontWeight;
+  if (weight === 'bold' || weight === 'bolder' || Number(weight) >= 600) wrap('b');
+  if (s.fontStyle === 'italic') wrap('i');
+  if (/underline/.test(s.textDecoration || s.textDecorationLine || '')) wrap('u');
+  return nodes;
+}
+
+function convertNode(node) {
+  if (node.nodeType === 3) return [document.createTextNode(node.data.replace(/[\r\n]+/g, ' '))];
+  if (node.nodeType !== 1) return []; // kommentarer, fx Words <![if !supportLists]>
+  const el = node;
+  const tag = el.tagName.replace(/^.*:/, ''); // o:p, w:… fra Word
+  if (DROP_TAGS.test(tag)) return [];
+  if (/mso-list:\s*Ignore/i.test(el.getAttribute('style') || '')) return []; // Words egne punkttegn
+  const kids = () => [...el.childNodes].flatMap(convertNode);
+  const make = (t, nodes = kids()) => { const n = document.createElement(t); n.append(...nodes); return n; };
+
+  if (tag === 'BR') return [document.createElement('br')];
+  if (/^H[1-6]$/.test(tag)) return [make(tag > 'H4' ? 'h4' : tag.toLowerCase())];
+  if (tag === 'UL' || tag === 'OL') return [make(tag.toLowerCase(), kids().filter((n) => n.nodeType === 1 && /^(LI|UL|OL)$/.test(n.tagName)))];
+  if (tag === 'LI') {
+    // Afsnit inde i et punkt (Google Docs) pakkes ud.
+    const li = make('li');
+    li.querySelectorAll(':scope > p').forEach((p) => p.replaceWith(...p.childNodes));
+    return [li];
+  }
+  if (tag === 'TABLE') {
+    const rows = kids().flatMap((n) => (n.tagName === 'TBODY' ? [...n.childNodes] : [n])).filter((n) => n.tagName === 'TR');
+    if (!rows.length) return [];
+    const tbody = make('tbody', rows);
+    return [make('table', [tbody])];
+  }
+  if (/^(THEAD|TBODY|TFOOT)$/.test(tag)) return [make('tbody', kids().filter((n) => n.tagName === 'TR'))];
+  if (tag === 'TR') return [make('tr', kids().filter((n) => n.tagName === 'TD'))];
+  if (tag === 'TD' || tag === 'TH') {
+    const td = make('td', styleWrap(el, kids()));
+    if (tag === 'TH' && td.textContent.trim()) { const b = document.createElement('b'); b.append(...td.childNodes); td.append(b); }
+    td.querySelectorAll('p').forEach((p) => { p.after(document.createElement('br')); p.replaceWith(...p.childNodes); });
+    if (td.lastChild?.nodeName === 'BR') td.lastChild.remove();
+    if (!td.firstChild) td.append(document.createElement('br'));
+    return [td];
+  }
+  if (tag === 'P' && /mso-list/i.test(el.getAttribute('style') || '')) {
+    // Et punkt fra Word: niveau og type gemmes, og listerne bygges bagefter.
+    const li = make('li', styleWrap(el, kids()));
+    const marker = el.querySelector('[style*="mso-list:Ignore" i], [style*="mso-list: Ignore" i]')?.textContent.trim() || '';
+    li.dataset.level = (/level(\d+)/i.exec(el.getAttribute('style')) || [, 1])[1];
+    li.dataset.list = /^[\dA-Za-z]{1,4}[.)]$/.test(marker) ? 'ol' : 'ul';
+    return [li];
+  }
+  if (BLOCK_TAGS.test(tag) || tag === 'BODY') {
+    if (tag === 'HR') return [];
+    if (hasBlock(el)) return styleWrap(el, kids()); // en beholder: kun indholdet
+    return [make('p', styleWrap(el, kids()))];
+  }
+  // Inline: kun fed, kursiv og understreget beholdes som tags.
+  let nodes = kids();
+  if (tag === 'B' || tag === 'STRONG') {
+    const w = el.style.fontWeight;
+    if (!(w === 'normal' || (Number(w) && Number(w) < 600)) && !hasBlock(el)) return [make('b', nodes)];
+    return nodes; // Google Docs pakker alt ind i <b style="font-weight:normal">
+  }
+  if (tag === 'I' || tag === 'EM') return [make('i', nodes)];
+  if (tag === 'U' || tag === 'INS') return [make('u', nodes)];
+  nodes = styleWrap(el, nodes);
+  return nodes;
+}
+
+// Words punkter (li med data-level) samles til rigtige, indlejrede lister.
+function buildWordLists(root) {
+  let stack = [];
+  for (const li of [...root.children]) {
+    if (li.tagName !== 'LI' || !li.dataset.level) { stack = []; continue; }
+    const level = Math.max(1, Math.min(Number(li.dataset.level), 9));
+    const type = li.dataset.list;
+    delete li.dataset.level; delete li.dataset.list;
+    while (stack.length > level) stack.pop();
+    if (stack.length === level && stack[level - 1].tagName.toLowerCase() !== type) stack.pop();
+    while (stack.length < level) {
+      const list = document.createElement(type);
+      if (stack.length) {
+        const parent = stack.at(-1).lastElementChild || stack.at(-1).appendChild(document.createElement('li'));
+        parent.append(list);
+      } else li.before(list);
+      stack.push(list);
+    }
+    stack.at(-1).append(li);
+  }
+}
+
+/* Ren tekst: tomme linjer adskiller afsnit, og almindelige tegn bliver til formatering:
+ * "- ", "* " og "• " til punkter, "1. " til en nummereret liste, "# " til overskrifter. */
+function textToHtml(text) {
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  if (lines.length === 1) return esc(lines[0]); // en enkelt linje sættes ind, hvor markøren står
+  let html = '';
+  let list = null;
+  const close = () => { if (list) { html += `</${list}>`; list = null; } };
+  for (const raw of lines) {
+    const line = raw.replace(/\t/g, '    ');
+    const bullet = /^\s*[-*•‣◦▪]\s+(.*)$/.exec(line);
+    const num = /^\s*\d{1,3}[.)]\s+(.*)$/.exec(line);
+    const head = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (bullet || num) {
+      const type = bullet ? 'ul' : 'ol';
+      if (list !== type) { close(); html += `<${type}>`; list = type; }
+      html += `<li>${esc((bullet || num)[1])}</li>`;
+      continue;
+    }
+    close();
+    if (!line.trim()) continue;
+    html += head ? `<h${head[1].length}>${esc(head[2])}</h${head[1].length}>` : `<p>${esc(line)}</p>`;
+  }
+  close();
+  return html;
+}
+
 /* ---------- Indrykning i lister ----------
  * Et underpunkt ligger i en ny liste inde i punktet ovenover (<li>…<ul><li>…</li></ul></li>). */
 function inEditor(node) {
@@ -973,7 +1136,9 @@ function wireEvents() {
   // Indsæt altid som ren tekst, så kun de tilladte formater findes i noterne.
   editor.addEventListener('paste', (e) => {
     e.preventDefault();
-    document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+    const html = pasteHtml(e.clipboardData.getData('text/html'), e.clipboardData.getData('text/plain'));
+    if (html) document.execCommand('insertHTML', false, html);
+    scheduleSave();
   });
   document.addEventListener('selectionchange', updateToolbar);
 

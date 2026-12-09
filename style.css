@@ -107,7 +107,8 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
   text-transform: none; letter-spacing: 0; cursor: pointer; user-select: none; -webkit-user-select: none;
 }
 .side-notes li.add-section { padding: 0; }
-.side-notes li.section-header .chev { width: 12px; font-size: 12px; color: var(--ink-muted); }
+.side-notes li.section-header { padding-left: 2px; border-radius: var(--radius-md); }
+.side-notes li.section-header.active { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 .side-notes.grouped li[data-id] { padding-left: 26px; color: var(--ink-muted); font-weight: 400; }
 .side-notes.grouped li[data-id]:hover { color: var(--ink); }
 .side-notes.grouped li[data-id].active { color: var(--secondary-brown-dark); }
@@ -252,7 +253,20 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 
 /* Notesektioner: overskrifter, der kan foldes sammen og trækkes */
 #noteList li.section-header { display: flex; align-items: center; gap: var(--space-1); cursor: pointer; user-select: none; padding-right: var(--space-2); }
-.section-header .chev { width: 12px; font-size: 11px; }
+/* Pilen er sit eget klikfelt: den folder kun ud/sammen. */
+.section-header .chev {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; margin: -4px 0; border-radius: var(--radius-sm); color: var(--ink-muted);
+}
+.section-header .chev svg { transition: transform .15s; }
+.section-header.folded .chev svg { transform: rotate(-90deg); }
+.section-header .chev:hover { background: var(--line); color: var(--ink); }
+#noteList li.list-empty { color: var(--ink-muted); cursor: default; border-bottom: 0; }
+#noteList li.list-empty:hover { background: none; }
+/* Desktop: notekolonnen viser titel og et par linjer af teksten. */
+@media (min-width: 701px) {
+  #noteList .note-snippet { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
 .section-header .section-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .section-header .count { font-weight: 400; }
 .section-action {

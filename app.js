@@ -67,6 +67,8 @@ let sections = [];
 let currentId = null;
 let currentListId = localStorage.getItem('currentList');
 let view = 'notes';
+// Desktop: den sektion, der vises i notekolonnen (null = alle noter, '' = Uden sektion).
+let sectionFilter = null;
 
 const $ = (id) => document.getElementById(id);
 const editor = $('editor');
@@ -74,7 +76,7 @@ const editor = $('editor');
 /* ---------- Navigation ---------- */
 /* Det sidste skærmbillede huskes pr. enhed, så appen starter samme sted næste gang. */
 function remember() {
-  localStorage.setItem('lastScreen', JSON.stringify({ view, noteId: currentId, screen: document.body.dataset.screen }));
+  localStorage.setItem('lastScreen', JSON.stringify({ view, noteId: currentId, screen: document.body.dataset.screen, section: sectionFilter }));
 }
 
 function setView(v) {
@@ -211,12 +213,29 @@ async function ensureLists() {
  * sammen, huskes kun på denne enhed. */
 const liveSections = () =>
   sections.filter(isLive).sort((a, b) => sectionOrder(a) - sectionOrder(b));
-const collapsed = new Set(JSON.parse(localStorage.getItem('collapsedSections') || '[]'));
+// Sidepanelet og notelisten husker hver for sig, hvad der er foldet sammen.
+const folds = { list: 'collapsedSections', side: 'collapsedSideSections' };
+const loadFold = (k) => new Set(JSON.parse(localStorage.getItem(k) || localStorage.getItem(folds.list) || '[]'));
+const collapsed = loadFold(folds.list);
+const collapsedSide = loadFold(folds.side);
 
-function toggleSection(key) {
-  if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
-  localStorage.setItem('collapsedSections', JSON.stringify([...collapsed]));
+function setFold(key, side, fold) {
+  const set = side ? collapsedSide : collapsed;
+  if (fold) set.add(key); else set.delete(key);
+  localStorage.setItem(side ? folds.side : folds.list, JSON.stringify([...set]));
+}
+
+function toggleSection(key, side) {
+  setFold(key, side, !(side ? collapsedSide : collapsed).has(key));
   renderNoteList();
+}
+
+/* Desktop: et klik på sektionens navn i sidepanelet folder den sammen dér og viser
+ * dens noter i kolonnen til højre. */
+function showSection(key) {
+  setFold(key || 'none', true, true);
+  sectionFilter = key;
+  setView('notes');
 }
 
 async function createSection() {
@@ -286,13 +305,15 @@ function noteItem(n, group, compact) {
   return li;
 }
 
-function sectionHeader(key, name, count, section) {
+const CHEV = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function sectionHeader(key, name, count, section, folded, active) {
   const li = document.createElement('li');
-  li.className = 'list-group section-header';
+  li.className = 'list-group section-header' + (folded ? ' folded' : '') + (active ? ' active' : '');
   li.dataset.key = key;
   if (section) li.dataset.sid = section.id;
-  const folded = collapsed.has(key || 'none');
-  const chev = document.createElement('span'); chev.className = 'chev'; chev.textContent = folded ? '▸' : '▾';
+  const chev = document.createElement('span'); chev.className = 'chev'; chev.innerHTML = CHEV;
+  chev.title = folded ? 'Fold ud' : 'Fold sammen';
   const label = document.createElement('span'); label.className = 'section-name'; label.textContent = name;
   const c = document.createElement('span'); c.className = 'count'; c.textContent = count || '';
   li.append(chev, label, c);
@@ -326,10 +347,31 @@ function buildNoteList(list, compact) {
   const showHeaders = groups.length > 0;
   list.classList.toggle('grouped', showHeaders);
   groups.push({ key: '', name: secs.length ? 'Uden sektion' : 'Noter', notes: rest });
+  const group = (n) => (n.pinned ? 'pinned' : 'notes');
+  // Notekolonnen på desktop kan vise én sektion alene, uden overskrifter.
+  const filtered = !compact && !mobile.matches && view === 'notes' && sectionFilter !== null;
+  const shown = filtered && groups.find((g) => g.key === sectionFilter);
+  if (filtered && !shown) sectionFilter = null; // sektionen er slettet
+  if (!compact) {
+    $('noteListTitle').textContent = shown ? shown.name : 'Alle noter';
+    $('notesNav').classList.toggle('active', view === 'notes' && !shown);
+  }
+  delete list.dataset.filter;
+  if (shown) {
+    list.dataset.filter = shown.key;
+    list.classList.remove('grouped');
+    for (const n of shown.notes) list.append(noteItem(n, group(n), false));
+    if (!shown.notes.length) list.insertAdjacentHTML('beforeend', '<li class="list-empty">Ingen noter i sektionen endnu.</li>');
+    $('noteCount').textContent = items.length || '';
+    return;
+  }
+  const foldSet = compact ? collapsedSide : collapsed;
   for (const g of groups) {
-    if (showHeaders) list.append(sectionHeader(g.key, g.name, g.notes.length, g.section));
-    if (showHeaders && collapsed.has(g.key || 'none')) continue;
-    for (const n of g.notes) list.append(noteItem(n, g.key === 'pinned' ? 'pinned' : 'notes', compact));
+    const folded = foldSet.has(g.key || 'none');
+    const active = compact && view === 'notes' && !mobile.matches && sectionFilter === g.key;
+    if (showHeaders) list.append(sectionHeader(g.key, g.name, g.notes.length, g.section, folded, active));
+    if (showHeaders && folded) continue;
+    for (const n of g.notes) list.append(noteItem(n, group(n), compact));
   }
   const add = document.createElement('li');
   add.className = 'add-section';
@@ -352,6 +394,8 @@ function openNote(id) {
 
 async function createNote() {
   const note = newRecord({ html: '<h1><br></h1>' }); // første linje er altid Overskrift 1
+  // Vises en sektion i notekolonnen, havner den nye note i den.
+  if (view === 'notes' && !mobile.matches && sections.some((s) => s.id === sectionFilter && isLive(s))) note.sectionId = sectionFilter;
   notes.push(note);
   if (view !== 'notes') setView('note');
   openNote(note.id);
@@ -821,7 +865,12 @@ function onNoteListClick(e, alone) {
   if (act === 'new-section') createSection();
   else if (act === 'rename') renameSection(header.dataset.sid);
   else if (act === 'delete') deleteSection(header.dataset.sid);
-  else if (header) toggleSection(header.dataset.key || 'none');
+  else if (header) {
+    const key = header.dataset.key;
+    // Pilen folder kun ud/sammen. Navnet i sidepanelet viser sektionen i kolonnen (desktop).
+    if (alone && !mobile.matches && !e.target.closest('.chev')) showSection(key);
+    else toggleSection(key || 'none', alone);
+  }
   const li = e.target.closest('li[data-id]');
   if (!li) return;
   if (alone) setView('note');
@@ -910,7 +959,8 @@ async function dropNote(el) {
   const above = byId(sibling(el, 'previousElementSibling', (s) => !!s.dataset.id, isHeader));
   const below = byId(sibling(el, 'nextElementSibling', (s) => !!s.dataset.id, isHeader));
   const changes = { order: between(above, below, noteOrder, true) };
-  if (!note.pinned) changes.sectionId = sibling(el, 'previousElementSibling', isHeader)?.dataset.key || null;
+  // I en kolonne med én sektion bliver noten i sin sektion.
+  if (!note.pinned && el.closest('ul').dataset.filter === undefined) changes.sectionId = sibling(el, 'previousElementSibling', isHeader)?.dataset.key || null;
   Object.assign(note, changes, { updatedAt: Date.now() });
   await save('notes', note);
   renderNoteList();
@@ -1113,7 +1163,8 @@ function wireEvents() {
     if (b.dataset.act === 'restore') restoreItem(row.dataset.store, row.dataset.id);
     else purgeItem(row.dataset.store, row.dataset.id);
   });
-  $('notesNav').addEventListener('click', () => { setView('notes'); go('list'); });
+  $('notesNav').addEventListener('click', () => { sectionFilter = null; setView('notes'); go('list'); });
+  mobile.addEventListener('change', renderNoteList);
   // Sidepanelet viser noterne med titler; et klik åbner noten alene.
   for (const [id, alone] of [['noteList', false], ['sideNotes', true]]) {
     $(id).addEventListener('click', (e) => onNoteListClick(e, alone));
@@ -1349,6 +1400,7 @@ async function checkForNewVersion() {
 function restoreLastScreen() {
   let last = {};
   try { last = JSON.parse(localStorage.getItem('lastScreen')) || {}; } catch { /* ingen gemt skærm */ }
+  sectionFilter = last.section ?? null;
   const note = liveNotes().find((n) => n.id === last.noteId) || liveNotes()[0];
   openNote(note ? note.id : null);
   history.replaceState({ depth: 0 }, '');

@@ -39,13 +39,14 @@ test('uden titel er første linje titlen; HTML i teksten bliver ikke til tags', 
   await assert.rejects(opretNote(db, UID, { titel: 'kun titel', indhold: '\n  \n' }), OpgaveFejl);
 });
 
-test('vis_noter: nyeste først, kun levende noter, med uddrag og antal', async () => {
+test('vis_noter: nyeste først, kun levende og ikke-arkiverede noter, med uddrag og antal', async () => {
   const db = new FakeFirestore();
   db.put(N('a'), { id: 'a', createdAt: 1, updatedAt: 10, deleted: false, html: '<h1>Gammel</h1><p>x</p>' });
   db.put(N('b'), { id: 'b', createdAt: 2, updatedAt: 20, deleted: false, html: '<ul><li>Liste<ul><li>under</li></ul></li></ul>', pinned: true });
   db.put(N('c'), { id: 'c', createdAt: 3, updatedAt: 30, deleted: false, html: '<p>Slettet</p>', trashedAt: 30 });
   db.put(N('d'), { id: 'd', createdAt: 4, updatedAt: 40, deleted: true });
   db.put(N('e'), { id: 'e', createdAt: 5, updatedAt: 5, order: 50, deleted: false, html: `<p>Lang</p><p>${'ord '.repeat(100)}</p>` });
+  db.put(N('f'), { id: 'f', createdAt: 6, updatedAt: 60, deleted: false, html: '<p>Arkiveret</p>', archivedAt: 60 });
   db.put(`users/andre/notes/z`, { id: 'z', createdAt: 1, updatedAt: 99, deleted: false, html: '<p>Fremmed</p>' });
 
   const r = await visNoter(db, UID);

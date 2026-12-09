@@ -8,7 +8,7 @@ Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud F
 - `vis_opgaver(liste?)` viser åbne opgaver med id, grupperet efter liste.
 - `marker_faerdig(id)` markerer en opgave som færdig.
 - `opret_note(indhold, titel?)` opretter en note. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
-- `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag.
+- `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag. Arkiverede noter og noter i papirkurven vises ikke.
 
 Broen kan ikke slette eller ændre noget, der findes i forvejen, ud over at markere opgaver som færdige. Den rører ikke sektioner. Opgaver i 9Notes har ingen frist, så en frist skrives ind i teksten.
 

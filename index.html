@@ -17,7 +17,14 @@
   <div id="updateBanner" class="update-banner" role="status" hidden>9Notes er blevet opdateret med en ny version</div>
 
   <aside class="sidebar">
-    <div class="brand"><img src="assets/9notes-ikon-lille.svg" alt="" width="22" height="22">9Notes</div>
+    <div class="brand"><img src="assets/9notes-ikon-lille.svg" alt="" width="22" height="22">9Notes
+      <button class="more-btn" id="moreBtn" aria-label="Mere" title="Arkiv, papirkurv og synkronisering" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
+      <div class="more-menu" id="moreMenu" role="menu" hidden>
+        <button class="nav-item" role="menuitem" id="archiveNav">Arkiv <span class="count" id="archiveCount"></span></button>
+        <button class="nav-item" role="menuitem" id="trashNav">Papirkurv <span class="count" id="trashCount"></span></button>
+        <button class="sync-status" id="syncStatus" hidden></button>
+      </div>
+    </div>
     <button class="new-note" id="newNote">+ Ny note</button>
     <nav class="side-scroll">
       <div class="nav-heading">Opgavelister</div>
@@ -27,8 +34,6 @@
       <ul id="sideNotes" class="side-notes"></ul>
     </nav>
     <div class="side-bottom">
-    <button class="nav-item trash-nav" id="trashNav">Papirkurv <span class="count" id="trashCount"></span></button>
-    <button class="sync-status" id="syncStatus" hidden></button>
     <picture class="company-logo">
       <source srcset="assets/number9-logo-hvid.svg" media="(prefers-color-scheme: dark)">
       <img src="assets/number9-logo.svg" alt="Number9" width="80">
@@ -74,6 +79,7 @@
         </span>
       </div>
       <span class="spacer"></span>
+      <button id="archiveNote" title="Arkivér: noten forsvinder fra listerne, men slettes ikke">Arkivér</button>
       <button id="pinNote" title="Fastgør noten øverst i listen">Fastgør</button>
       <button id="deleteNote" class="danger" title="Flyt til papirkurven">Slet</button>
     </div>
@@ -102,7 +108,11 @@
   <main class="trash-pane" id="trashPane" hidden>
     <header class="pane-header list-header">
       <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <span class="trash-title">Papirkurv</span>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabArchive">Arkiv</button>
+        <button role="tab" id="tabTrash">Papirkurv</button>
+      </div>
+      <span class="spacer"></span>
       <button id="emptyTrash" class="danger">Tøm papirkurven</button>
     </header>
     <p id="trashEmpty" class="trash-empty">Papirkurven er tom.</p>

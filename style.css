@@ -88,7 +88,7 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 }
 /* Midten af sidepanelet scroller; papirkurv, sync og logo står fast i bunden. */
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px; padding: 0 10px; }
-.side-bottom { border-top: 1px solid var(--line); margin: 0 -10px; padding: var(--space-2) 10px 0; }
+.side-bottom { border-top: 1px solid var(--line); margin: 0 -10px; padding: 0 10px; }
 .side-bottom .sync-status { margin-top: 0; }
 .side-bottom .company-logo { margin-top: 0; }
 
@@ -113,7 +113,25 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .side-notes.grouped li[data-id]:hover { color: var(--ink); }
 .side-notes.grouped li[data-id].active { color: var(--secondary-brown-dark); }
 .side-notes li.section-header + li.section-header { margin-top: 2px; }
-.brand { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: 16px; padding: 0 var(--space-2) 14px; }
+.brand { position: relative; display: flex; align-items: center; gap: var(--space-2); font-weight: 600; font-size: 16px; padding: 0 var(--space-2) 14px; }
+/* ⋯-menuen: arkiv, papirkurv og synkronisering ligger her i stedet for i bunden. */
+.more-btn {
+  margin-left: auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; background: none; color: var(--ink-muted);
+}
+.more-btn:hover, .more-btn[aria-expanded="true"] { background: var(--line); color: var(--ink); }
+.more-menu {
+  position: absolute; top: 36px; right: 0; z-index: 20; min-width: 220px; padding: var(--space-1);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .14); font-size: 14px; font-weight: 500;
+}
+.more-menu .sync-status { width: 100%; margin-top: var(--space-1); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius-md) var(--radius-md); }
+/* Arkiv og papirkurv: to faner på samme skærm. */
+.tabs { display: flex; border: 1px solid var(--secondary-brown); border-radius: var(--radius-md); overflow: hidden; }
+.tabs button { border: 0; background: none; padding: 6px 14px; color: var(--secondary-brown-dark); }
+.tabs button[aria-selected="true"] { background: var(--secondary-brown); color: var(--on-brown); }
+.archive-item .trash-text { cursor: pointer; }
+.trash-pane .spacer { flex: 1; }
 /* Number9-logoet nederst: mindst 80 px bredt og med luft omkring (The Nine Design). */
 .company-logo { margin-top: auto; padding: var(--space-4) var(--space-2) var(--space-1); }
 .company-logo img { display: block; width: 80px; height: auto; }
@@ -372,7 +390,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .toolbar { flex-wrap: nowrap; }
   .format-bar {
     display: none; flex-wrap: nowrap; overflow-x: auto; flex: none;
-    padding: var(--space-1) var(--space-2); border-top: 1px solid var(--line); background: var(--surface);
+    padding: var(--space-1) var(--space-2); border-top: 2px solid var(--secondary-brown); background: var(--secondary-brown-light);
   }
   .format-bar > *, .table-tools > * { flex: none; }
   .table-tools { flex-wrap: nowrap; }
@@ -380,4 +398,24 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   /* Lister og indrykning først, så de kan nås uden at scrolle. */
   .format-bar [data-cmd$="List"], #outdent, #indent, #insertTable, .table-tools { order: -1; }
   .format-bar button { min-width: 40px; min-height: 40px; justify-content: center; }
+}
+
+/* Mobil: tydeligere header og footer i The Nine Designs cognac. Menuen (forsiden) får den
+ * kraftige brune bjælke; noter og lister en lys cognac med brun streg, så teksten står i fokus. */
+@media (max-width: 700px) {
+  .sidebar { padding-top: 0; padding-bottom: 0; }
+  .brand {
+    margin: 0 -10px 14px; padding: 14px var(--space-4);
+    background: var(--secondary-brown); color: var(--on-brown);
+  }
+  .brand img { background: var(--primary-white); border-radius: var(--radius-sm); padding: 2px; }
+  .more-btn { color: var(--on-brown); width: 40px; height: 40px; }
+  .more-btn:hover, .more-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .18); color: var(--on-brown); }
+  .more-menu { top: 56px; right: var(--space-2); color: var(--ink); }
+  .pane-header, .toolbar { background: var(--secondary-brown-light); border-bottom: 2px solid var(--secondary-brown); }
+  .back-btn[data-back], .back-btn[data-back]:hover { background: var(--secondary-brown); color: var(--on-brown); }
+  .toolbar .back-btn[data-back] { box-shadow: 0 0 0 var(--space-1) var(--secondary-brown-light); }
+  .toolbar button:hover { background: var(--surface); }
+  .side-bottom { background: var(--secondary-brown-light); border-top: 2px solid var(--secondary-brown); }
+  .side-bottom .company-logo { padding: var(--space-4); }
 }

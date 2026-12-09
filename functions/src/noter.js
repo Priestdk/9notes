@@ -55,9 +55,10 @@ export async function opretNote(db, uid, { titel, indhold } = {}) {
 }
 
 // De nyeste noter først, som i appens liste (fastgjorte noter vises ikke øverst her).
+// Arkiverede noter (archivedAt) er gemt væk i appen og vises heller ikke her.
 export async function visNoter(db, uid, { antal } = {}) {
   const n = Math.min(Math.max(Math.trunc(Number(antal) || 10), 1), 50);
-  const noter = (await col(db, uid).get()).docs.map((d) => d.data()).filter(isLive);
+  const noter = (await col(db, uid).get()).docs.map((d) => d.data()).filter((note) => isLive(note) && !note.archivedAt);
   return {
     noter: noter
       .sort((a, b) => noteOrder(b) - noteOrder(a))

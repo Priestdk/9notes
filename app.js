@@ -385,6 +385,7 @@ function openNote(id) {
   remember();
   const note = notes.find((n) => n.id === id);
   editor.innerHTML = note ? cleanHtml(note.html) : '';
+  fixNestedBlocks(); // vises rigtigt; gemmes først, når noten rettes
   editor.hidden = !note;
   updatePinButton();
   $('toolbar').hidden = !note;
@@ -437,6 +438,7 @@ function scheduleSave() {
   if (!note) return;
   stripStyles(editor); // ændrer ikke markøren
   fixNestedLists();
+  fixNestedBlocks();
   note.html = cleanHtml(editor.innerHTML);
   note.updatedAt = Date.now();
   note.order = note.updatedAt; // en rettet note hopper op øverst
@@ -562,6 +564,7 @@ const hasBlock = (el) => [...el.children].some((c) => BLOCK_TAGS.test(c.tagName)
 function pasteHtml(html, text) {
   if (!html) return textToHtml(text);
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  markSizeHeadings(doc.body);
   const out = document.createElement('div');
   for (const n of [...doc.body.childNodes]) out.append(...convertNode(n));
   buildWordLists(out);
@@ -584,12 +587,41 @@ function pasteHtml(html, text) {
   // Tomme afsnit og overskrifter fjernes; en liste skal have punkter.
   out.querySelectorAll('p, h1, h2, h3, h4').forEach((el) => { if (!el.textContent.trim() && !el.querySelector('br')) el.remove(); });
   out.querySelectorAll('ul, ol, table').forEach((el) => { if (!el.textContent.trim()) el.remove(); });
+  // Overskrifter er fede i forvejen.
+  out.querySelectorAll('h1 b, h2 b, h3 b, h4 b').forEach((b) => b.replaceWith(...b.childNodes));
   if (!out.textContent.trim()) return textToHtml(text);
   // Ét enkelt afsnit sættes ind i den linje, markøren står i.
   if (out.children.length === 1 && out.firstElementChild.tagName === 'P' && !out.firstElementChild.nextSibling && !out.firstChild.previousSibling) {
     return out.firstElementChild.innerHTML;
   }
   return out.innerHTML;
+}
+
+/* Pages, Notes og andre Mac-programmer markerer ikke overskrifter som overskrifter, men
+ * giver dem en større skrift. Korte afsnit med tydeligt større skrift end brødteksten
+ * bliver til Overskrift 1–3 efter størrelse. */
+function markSizeHeadings(body) {
+  const px = (el) => {
+    const v = parseFloat(el.style?.fontSize);
+    return !v ? 0 : /pt$/.test(el.style.fontSize) ? (v * 4) / 3 : /px$/.test(el.style.fontSize) ? v : 0;
+  };
+  // Størrelsen på den første tekst i afsnittet (nærmeste element med en skriftstørrelse).
+  const sizeOf = (block) => {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (t.data.trim() ? 1 : 3) });
+    for (let el = walker.nextNode()?.parentElement; el && el !== block.parentElement; el = el.parentElement) if (px(el)) return px(el);
+    return 0;
+  };
+  const blocks = [...body.querySelectorAll('p, div')].filter((b) => !hasBlock(b) && b.textContent.trim() && !b.closest('li, td, th'))
+    .map((b) => ({ b, size: Math.round(sizeOf(b) * 2) / 2, len: b.textContent.trim().length }));
+  const weight = new Map();
+  for (const { size, len } of blocks) if (size) weight.set(size, (weight.get(size) || 0) + len);
+  if (weight.size < 2) return;
+  const bodySize = [...weight].sort((a, b) => b[1] - a[1])[0][0];
+  const bigger = [...new Set(blocks.filter((x) => x.size >= bodySize * 1.15).map((x) => x.size))].sort((a, b) => b - a);
+  for (const x of blocks) {
+    const rank = bigger.indexOf(x.size);
+    if (rank >= 0 && x.len <= 150) x.b.dataset.h = `h${Math.min(rank + 1, 3)}`;
+  }
 }
 
 // Formatering, der ligger i style i stedet for tags (fx fra Google Docs).
@@ -650,6 +682,7 @@ function convertNode(node) {
   if (BLOCK_TAGS.test(tag) || tag === 'BODY') {
     if (tag === 'HR') return [];
     if (hasBlock(el)) return styleWrap(el, kids()); // en beholder: kun indholdet
+    if (el.dataset.h) return [make(el.dataset.h)]; // stor skrift fra fx Pages
     return [make('p', styleWrap(el, kids()))];
   }
   // Inline: kun fed, kursiv og understreget beholdes som tags.
@@ -868,6 +901,48 @@ function moveCell(td, back) {
 }
 
 // Chrome lægger nogle gange en liste direkte i en liste; den flyttes ind i punktet ovenover.
+/* Sættes flere afsnit ind på en overskriftslinje, lægger Chrome dem inde i overskriften
+ * (<h1><p>…</p></h1>): teksten bliver stor og fed, mens stilen viser "Normal".
+ * Afsnittene løftes ud, og tom tekst omkring dem forsvinder. */
+const INNER_BLOCK = /^(P|H[1-4]|UL|OL|TABLE|DIV)$/;
+function fixNestedBlocks() {
+  for (const el of [...editor.querySelectorAll('h1, h2, h3, h4, p')].reverse()) {
+    if (![...el.children].some((c) => INNER_BLOCK.test(c.tagName))) continue;
+    const parts = [];
+    const runs = new Set();
+    let run = null;
+    for (const n of [...el.childNodes]) {
+      if (n.nodeType === 1 && INNER_BLOCK.test(n.tagName)) { run = null; parts.push(n); continue; }
+      if (!run) { run = document.createElement(el.tagName.toLowerCase()); parts.push(run); runs.add(run); }
+      run.append(n);
+    }
+    el.replaceWith(...parts.filter((x) => !runs.has(x) || x.textContent.trim()));
+  }
+}
+
+/* Chrome sætter ofte markøren forkert efter at have indsat flere afsnit (fx ved starten
+ * af den sidste overskrift). Et usynligt mærke viser, hvor det indsatte slutter. */
+function withEndMark(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  let el = tpl.content;
+  while (el.lastElementChild && el.lastElementChild.tagName !== 'BR' && el.lastElementChild.tagName !== 'TABLE') el = el.lastElementChild;
+  const mark = document.createElement('span'); mark.dataset.pasteEnd = ''; mark.textContent = '\u200b';
+  el.append(mark);
+  return tpl.innerHTML;
+}
+
+function caretToEndMark() {
+  const mark = editor.querySelector('[data-paste-end]');
+  if (!mark) return;
+  const r = document.createRange();
+  r.setStartBefore(mark); r.collapse(true);
+  const parent = mark.parentNode;
+  mark.remove();
+  parent.normalize();
+  getSelection().removeAllRanges(); getSelection().addRange(r);
+}
+
 function fixNestedLists() {
   const stray = [...editor.querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol')];
   if (!stray.length) return;
@@ -1271,7 +1346,9 @@ function wireEvents() {
   editor.addEventListener('paste', (e) => {
     e.preventDefault();
     const html = pasteHtml(e.clipboardData.getData('text/html'), e.clipboardData.getData('text/plain'));
-    if (html) document.execCommand('insertHTML', false, html);
+    if (html) document.execCommand('insertHTML', false, withEndMark(html));
+    fixNestedBlocks();
+    caretToEndMark();
     scheduleSave();
   });
   document.addEventListener('selectionchange', updateToolbar);
@@ -1409,9 +1486,10 @@ function refreshOpenNote() {
   if (document.activeElement === editor || pendingNote) return;
   const note = notes.find((n) => n.id === currentId);
   if (!note) return;
-  if (!isLive(note)) { openNote(liveNotes()[0]?.id ?? null); return; }
+  // En arkiveret note, der er åbnet fra arkivet, bliver stående.
+  if (note.deleted || note.trashedAt) { openNote(liveNotes()[0]?.id ?? null); return; }
   const html = cleanHtml(note.html);
-  if (html !== cleanHtml(editor.innerHTML)) editor.innerHTML = html;
+  if (html !== cleanHtml(editor.innerHTML)) { editor.innerHTML = html; fixNestedBlocks(); }
   updatePinButton();
 }
 

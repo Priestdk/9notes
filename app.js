@@ -56,8 +56,8 @@ function newRecord(fields) {
   return { id: crypto.randomUUID(), createdAt: now, updatedAt: now, deleted: false, ...fields };
 }
 
-// Levende poster: hverken slettet permanent (deleted) eller i papirkurven (trashedAt).
-const isLive = (r) => !r.deleted && !r.trashedAt;
+// Levende poster: hverken slettet permanent (deleted), i papirkurven (trashedAt) eller arkiveret (archivedAt, kun noter).
+const isLive = (r) => !r.deleted && !r.trashedAt && !r.archivedAt;
 
 /* ---------- Tilstand ---------- */
 let notes = [];
@@ -87,14 +87,14 @@ function setView(v) {
   $('noteListPane').hidden = v !== 'notes';
   $('editorPane').hidden = v !== 'notes' && v !== 'note';
   $('tasksPane').hidden = v !== 'tasks';
-  $('trashPane').hidden = v !== 'trash';
+  $('trashPane').hidden = v !== 'trash' && v !== 'archive';
   $('notesNav').classList.toggle('active', v === 'notes');
-  $('trashNav').classList.toggle('active', v === 'trash');
+  closeMenu();
   renderLists();
   renderNoteList();
   // På mobil åbnes tastaturet ikke af sig selv.
   if (v === 'tasks') { renderTasks(); if (!mobile.matches) $('taskInput').focus(); }
-  if (v === 'trash') renderTrash();
+  if (v === 'trash' || v === 'archive') renderTrash();
 }
 
 /* ---------- Mobil: én skærm ad gangen ----------
@@ -456,6 +456,7 @@ function flushSave() {
 
 function updatePinButton() {
   const note = notes.find((n) => n.id === currentId);
+  updateArchiveButton(note);
   const b = $('pinNote');
   b.classList.toggle('on', !!note?.pinned);
   b.textContent = note?.pinned ? 'Fastgjort' : 'Fastgør';
@@ -469,6 +470,45 @@ async function togglePin() {
   await save('notes', note);
   updatePinButton();
   renderNoteList();
+}
+
+/* ---------- Arkiv ----------
+ * Arkiverede noter får archivedAt: de forsvinder fra listerne, men slettes aldrig af sig selv.
+ * Åbnes en arkiveret note fra arkivet, bliver knappen til "Hent tilbage". */
+const archivedNotes = () => notes.filter((n) => n.archivedAt && !n.trashedAt && !n.deleted);
+
+function updateArchiveButton(note) {
+  const b = $('archiveNote');
+  b.textContent = note?.archivedAt ? 'Hent tilbage' : 'Arkivér';
+  b.title = note?.archivedAt ? 'Hent noten tilbage fra arkivet' : 'Arkivér: noten forsvinder fra listerne, men slettes ikke';
+}
+
+async function setArchived(note, on) {
+  Object.assign(note, { archivedAt: on ? Date.now() : null, updatedAt: Date.now() });
+  await save('notes', note);
+  renderTrashCount();
+}
+
+async function archiveNote() {
+  const note = notes.find((n) => n.id === currentId);
+  if (!note) return;
+  if (note.archivedAt) { await setArchived(note, false); openNote(note.id); return; }
+  await setArchived(note, true);
+  const next = liveNotes()[0];
+  openNote(next ? next.id : null);
+  if (mobile.matches) back();
+}
+
+/* ⋯-menuen øverst i sidepanelet: arkiv, papirkurv og synkronisering. */
+function closeMenu() {
+  $('moreMenu').hidden = true;
+  $('moreBtn').setAttribute('aria-expanded', 'false');
+}
+
+function toggleMenu() {
+  const open = $('moreMenu').hidden;
+  $('moreMenu').hidden = !open;
+  $('moreBtn').setAttribute('aria-expanded', String(open));
 }
 
 async function deleteNote() {
@@ -1047,7 +1087,8 @@ const STORES = { notes: () => notes, lists: () => lists, tasks: () => tasks, sec
 
 async function moveToTrash(store, rec) {
   if (!rec) return;
-  Object.assign(rec, { trashedAt: Date.now(), updatedAt: Date.now() });
+  // En arkiveret note, der slettes, kommer tilbage blandt de aktive noter, hvis den gendannes.
+  Object.assign(rec, { trashedAt: Date.now(), updatedAt: Date.now() }, rec.archivedAt ? { archivedAt: null } : {});
   await save(store, rec);
   if (store === 'tasks') renderTasks();
   else renderLists();
@@ -1068,9 +1109,39 @@ function trashItems() {
 function renderTrashCount() {
   const t = trashItems();
   $('trashCount').textContent = (t.notes.length + t.lists.length + t.tasks.length) || '';
+  $('archiveCount').textContent = archivedNotes().length || '';
+}
+
+function renderArchive() {
+  const ul = $('trashList');
+  ul.innerHTML = '';
+  for (const n of archivedNotes().sort((a, b) => b.archivedAt - a.archivedAt)) {
+    const [title = 'Ny note', ...rest] = textLines(n.html);
+    const li = document.createElement('li'); li.className = 'trash-item archive-item';
+    li.dataset.store = 'notes'; li.dataset.id = n.id;
+    const text = document.createElement('div'); text.className = 'trash-text'; text.dataset.act = 'open';
+    const t = document.createElement('div'); t.className = 'trash-name'; t.textContent = title;
+    const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
+    const m = document.createElement('div'); m.className = 'note-date'; m.textContent = `arkiveret ${formatDate(n.archivedAt)}`;
+    text.append(t, s, m);
+    const back = document.createElement('button'); back.dataset.act = 'unarchive'; back.textContent = 'Hent tilbage';
+    const del = document.createElement('button'); del.dataset.act = 'trash'; del.className = 'danger'; del.textContent = 'Slet';
+    li.append(text, back, del);
+    ul.append(li);
+  }
+  const empty = !ul.children.length;
+  $('trashEmpty').textContent = 'Arkivet er tomt. Arkivér en note fra dens værktøjslinje.';
+  $('trashEmpty').hidden = !empty;
+  $('emptyTrash').hidden = true;
+  renderTrashCount();
 }
 
 function renderTrash() {
+  const archive = view === 'archive';
+  $('tabArchive').setAttribute('aria-selected', String(archive));
+  $('tabTrash').setAttribute('aria-selected', String(!archive));
+  if (archive) return renderArchive();
+  $('trashEmpty').textContent = 'Papirkurven er tom.';
   const t = trashItems();
   const ul = $('trashList');
   ul.innerHTML = '';
@@ -1149,6 +1220,14 @@ function wireEvents() {
   $('deleteNote').addEventListener('click', deleteNote);
   $('pinNote').addEventListener('click', togglePin);
   $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });
+  $('archiveNav').addEventListener('click', () => { setView('archive'); go('detail'); });
+  $('tabTrash').addEventListener('click', () => setView('trash'));
+  $('tabArchive').addEventListener('click', () => setView('archive'));
+  $('archiveNote').addEventListener('click', archiveNote);
+  $('moreBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(); });
+  $('syncStatus').addEventListener('click', closeMenu);
+  document.addEventListener('click', (e) => { if (!e.target.closest('#moreMenu')) closeMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   $('newNoteMobile').addEventListener('click', createNote);
   $('fab').addEventListener('mousedown', (e) => e.preventDefault());
   $('fab').addEventListener('click', createNote);
@@ -1157,9 +1236,13 @@ function wireEvents() {
     b.addEventListener('click', () => go(b.dataset.go)));
   $('emptyTrash').addEventListener('click', emptyTrash);
   $('trashPane').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-act]');
+    const b = e.target.closest('[data-act]');
     if (!b) return;
     const row = b.closest('li');
+    const note = notes.find((n) => n.id === row.dataset.id);
+    if (b.dataset.act === 'open') { openNote(note.id); setView('note'); go('detail'); return; }
+    if (b.dataset.act === 'unarchive') { setArchived(note, false).then(() => { renderTrash(); renderNoteList(); }); return; }
+    if (b.dataset.act === 'trash') { moveToTrash('notes', note).then(renderTrash); return; }
     if (b.dataset.act === 'restore') restoreItem(row.dataset.store, row.dataset.id);
     else purgeItem(row.dataset.store, row.dataset.id);
   });
@@ -1406,7 +1489,7 @@ function restoreLastScreen() {
   history.replaceState({ depth: 0 }, '');
   setScreen('menu');
   if (last.view === 'tasks' && liveLists().some((l) => l.id === currentListId)) setView('tasks');
-  else if (['trash', 'notes'].includes(last.view)) setView(last.view);
+  else if (['trash', 'archive', 'notes'].includes(last.view)) setView(last.view);
   else setView('note');
   if (view === 'notes' && (last.screen === 'list' || last.screen === 'detail')) go('list');
   if (last.screen === 'detail' && (note || (view !== 'notes' && view !== 'note'))) go('detail');

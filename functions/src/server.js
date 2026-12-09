@@ -63,6 +63,7 @@ export function buildServer(db, uid) {
   server.registerTool('vis_noter', {
     title: 'Vis noter i 9Notes',
     description: 'Viser de senest ændrede noter i 9Notes med id, titel og et kort uddrag. '
+      + 'Arkiverede noter og noter i papirkurven vises ikke. '
       + 'Brug den for at se, hvad der allerede findes, før du opretter en ny note.',
     inputSchema: {
       antal: z.number().int().min(1).max(50).optional().describe('Hvor mange noter der vises (standard 10).'),

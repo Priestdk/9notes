@@ -1193,6 +1193,18 @@ function fillTaskList(ul, items) {
   }
 }
 
+// Alle færdige opgaver i listen går i papirkurven på én gang og kan gendannes derfra.
+async function clearDone() {
+  const now = Date.now();
+  const done = tasks.filter((t) => isLive(t) && t.listId === currentListId && t.done);
+  for (const t of done) {
+    Object.assign(t, { trashedAt: now, updatedAt: now });
+    await save('tasks', t);
+  }
+  renderTasks();
+  renderTrashCount();
+}
+
 async function updateTask(id, changes) {
   const t = tasks.find((x) => x.id === id);
   Object.assign(t, changes, { updatedAt: Date.now() });
@@ -1462,6 +1474,7 @@ function wireEvents() {
     renderTasks();
   });
 
+  $('clearDone').addEventListener('click', clearDone);
   const taskPane = $('tasksPane');
   taskPane.addEventListener('change', (e) => {
     const id = e.target.closest('li')?.dataset.id;

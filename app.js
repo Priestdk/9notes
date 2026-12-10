@@ -1194,9 +1194,12 @@ function fillTaskList(ul, items) {
 }
 
 // Alle færdige opgaver i listen går i papirkurven på én gang og kan gendannes derfra.
-async function clearDone() {
+async function clearDone(e) {
+  e.preventDefault(); // knappen ligger i sektionens overskrift og må ikke folde den
   const now = Date.now();
   const done = tasks.filter((t) => isLive(t) && t.listId === currentListId && t.done);
+  const n = done.length;
+  if (!n || !confirm(`Slet ${n === 1 ? '1 færdig opgave' : `${n} færdige opgaver`}? ${n === 1 ? 'Den' : 'De'} kan gendannes fra papirkurven.`)) return;
   for (const t of done) {
     Object.assign(t, { trashedAt: now, updatedAt: now });
     await save('tasks', t);

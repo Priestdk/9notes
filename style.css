@@ -261,7 +261,11 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 #doneTasks input[type=text] { text-decoration: line-through; color: var(--ink-muted); }
 #doneSection { padding: var(--space-4) 0 0; }
 #doneSection summary { padding: 0 var(--space-4) 6px; color: var(--ink-muted); cursor: pointer; }
-.clear-done { margin: var(--space-2) var(--space-4) var(--space-4); border: 0; background: none; color: var(--danger); font: inherit; font-size: 14px; font-weight: 500; padding: var(--space-1) 9px; border-radius: var(--radius-sm); cursor: pointer; }
+#doneSection summary { display: flex; align-items: center; justify-content: space-between; list-style: none; max-width: 672px; }
+#doneSection summary::-webkit-details-marker { display: none; }
+#doneSection summary > span::before { content: '▸ '; }
+#doneSection[open] summary > span::before { content: '▾ '; }
+.clear-done { margin: -4px 0; border: 0; background: none; color: var(--danger); font: inherit; font-size: 14px; font-weight: 500; padding: var(--space-1) 9px; border-radius: var(--radius-sm); cursor: pointer; }
 .clear-done:hover { background: var(--line); }
 
 /* Grupper i lister (Fastgjort / Noter, papirkurvens afsnit) */

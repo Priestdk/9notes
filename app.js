@@ -1765,6 +1765,20 @@ function restoreLastScreen() {
   if (last.screen === 'detail' && (note || (view !== 'notes' && view !== 'note'))) go('detail');
 }
 
+// Et klik på en påmindelse åbner appen med ?list=<id> (se sw.js).
+function openTaskList(listId) {
+  if (!liveLists().some((l) => l.id === listId)) return;
+  openList(listId);
+  go('detail');
+}
+
+function openListFromUrl() {
+  const id = new URLSearchParams(location.search).get('list');
+  if (id === null) return;
+  history.replaceState(history.state, '', './');
+  openTaskList(id);
+}
+
 /* ---------- Start ---------- */
 async function start() {
   db = await openDB();
@@ -1774,6 +1788,7 @@ async function start() {
   wireEvents();
   renderTasks();
   restoreLastScreen();
+  openListFromUrl();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js');
   }

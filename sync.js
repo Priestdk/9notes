@@ -94,7 +94,18 @@ async function init() {
     });
   }
 
+  // Påmindelser: registrér enheden til push (se push.js). Fejler det, virker resten som før.
+  async function enablePush(ask) {
+    if (!user) return;
+    try {
+      const { registerPush } = await import('./push.js');
+      await registerPush({ app, db, F, V, uid: user.uid, ask });
+    } catch (e) { console.warn('Push: kunne ikke registrere enheden', e); }
+  }
+
   window.nineSync = {
+    get signedIn() { return !!user; },
+    enablePush: () => enablePush(true),
     push(store, rec) {
       if (!user) return;
       queue.set(`${store}/${rec.id}`, [store, rec]);
@@ -113,6 +124,7 @@ async function init() {
     // Hent først, send bagefter: så sendes en forældet lokal udgave ikke op.
     await Promise.all(STORES.map(listen));
     await pushPending();
+    enablePush(false);
   });
 
   button.addEventListener('click', async () => {

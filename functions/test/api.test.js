@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore, DocumentSnapshot, QuerySnapshot } from 'firebase-admin/firestore';
+import { getFirestore, DocumentSnapshot, QuerySnapshot, DocumentReference } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -50,4 +51,24 @@ test('index.js: region, hemmeligheder og offentlig adgang er sat op', async () =
   } finally {
     server.close();
   }
+});
+
+test('påmindelser bruger kun metoder, som firebase-admin har', () => {
+  const app = initializeApp({ projectId: 'demo-9notes' }, 'api-test-paamindelser');
+  const tasks = getFirestore(app).collection('users').doc('u1').collection('tasks');
+  assert.doesNotThrow(() => tasks.where('remindAt', '<=', 1));
+  assert.equal(typeof DocumentReference.prototype.delete, 'function');
+  assert.equal(typeof DocumentReference.prototype.set, 'function');
+  assert.equal(typeof getMessaging(app).sendEachForMulticast, 'function');
+});
+
+test('index.js: påmindelser kører hvert kvarter i europe-west1', async () => {
+  process.env.GCLOUD_PROJECT = 'demo-9notes';
+  const { paamindelser } = await import('../index.js');
+  const ep = paamindelser.__endpoint;
+  assert.deepEqual(ep.region, ['europe-west1']);
+  assert.equal(ep.scheduleTrigger.schedule, 'every 15 minutes');
+  assert.equal(ep.scheduleTrigger.timeZone, 'Europe/Copenhagen');
+  assert.deepEqual(ep.secretEnvironmentVariables.map((s) => s.key), ['NINE_UID']);
+  assert.equal(ep.maxInstances, 1);
 });

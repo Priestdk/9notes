@@ -10,7 +10,16 @@ Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud F
 - `opret_note(indhold, titel?)` opretter en note. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
 - `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag. Arkiverede noter og noter i papirkurven vises ikke.
 
-Broen kan ikke slette eller ændre noget, der findes i forvejen, ud over at markere opgaver som færdige. Den rører ikke sektioner. Opgaver i 9Notes har ingen frist, så en frist skrives ind i teksten.
+Broen kan ikke slette eller ændre noget, der findes i forvejen, ud over at markere opgaver som færdige. Den rører ikke sektioner. Broen kender ikke til påmindelser: den viser også opgaver, der venter på en påmindelse.
+
+## Påmindelser
+
+Funktionen `paamindelser` kører hvert kvarter. Den finder opgaver, hvis påmindelse (`remindAt`, kl. 8 på den valgte dato) er nået, og sender en notifikation til alle enheder i `users/{uid}/devices`. Hver afsendelse noteres i `users/{uid}/sent/{opgave-id}_{remindAt}`, så den kun sendes én gang. Opgaverne selv ændres ikke. Færdige opgaver, opgaver i papirkurven og opgaver i en liste i papirkurven springes over. Påmindelser, der er mere end et døgn gamle, noteres uden at blive sendt.
+
+Opsætning ud over nedenstående:
+
+- **Web Push-nøgle:** Firebase-konsollen → Project settings → Cloud Messaging → Web Push certificates → Generate key pair. Den offentlige nøgle sættes som `vapidKey` i `firebase-config.js`. Den er ikke hemmelig.
+- **Regler:** Reglerne fra `firestore.rules` indsættes i konsollen (Firestore → Regler), så enhederne må gemme sig i `devices`.
 
 ## Opsætning (én gang)
 

@@ -587,6 +587,7 @@ function pasteHtml(html, text) {
   // Tomme afsnit og overskrifter fjernes; en liste skal have punkter.
   out.querySelectorAll('p, h1, h2, h3, h4').forEach((el) => { if (!el.textContent.trim() && !el.querySelector('br')) el.remove(); });
   out.querySelectorAll('ul, ol, table').forEach((el) => { if (!el.textContent.trim()) el.remove(); });
+  dashLinesToList(out);
   // Overskrifter er fede i forvejen.
   out.querySelectorAll('h1 b, h2 b, h3 b, h4 b').forEach((b) => b.replaceWith(...b.childNodes));
   if (!out.textContent.trim()) return textToHtml(text);
@@ -595,6 +596,29 @@ function pasteHtml(html, text) {
     return out.firstElementChild.innerHTML;
   }
   return out.innerHTML;
+}
+
+/* Afsnit, der starter med en bindestreg eller et punkttegn ("- Meditere"), bliver til
+ * punkter i en liste. Det er sådan, mange skriver lister i Pages og andre programmer. */
+const DASH = /^\s*[-–—*•‣◦▪]\s+/;
+function dashLinesToList(root) {
+  let ul = null;
+  for (const el of [...root.children]) {
+    if (el.tagName !== 'P' || !DASH.test(el.textContent)) { ul = null; continue; }
+    // Tabulatorer og mellemrum før stregen (fx Pages' indrykning) fjernes også.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const blanks = [];
+    let first = walker.nextNode();
+    while (first && !first.data.trim()) { blanks.push(first); first = walker.nextNode(); }
+    if (!first || !DASH.test(first.data)) { ul = null; continue; }
+    blanks.forEach((t) => t.remove());
+    first.data = first.data.replace(DASH, '');
+    if (!ul) { ul = document.createElement('ul'); el.before(ul); }
+    const li = document.createElement('li');
+    li.append(...el.childNodes);
+    ul.append(li);
+    el.remove();
+  }
 }
 
 /* Pages, Notes og andre Mac-programmer markerer ikke overskrifter som overskrifter, men

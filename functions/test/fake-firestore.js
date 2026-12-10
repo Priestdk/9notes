@@ -1,5 +1,5 @@
 /* En lille Firestore i hukommelsen med de dele af firebase-admin, broen bruger:
- * collection/doc/collection, get, where('felt', '==' eller '<=', værdi), set, create, update og delete.
+ * collection/doc/collection, get, where('felt', '==', '<=' eller '>', værdi), set, create, update og delete.
  * api.test.js tjekker, at de samme metoder findes i den rigtige firebase-admin. */
 
 class DocSnap {
@@ -27,14 +27,14 @@ class DocRef {
 class Query {
   constructor(store, path, filters = []) { this.store = store; this.path = path; this.filters = filters; }
   where(field, op, value) {
-    if (op !== '==' && op !== '<=') throw new Error(`Den falske Firestore kan kun '==' og '<=', ikke '${op}'`);
+    if (!['==', '<=', '>'].includes(op)) throw new Error(`Den falske Firestore kan kun '==', '<=' og '>', ikke '${op}'`);
     return new Query(this.store, this.path, [...this.filters, [field, op, value]]);
   }
   async get() {
     const prefix = `${this.path}/`;
     const docs = [...this.store]
       .filter(([p]) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/'))
-      .filter(([, d]) => this.filters.every(([f, op, v]) => (op === '==' ? d[f] === v : d[f] != null && d[f] <= v)))
+      .filter(([, d]) => this.filters.every(([f, op, v]) => (op === '==' ? d[f] === v : d[f] != null && (op === '<=' ? d[f] <= v : d[f] > v))))
       .map(([p, d]) => new DocSnap(p.slice(prefix.length), d));
     return { docs, empty: docs.length === 0, size: docs.length };
   }

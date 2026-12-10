@@ -1267,8 +1267,12 @@ function pickReminderDate(id, anchor) {
   picker.min = dateValue(tomorrow.getTime());
   const t = tasks.find((x) => x.id === id);
   picker.value = t?.remindAt > Date.now() ? dateValue(t.remindAt) : picker.min;
-  // Tilladelse til notifikationer skal bedes om direkte i brugerens klik (iOS).
-  window.nineSync?.enablePush?.();
+  // Tilladelse til notifikationer skal bedes om direkte i brugerens klik, før noget
+  // await (iOS). Bagefter registreres enheden til push.
+  if (window.nineSync?.signedIn && 'Notification' in window) {
+    const asked = Notification.permission === 'default' ? Notification.requestPermission() : Promise.resolve();
+    asked.then(() => window.nineSync.enablePush?.()).catch(() => {});
+  }
   if (picker.showPicker) {
     const r = anchor.getBoundingClientRect();
     Object.assign(picker.style, { left: `${r.left}px`, top: `${r.bottom}px` });
@@ -1317,7 +1321,10 @@ function remindersDue() {
   // Uden login sender serveren intet; så viser appen selv notifikationen, når den er åben.
   if (!window.nineSync?.signedIn && 'Notification' in window && Notification.permission === 'granted') {
     for (const t of tasks.filter((x) => isLive(x) && !x.done && x.remindAt > now - 60_000 && x.remindAt <= now)) {
-      new Notification('Påmindelse', { body: t.text, tag: t.id, icon: 'assets/9notes-192.png' });
+      // Via service workeren: new Notification findes ikke på Android og kaster der.
+      const options = { body: t.text, tag: t.id, icon: 'assets/9notes-192.png' };
+      navigator.serviceWorker?.ready.then((r) => r.showNotification('Påmindelse', options))
+        .catch(() => { try { new Notification('Påmindelse', options); } catch { /* ingen notifikation */ } });
     }
   }
   renderTasks();

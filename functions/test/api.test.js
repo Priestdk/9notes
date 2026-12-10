@@ -56,7 +56,8 @@ test('index.js: region, hemmeligheder og offentlig adgang er sat op', async () =
 test('påmindelser bruger kun metoder, som firebase-admin har', () => {
   const app = initializeApp({ projectId: 'demo-9notes' }, 'api-test-paamindelser');
   const tasks = getFirestore(app).collection('users').doc('u1').collection('tasks');
-  assert.doesNotThrow(() => tasks.where('remindAt', '<=', 1));
+  assert.doesNotThrow(() => tasks.where('remindAt', '<=', 1).where('remindAt', '>', 0));
+  assert.equal(typeof DocumentReference.prototype.create, 'function');
   assert.equal(typeof DocumentReference.prototype.delete, 'function');
   assert.equal(typeof DocumentReference.prototype.set, 'function');
   assert.equal(typeof getMessaging(app).sendEachForMulticast, 'function');

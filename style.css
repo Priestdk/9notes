@@ -37,24 +37,24 @@
   --radius-sm: 5px;
   --radius-md: 6px;
   --radius-lg: 8px;
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-/* Mørkt tema fra The Nine Design. Følger Mac'ens indstilling for lys og mørk tilstand. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --surface: #1a1715;
-    --surface-muted: #24201d;
-    --line: #3a3531;
-    --ink: #f3eee9;
-    --ink-muted: #aba49d;
-    --secondary-grey-light: #3a3531;
-    --secondary-brown: #c48c66;
-    --on-brown: #1a1715;
-    --secondary-brown-light: #3b2c22;
-    --secondary-brown-dark: #ecc9ad;
-    --danger: #e8826e;
-  }
+/* Mørkt tema fra The Nine Design. data-theme sættes i index.html: det tema, man har valgt
+ * i ⋯-menuen, ellers enhedens indstilling for lys og mørk tilstand. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #1a1715;
+  --surface-muted: #24201d;
+  --line: #3a3531;
+  --ink: #f3eee9;
+  --ink-muted: #aba49d;
+  --secondary-grey-light: #3a3531;
+  --secondary-brown: #c48c66;
+  --on-brown: #1a1715;
+  --secondary-brown-light: #3b2c22;
+  --secondary-brown-dark: #ecc9ad;
+  --danger: #e8826e;
 }
 
 * { box-sizing: border-box; }
@@ -135,6 +135,7 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 /* Number9-logoet nederst: mindst 80 px bredt og med luft omkring (The Nine Design). */
 .company-logo { margin-top: auto; padding: var(--space-4) var(--space-2) var(--space-1); }
 .company-logo img { display: block; width: 80px; height: auto; }
+:root[data-theme="dark"] .company-logo .logo-light, :root:not([data-theme="dark"]) .company-logo .logo-dark { display: none; }
 /* Sync-linjen står lige over logoet og tager logoets plads som "skub ned". */
 .sync-status {
   margin-top: auto; text-align: left; padding: var(--space-2); border: 0; border-radius: var(--radius-md);
@@ -418,4 +419,12 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .toolbar button:hover { background: var(--surface); }
   .side-bottom { background: var(--secondary-brown-light); border-top: 2px solid var(--secondary-brown); }
   .side-bottom .company-logo { padding: var(--space-4); }
+}
+
+/* Desktop: en tydelig streg under toppen af kolonne 2 og 3, i samme højde, og overskriften
+ * over notelisten (fx sektionens navn) får cognac-baggrund, så den ikke ligner en note. */
+@media (min-width: 701px) {
+  :root { --top-line: color-mix(in srgb, var(--secondary-brown) 35%, var(--surface)); }
+  .pane-header, .toolbar { min-height: 53px; border-bottom-color: var(--top-line); }
+  .note-list-header { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 }

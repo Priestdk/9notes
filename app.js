@@ -501,7 +501,28 @@ async function archiveNote() {
   if (mobile.matches) back();
 }
 
-/* ⋯-menuen øverst i sidepanelet: arkiv, papirkurv og synkronisering. */
+/* Lyst og mørkt tema. Uden et valg følger appen enhedens indstilling. Vælger man det samme
+ * tema som enheden, glemmes valget, så appen igen følger enheden. */
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+const deviceTheme = () => (darkQuery.matches ? 'dark' : 'light');
+const currentTheme = () => localStorage.getItem('theme') || deviceTheme();
+
+function applyTheme() {
+  const theme = currentTheme();
+  document.documentElement.dataset.theme = theme;
+  $('themeColor').content = theme === 'dark' ? '#1a1715' : '#ffffff';
+  $('themeNav').textContent = theme === 'dark' ? 'Lyst tema' : 'Mørkt tema';
+}
+
+function toggleTheme() {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  if (next === deviceTheme()) localStorage.removeItem('theme');
+  else localStorage.setItem('theme', next);
+  applyTheme();
+  closeMenu();
+}
+
+/* ⋯-menuen øverst i sidepanelet: tema, arkiv, papirkurv og synkronisering. */
 function closeMenu() {
   $('moreMenu').hidden = true;
   $('moreBtn').setAttribute('aria-expanded', 'false');
@@ -1320,6 +1341,9 @@ function wireEvents() {
   $('pinNote').addEventListener('click', togglePin);
   $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });
   $('archiveNav').addEventListener('click', () => { setView('archive'); go('detail'); });
+  $('themeNav').addEventListener('click', toggleTheme);
+  darkQuery.addEventListener('change', applyTheme);
+  applyTheme();
   $('tabTrash').addEventListener('click', () => setView('trash'));
   $('tabArchive').addEventListener('click', () => setView('archive'));
   $('archiveNote').addEventListener('click', archiveNote);

@@ -418,6 +418,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .side-bottom .company-logo { padding: var(--space-4); }
 
 @media (max-width: 700px) {
+  /* Menuskærmen er hvid, så hvid fylder mest (The Nine Design). */
+  .sidebar { background: var(--surface); }
   .more-btn { width: 40px; height: 40px; }
   .more-menu { top: 56px; right: var(--space-2); }
   .back-btn[data-back], .back-btn[data-back]:hover { background: var(--secondary-brown); color: var(--on-brown); }

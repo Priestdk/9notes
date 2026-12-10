@@ -401,30 +401,33 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .format-bar button { min-width: 40px; min-height: 40px; justify-content: center; }
 }
 
-/* Mobil: tydeligere header og footer i The Nine Designs cognac. Menuen (forsiden) får den
- * kraftige brune bjælke; noter og lister en lys cognac med brun streg, så teksten står i fokus. */
+/* Header og footer i The Nine Designs cognac, på mobil og desktop. Menuen får den kraftige
+ * brune bjælke; noter og lister en lys cognac med brun streg, så teksten står i fokus. */
+.sidebar { padding-top: 0; padding-bottom: 0; }
+.brand {
+  margin: 0 -10px 14px; padding: 14px var(--space-4);
+  background: var(--secondary-brown); color: var(--on-brown);
+}
+.brand img { background: var(--primary-white); border-radius: var(--radius-sm); padding: 2px; }
+.more-btn { color: var(--on-brown); }
+.more-btn:hover, .more-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .18); color: var(--on-brown); }
+.more-menu { color: var(--ink); }
+.pane-header, .toolbar { background: var(--secondary-brown-light); border-bottom: 2px solid var(--secondary-brown); }
+.toolbar button:hover { background: var(--surface); }
+.side-bottom { background: var(--secondary-brown-light); border-top: 2px solid var(--secondary-brown); }
+.side-bottom .company-logo { padding: var(--space-4); }
+
 @media (max-width: 700px) {
-  .sidebar { padding-top: 0; padding-bottom: 0; }
-  .brand {
-    margin: 0 -10px 14px; padding: 14px var(--space-4);
-    background: var(--secondary-brown); color: var(--on-brown);
-  }
-  .brand img { background: var(--primary-white); border-radius: var(--radius-sm); padding: 2px; }
-  .more-btn { color: var(--on-brown); width: 40px; height: 40px; }
-  .more-btn:hover, .more-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .18); color: var(--on-brown); }
-  .more-menu { top: 56px; right: var(--space-2); color: var(--ink); }
-  .pane-header, .toolbar { background: var(--secondary-brown-light); border-bottom: 2px solid var(--secondary-brown); }
+  .more-btn { width: 40px; height: 40px; }
+  .more-menu { top: 56px; right: var(--space-2); }
   .back-btn[data-back], .back-btn[data-back]:hover { background: var(--secondary-brown); color: var(--on-brown); }
   .toolbar .back-btn[data-back] { box-shadow: 0 0 0 var(--space-1) var(--secondary-brown-light); }
-  .toolbar button:hover { background: var(--surface); }
-  .side-bottom { background: var(--secondary-brown-light); border-top: 2px solid var(--secondary-brown); }
-  .side-bottom .company-logo { padding: var(--space-4); }
 }
 
-/* Desktop: en tydelig streg under toppen af kolonne 2 og 3, i samme højde, og overskriften
- * over notelisten (fx sektionens navn) får cognac-baggrund, så den ikke ligner en note. */
+/* Desktop: den brune bjælke og de lyse headere i kolonne 2 og 3 er lige høje, så de flugter. */
 @media (min-width: 701px) {
-  :root { --top-line: color-mix(in srgb, var(--secondary-brown) 35%, var(--surface)); }
-  .pane-header, .toolbar { min-height: 53px; border-bottom-color: var(--top-line); }
-  .note-list-header { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+  .brand { height: 54px; padding-top: 0; padding-bottom: 0; }
+  .more-menu { top: 46px; right: var(--space-2); }
+  .pane-header, .toolbar { min-height: 54px; flex: none; padding-top: 0; padding-bottom: 0; align-items: center; }
+  .note-list-header { display: flex; color: var(--secondary-brown-dark); }
 }

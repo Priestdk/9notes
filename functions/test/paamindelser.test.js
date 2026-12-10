@@ -8,14 +8,15 @@ const UID = 'u1';
 const NOW = 1_000_000_000_000;
 const HOUR = 3600_000;
 
-function fakeMessaging(bad = []) {
+function fakeMessaging(bad = [], code = 'messaging/registration-token-not-registered') {
   const calls = [];
   return {
     calls,
     async sendEachForMulticast(msg) {
       calls.push(structuredClone(msg));
+      await new Promise((r) => setTimeout(r, 5)); // som et rigtigt netværkskald
       return { responses: msg.tokens.map((t) => (bad.includes(t)
-        ? { success: false, error: { code: 'messaging/registration-token-not-registered' } }
+        ? { success: false, error: { code } }
         : { success: true })) };
     },
   };
@@ -70,12 +71,27 @@ test('springer opgaver i papirkurven og i slettede lister over', async () => {
   }
 });
 
-test('markerer gamle påmindelser uden at sende', async () => {
+test('ignorerer påmindelser ældre end et døgn', async () => {
   const remindAt = NOW - 25 * HOUR;
   const db = setup({ task: { remindAt } }); const m = fakeMessaging();
   await run(db, m);
   assert.equal(m.calls.length, 0);
-  assert.equal(db.read(`users/${UID}/sent/t1_${remindAt}`).notified, false);
+  assert.equal(db.read(`users/${UID}/sent/t1_${remindAt}`), undefined); // læses slet ikke
+});
+
+test('to samtidige kørsler sender kun én gang', async () => {
+  const db = setup(); const m = fakeMessaging();
+  await Promise.all([run(db, m), run(db, m)]);
+  assert.equal(m.calls.length, 1);
+});
+
+test('midlertidig FCM-fejl prøves igen ved næste kørsel', async () => {
+  const db = setup(); const m = fakeMessaging(['tokA', 'tokB'], 'messaging/internal-error');
+  await run(db, m);
+  assert.equal(db.read(`users/${UID}/sent/t1_${NOW - 60_000}`), undefined);
+  assert.ok(db.read(`users/${UID}/devices/d0`)); // ikke slettet ved midlertidig fejl
+  await run(db, fakeMessaging(), NOW + 15 * 60_000);
+  assert.equal(db.read(`users/${UID}/sent/t1_${NOW - 60_000}`).notified, true);
 });
 
 test('sletter ugyldige tokens', async () => {

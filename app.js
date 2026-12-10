@@ -88,6 +88,7 @@ function setView(v) {
   $('editorPane').hidden = v !== 'notes' && v !== 'note';
   $('tasksPane').hidden = v !== 'tasks';
   $('trashPane').hidden = v !== 'trash' && v !== 'archive';
+  $('remindersPane').hidden = v !== 'reminders';
   $('notesNav').classList.toggle('active', v === 'notes');
   closeMenu();
   renderLists();
@@ -95,6 +96,7 @@ function setView(v) {
   // På mobil åbnes tastaturet ikke af sig selv.
   if (v === 'tasks') { renderTasks(); if (!mobile.matches) $('taskInput').focus(); }
   if (v === 'trash' || v === 'archive') renderTrash();
+  if (v === 'reminders') renderReminders();
 }
 
 /* ---------- Mobil: én skærm ad gangen ----------
@@ -145,7 +147,7 @@ function renderLists() {
   const nav = $('listNav');
   nav.innerHTML = '';
   for (const l of liveLists()) {
-    const open = tasks.filter((t) => t.listId === l.id && isLive(t) && !t.done).length;
+    const open = tasks.filter((t) => t.listId === l.id && isLive(t) && !t.done && !isWaiting(t)).length;
     const b = document.createElement('button');
     b.className = 'nav-item' + (view === 'tasks' && l.id === currentListId ? ' active' : '');
     b.dataset.listId = l.id;
@@ -1159,7 +1161,7 @@ function renderTasks() {
   const list = lists.find((l) => l.id === currentListId);
   $('listName').value = list ? list.name : '';
   const live = tasks.filter((t) => isLive(t) && t.listId === currentListId);
-  const open = live.filter((t) => !t.done).sort((a, b) => a.createdAt - b.createdAt);
+  const open = live.filter((t) => !t.done && !isWaiting(t)).sort((a, b) => a.createdAt - b.createdAt);
   const done = live.filter((t) => t.done).sort((a, b) => b.updatedAt - a.updatedAt);
   fillTaskList($('openTasks'), open);
   fillTaskList($('doneTasks'), done);
@@ -1183,12 +1185,16 @@ function fillTaskList(ul, items) {
     details.className = 'details'; details.placeholder = 'Detaljer'; details.rows = 1;
     details.value = t.details || ''; details.hidden = !t.details;
     body.append(text, details);
+    const remind = document.createElement('button');
+    remind.className = 'task-action remind'; remind.title = 'Påmindelse'; remind.setAttribute('aria-label', 'Påmindelse');
+    remind.innerHTML = BELL;
+    remind.hidden = t.done;
     const add = document.createElement('button');
     add.className = 'task-action add-details'; add.title = 'Tilføj detaljer'; add.textContent = '≡';
     add.hidden = !!t.details;
     const rm = document.createElement('button');
     rm.className = 'task-action remove'; rm.title = 'Flyt til papirkurven'; rm.textContent = '×';
-    li.append(cb, body, add, rm);
+    li.append(cb, body, remind, add, rm);
     ul.append(li);
   }
 }
@@ -1210,9 +1216,112 @@ async function clearDone(e) {
 
 async function updateTask(id, changes) {
   const t = tasks.find((x) => x.id === id);
+  // En færdig opgave venter aldrig: påmindelsen glemmes, så den ikke forsvinder igen, hvis den gøres åben.
+  if (changes.done) changes = { ...changes, remindAt: null };
   Object.assign(t, changes, { updatedAt: Date.now() });
   await save('tasks', t);
   renderTasks();
+}
+
+/* ---------- Påmindelser ----------
+ * En opgave med remindAt i fremtiden venter: den vises ikke i sin liste, men i
+ * Påmindelser. Den beholder sit listId, så den altid kommer tilbage samme sted.
+ * Funktionen paamindelser i Firebase sender notifikationen (se functions/). */
+const REMIND_HOUR = 8;
+const BELL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+
+const isWaiting = (t, now = Date.now()) => isLive(t) && !t.done && t.remindAt > now;
+
+// Kl. 8 lokal tid på datoen 'YYYY-MM-DD'.
+function remindAtFor(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d, REMIND_HOUR).getTime();
+}
+
+const dateValue = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// Opgaver følger deres liste: ligger listen i papirkurven, vises de ikke her.
+function waitingTasks() {
+  const liveList = (id) => { const l = lists.find((x) => x.id === id); return !l || isLive(l); };
+  return tasks.filter((t) => isWaiting(t) && liveList(t.listId)).sort((a, b) => a.remindAt - b.remindAt);
+}
+
+async function setReminder(id, remindAt) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return;
+  Object.assign(t, { remindAt, updatedAt: Date.now() });
+  await save('tasks', t);
+  if (view === 'reminders') renderReminders();
+  renderTasks();
+}
+
+// Datovælgeren deles af alle rækker; den husker, hvilken opgave den er åbnet for.
+let pickerTaskId = null;
+function pickReminderDate(id, anchor) {
+  const picker = $('remindPicker');
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  pickerTaskId = id;
+  picker.min = dateValue(tomorrow.getTime());
+  const t = tasks.find((x) => x.id === id);
+  picker.value = t?.remindAt > Date.now() ? dateValue(t.remindAt) : picker.min;
+  // Tilladelse til notifikationer skal bedes om direkte i brugerens klik (iOS).
+  window.nineSync?.enablePush?.();
+  if (picker.showPicker) {
+    const r = anchor.getBoundingClientRect();
+    Object.assign(picker.style, { left: `${r.left}px`, top: `${r.bottom}px` });
+    try { picker.showPicker(); return; } catch { /* falder tilbage til at vise feltet */ }
+  }
+  picker.classList.add('shown');
+  picker.focus();
+}
+
+function formatReminder(ms) {
+  const d = new Date(ms);
+  // Året skrives kun, når det ikke er i år.
+  const year = d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};
+  return d.toLocaleDateString('da-DK', { weekday: 'short', day: 'numeric', month: 'short', ...year });
+}
+
+function renderReminders() {
+  const ul = $('remindersList');
+  ul.innerHTML = '';
+  for (const t of waitingTasks()) {
+    const li = document.createElement('li'); li.className = 'trash-item reminder-item'; li.dataset.id = t.id;
+    const text = document.createElement('div'); text.className = 'trash-text';
+    const name = document.createElement('div'); name.className = 'trash-name'; name.textContent = t.text;
+    const meta = document.createElement('div'); meta.className = 'note-date';
+    meta.textContent = `${formatReminder(t.remindAt)} · ${lists.find((l) => l.id === t.listId)?.name ?? ''}`;
+    text.append(name, meta);
+    const change = document.createElement('button'); change.dataset.act = 'change'; change.textContent = 'Skift dato';
+    const remove = document.createElement('button'); remove.dataset.act = 'remove'; remove.textContent = 'Fjern påmindelse';
+    li.append(text, change, remove);
+    ul.append(li);
+  }
+  $('remindersEmpty').hidden = ul.children.length > 0;
+}
+
+// Én timer til den nærmeste påmindelse, så opgaven dukker op i sin liste, mens appen er åben.
+let reminderTimer = null;
+function scheduleNextReminder() {
+  clearTimeout(reminderTimer);
+  const next = waitingTasks()[0];
+  if (!next) return;
+  reminderTimer = setTimeout(remindersDue, Math.min(next.remindAt - Date.now() + 500, 2 ** 31 - 1));
+}
+
+function remindersDue() {
+  const now = Date.now();
+  // Uden login sender serveren intet; så viser appen selv notifikationen, når den er åben.
+  if (!window.nineSync?.signedIn && 'Notification' in window && Notification.permission === 'granted') {
+    for (const t of tasks.filter((x) => isLive(x) && !x.done && x.remindAt > now - 60_000 && x.remindAt <= now)) {
+      new Notification('Påmindelse', { body: t.text, tag: t.id, icon: 'assets/9notes-192.png' });
+    }
+  }
+  renderTasks();
+  if (view === 'reminders') renderReminders();
 }
 
 /* ---------- Papirkurv ----------
@@ -1245,6 +1354,8 @@ function renderTrashCount() {
   const t = trashItems();
   $('trashCount').textContent = (t.notes.length + t.lists.length + t.tasks.length) || '';
   $('archiveCount').textContent = archivedNotes().length || '';
+  $('remindersCount').textContent = waitingTasks().length || '';
+  scheduleNextReminder();
 }
 
 function renderArchive() {
@@ -1356,6 +1467,21 @@ function wireEvents() {
   $('pinNote').addEventListener('click', togglePin);
   $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });
   $('archiveNav').addEventListener('click', () => { setView('archive'); go('detail'); });
+  $('remindersNav').addEventListener('click', () => { setView('reminders'); go('detail'); });
+  $('remindersList').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); const id = b?.closest('li')?.dataset.id;
+    if (!id) return;
+    if (b.dataset.act === 'remove') setReminder(id, null);
+    else if (b.dataset.act === 'change') pickReminderDate(id, b);
+  });
+  $('remindPicker').addEventListener('change', (e) => {
+    const value = e.target.value;
+    e.target.classList.remove('shown');
+    if (pickerTaskId && value && value >= e.target.min) setReminder(pickerTaskId, remindAtFor(value));
+    pickerTaskId = null;
+  });
+  $('remindPicker').addEventListener('blur', (e) => e.target.classList.remove('shown'));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') remindersDue(); });
   $('themeNav').addEventListener('click', toggleTheme);
   darkQuery.addEventListener('change', applyTheme);
   applyTheme();
@@ -1498,6 +1624,8 @@ function wireEvents() {
     const li = e.target.closest('li');
     if (e.target.classList.contains('remove')) {
       moveToTrash('tasks', tasks.find((t) => t.id === li.dataset.id));
+    } else if (e.target.closest('.remind')) {
+      pickReminderDate(li.dataset.id, e.target.closest('.remind'));
     } else if (e.target.classList.contains('add-details')) {
       e.target.hidden = true;
       const d = li.querySelector('.details');
@@ -1631,7 +1759,7 @@ function restoreLastScreen() {
   history.replaceState({ depth: 0 }, '');
   setScreen('menu');
   if (last.view === 'tasks' && liveLists().some((l) => l.id === currentListId)) setView('tasks');
-  else if (['trash', 'archive', 'notes'].includes(last.view)) setView(last.view);
+  else if (['trash', 'archive', 'notes', 'reminders'].includes(last.view)) setView(last.view);
   else setView('note');
   if (view === 'notes' && (last.screen === 'list' || last.screen === 'detail')) go('list');
   if (last.screen === 'detail' && (note || (view !== 'notes' && view !== 'note'))) go('detail');

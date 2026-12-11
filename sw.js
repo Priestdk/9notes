@@ -1,6 +1,6 @@
 // Netværk først, cache som reserve: appen virker offline, men henter altid nyeste version når den kan.
-const CACHE = '9notes-v16';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'firebase-config.js', 'manifest.webmanifest', 'manifest-mac.webmanifest',
+const CACHE = '9notes-v19';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'push.js', 'firebase-config.js', 'manifest.webmanifest', 'manifest-mac.webmanifest',
   'assets/9notes-ikon.svg', 'assets/9notes-192.png', 'assets/9notes-512.png', 'assets/9notes-1024.png',
   'assets/9notes-maskable-192.png', 'assets/9notes-maskable-512.png', 'assets/9notes-mac-512.png', 'assets/9notes-ios-1024.png', 'assets/9notes-ikon-lille.svg', 'assets/number9-logo.svg', 'assets/number9-logo-hvid.svg',
   'fonts/Outfit-Variable-latin.woff2', 'fonts/Outfit-Variable-latin-ext.woff2'];
@@ -30,4 +30,32 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(e.request))
   );
+});
+
+// Påmindelser: funktionen paamindelser sender en data-besked via Firebase Cloud Messaging.
+self.addEventListener('push', (e) => {
+  let msg = {};
+  try { msg = e.data.json(); } catch { /* tom eller ukendt besked */ }
+  const d = msg.data || msg;
+  e.waitUntil(self.registration.showNotification(d.title || 'Påmindelse', {
+    body: d.body || '',
+    tag: d.taskId || undefined, // en dublet erstatter den første
+    icon: 'assets/9notes-192.png',
+    data: { listId: d.listId || '' },
+  }));
+});
+
+// Klik på notifikationen åbner opgavens liste, i et åbent vindue hvis der er et.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(`./?list=${encodeURIComponent(e.notification.data?.listId || '')}`, self.registration.scope).href;
+  e.waitUntil((async () => {
+    // Kun 9Notes' egne vinduer: andre projekter kan dele github.io-domænet.
+    const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .filter((c) => c.url.startsWith(self.registration.scope));
+    for (const win of wins) {
+      try { await win.navigate(url); await win.focus(); return; } catch { /* fx et vindue uden service worker */ }
+    }
+    await self.clients.openWindow(url);
+  })());
 });

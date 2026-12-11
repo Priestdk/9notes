@@ -143,18 +143,46 @@ const sectionOrder = (s) => s.order ?? s.createdAt;
 const liveLists = () =>
   lists.filter(isLive).sort((a, b) => listOrder(a) - listOrder(b));
 
+/* I menuen kan én opgaveliste foldes ud, så dens åbne opgaver står under navnet
+ * og kan krydses af. Hvilken, huskes kun på denne enhed. */
+let peekListId = localStorage.getItem('openTaskList');
+
+function togglePeek(id) {
+  peekListId = peekListId === id ? null : id;
+  if (peekListId) localStorage.setItem('openTaskList', peekListId);
+  else localStorage.removeItem('openTaskList');
+  renderLists();
+}
+
 function renderLists() {
   const nav = $('listNav');
   nav.innerHTML = '';
   for (const l of liveLists()) {
-    const open = tasks.filter((t) => t.listId === l.id && isLive(t) && !t.done && !isWaiting(t)).length;
+    const open = tasks.filter((t) => t.listId === l.id && isLive(t) && !t.done && !isWaiting(t))
+      .sort((a, b) => a.createdAt - b.createdAt);
+    const peek = l.id === peekListId;
     const b = document.createElement('button');
-    b.className = 'nav-item' + (view === 'tasks' && l.id === currentListId ? ' active' : '');
+    b.className = 'nav-item list-item' + (view === 'tasks' && l.id === currentListId ? ' active' : '') + (peek ? '' : ' folded');
     b.dataset.listId = l.id;
+    const chev = document.createElement('span'); chev.className = 'chev'; chev.innerHTML = CHEV;
+    chev.title = peek ? 'Fold sammen' : 'Vis opgaverne her';
     const name = document.createElement('span'); name.className = 'nav-name'; name.textContent = l.name;
-    const count = document.createElement('span'); count.className = 'count'; count.textContent = open || '';
-    b.append(name, count);
+    const count = document.createElement('span'); count.className = 'count'; count.textContent = open.length || '';
+    b.append(chev, name, count);
     nav.append(b);
+    if (!peek) continue;
+    const ul = document.createElement('ul');
+    ul.className = 'list-peek';
+    for (const t of open) {
+      const li = document.createElement('li');
+      li.dataset.taskId = t.id;
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', 'Færdig');
+      const text = document.createElement('span'); text.className = 'peek-text'; text.textContent = t.text || 'Uden tekst';
+      li.append(cb, text);
+      ul.append(li);
+    }
+    if (!open.length) ul.insertAdjacentHTML('beforeend', '<li class="peek-empty">Ingen åbne opgaver</li>');
+    nav.append(ul);
   }
   renderTrashCount();
 }
@@ -227,8 +255,14 @@ function setFold(key, side, fold) {
   localStorage.setItem(side ? folds.side : folds.list, JSON.stringify([...set]));
 }
 
+// Menuen på mobil har højst én sektion åben; på desktop kan flere være åbne.
+const oneSectionOpen = (side) => side && mobile.matches;
+const sectionKeys = () => ['pinned', ...liveSections().map((s) => s.id), 'none'];
+
 function toggleSection(key, side) {
-  setFold(key, side, !(side ? collapsedSide : collapsed).has(key));
+  const unfold = (side ? collapsedSide : collapsed).has(key);
+  if (unfold && oneSectionOpen(side)) for (const k of sectionKeys()) if (k !== key) collapsedSide.add(k);
+  setFold(key, side, !unfold);
   renderNoteList();
 }
 
@@ -368,6 +402,11 @@ function buildNoteList(list, compact) {
     return;
   }
   const foldSet = compact ? collapsedSide : collapsed;
+  // Står flere sektioner åbne fra før (eller fra desktop), beholdes kun den første på mobil.
+  if (showHeaders && oneSectionOpen(compact)) {
+    const open = groups.map((g) => g.key || 'none').filter((k) => !foldSet.has(k));
+    if (open.length > 1) { for (const k of open.slice(1)) foldSet.add(k); setFold(open[0], true, false); }
+  }
   for (const g of groups) {
     const folded = foldSet.has(g.key || 'none');
     const active = compact && view === 'notes' && !mobile.matches && sectionFilter === g.key;
@@ -1141,8 +1180,10 @@ async function dropSection(el) {
 
 async function dropList(el) {
   const byId = (s) => s && lists.find((l) => l.id === s.dataset.listId);
+  // En udfoldet liste har sine opgaver lige under sig; de er ikke naboer.
+  const sib = (s, dir) => { while (s && !s.dataset.listId) s = s[dir]; return s; };
   const list = byId(el);
-  const order = between(byId(el.previousElementSibling), byId(el.nextElementSibling), listOrder, false);
+  const order = between(byId(sib(el.previousElementSibling, 'previousElementSibling')), byId(sib(el.nextElementSibling, 'nextElementSibling')), listOrder, false);
   Object.assign(list, { order, updatedAt: Date.now() });
   await save('lists', list);
   renderLists();
@@ -1525,8 +1566,17 @@ function wireEvents() {
     makeSortable($(id), 'li[data-id], li[data-sid]', noteListTargets, (el) => (el.dataset.sid ? dropSection(el) : dropNote(el)));
   }
   $('listNav').addEventListener('click', (e) => {
+    // Afkrydsning i en udfoldet liste gør opgaven færdig; den forsvinder så fra menuen.
+    const peekTask = e.target.closest('.list-peek li[data-task-id]');
+    if (peekTask) {
+      if (e.target.matches('input[type=checkbox]')) updateTask(peekTask.dataset.taskId, { done: true });
+      else { openList(peekTask.closest('.list-peek').previousElementSibling.dataset.listId); go('detail'); }
+      return;
+    }
     const b = e.target.closest('[data-list-id]');
-    if (b) { openList(b.dataset.listId); go('detail'); }
+    if (!b) return;
+    if (e.target.closest('.chev')) togglePeek(b.dataset.listId); // pilen folder kun ud/sammen
+    else { openList(b.dataset.listId); go('detail'); }
   });
   $('newList').addEventListener('click', createList);
   makeSortable($('listNav'), '[data-list-id]', () => [...$('listNav').querySelectorAll('[data-list-id]')], dropList);

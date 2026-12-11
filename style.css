@@ -162,6 +162,26 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .nav-item.active { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 .count { color: var(--ink-muted); font-weight: 400; }
 .nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Opgavelister i menuen: pilen folder listens åbne opgaver ud under navnet. */
+.list-item { justify-content: flex-start; align-items: center; gap: 6px; padding-left: 2px; }
+.list-item .nav-name { flex: 1; }
+.list-item .chev, .section-header .chev {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; margin: -4px 0; border-radius: var(--radius-sm); color: var(--ink-muted);
+}
+.list-item .chev svg { transition: transform .15s; }
+.list-item.folded .chev svg { transform: rotate(-90deg); }
+.list-item .chev:hover { background: var(--line); color: var(--ink); }
+.list-peek { list-style: none; margin: 0 0 var(--space-1); padding: 0; }
+.list-peek li {
+  display: flex; align-items: center; gap: var(--space-2); padding: 5px var(--space-2) 5px 32px;
+  border-radius: var(--radius-md); color: var(--ink-muted); cursor: pointer;
+}
+.list-peek li:hover { background: var(--line); color: var(--ink); }
+.list-peek input[type=checkbox] { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--secondary-brown); cursor: pointer; }
+.peek-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-peek li.peek-empty { cursor: default; font-style: normal; }
+.list-peek li.peek-empty:hover { background: none; color: var(--ink-muted); }
 .nav-heading {
   margin: 18px var(--space-2) var(--space-1); font-size: 13px; line-height: 18px; font-weight: 600;
   text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted);
@@ -372,7 +392,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .toolbar { overflow-x: auto; padding: var(--space-1) var(--space-2); }
   .toolbar > * { flex: none; }
   .editor { padding: var(--space-4); }
-  .nav-item, .nav-add, .side-notes li[data-id] { padding-top: 10px; padding-bottom: 10px; }
+  .nav-item, .nav-add, .side-notes li[data-id], .list-peek li { padding-top: 10px; padding-bottom: 10px; }
   #taskForm { padding: var(--space-2) var(--space-4) var(--space-4); }
 }
 

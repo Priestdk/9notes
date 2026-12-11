@@ -266,12 +266,14 @@ function toggleSection(key, side) {
   renderNoteList();
 }
 
-/* Desktop: et klik på sektionens navn i sidepanelet folder den sammen dér og viser
- * dens noter i kolonnen til højre. */
+/* Et klik på sektionens navn i menuen viser dens noter for sig: på desktop i
+ * kolonnen til højre (og sektionen foldes sammen i sidepanelet), på mobil på
+ * næste side. */
 function showSection(key) {
-  setFold(key || 'none', true, true);
+  if (!mobile.matches) setFold(key || 'none', true, true);
   sectionFilter = key;
   setView('notes');
+  go('list');
 }
 
 async function createSection() {
@@ -286,8 +288,9 @@ async function createSection() {
 
 async function renameSection(id) {
   const s = sections.find((x) => x.id === id);
-  const name = prompt('Nyt navn på sektionen', s.name)?.trim();
-  if (!name || name === s.name) return;
+  if (!s) return;
+  const name = $('sectionName').value.trim();
+  if (!name || name === s.name) { $('sectionName').value = s.name; return; }
   Object.assign(s, { name, updatedAt: Date.now() });
   await save('sections', s);
   renderNoteList();
@@ -303,6 +306,7 @@ async function deleteSection(id) {
   }
   Object.assign(s, { name: '', deleted: true, updatedAt: Date.now() });
   await save('sections', s);
+  if (sectionFilter === id) { sectionFilter = null; go('menu'); }
   renderNoteList();
 }
 
@@ -353,12 +357,6 @@ function sectionHeader(key, name, count, section, folded, active) {
   const label = document.createElement('span'); label.className = 'section-name'; label.textContent = name;
   const c = document.createElement('span'); c.className = 'count'; c.textContent = count || '';
   li.append(chev, label, c);
-  if (section) {
-    for (const [act, text] of [['rename', 'Omdøb'], ['delete', 'Slet']]) {
-      const b = document.createElement('button'); b.className = 'section-action'; b.dataset.act = act; b.textContent = text;
-      li.append(b);
-    }
-  }
   return li;
 }
 
@@ -384,12 +382,18 @@ function buildNoteList(list, compact) {
   list.classList.toggle('grouped', showHeaders);
   groups.push({ key: '', name: secs.length ? 'Uden sektion' : 'Noter', notes: rest });
   const group = (n) => (n.pinned ? 'pinned' : 'notes');
-  // Notekolonnen på desktop kan vise én sektion alene, uden overskrifter.
-  const filtered = !compact && !mobile.matches && view === 'notes' && sectionFilter !== null;
+  // Notekolonnen kan vise én sektion alene, uden overskrifter.
+  const filtered = !compact && view === 'notes' && sectionFilter !== null;
   const shown = filtered && groups.find((g) => g.key === sectionFilter);
   if (filtered && !shown) sectionFilter = null; // sektionen er slettet
   if (!compact) {
+    // En rigtig sektion kan omdøbes og slettes i headeren, ligesom en opgaveliste.
+    const editable = !!shown?.section;
     $('noteListTitle').textContent = shown ? shown.name : 'Alle noter';
+    $('noteListTitle').hidden = editable;
+    $('sectionName').hidden = !editable;
+    $('deleteSection').hidden = !editable;
+    if (editable && document.activeElement !== $('sectionName')) $('sectionName').value = shown.name;
     $('notesNav').classList.toggle('active', view === 'notes' && !shown);
   }
   delete list.dataset.filter;
@@ -437,7 +441,7 @@ function openNote(id) {
 async function createNote() {
   const note = newRecord({ html: '<h1><br></h1>' }); // første linje er altid Overskrift 1
   // Vises en sektion i notekolonnen, havner den nye note i den.
-  if (view === 'notes' && !mobile.matches && sections.some((s) => s.id === sectionFilter && isLive(s))) note.sectionId = sectionFilter;
+  if (view === 'notes' && sections.some((s) => s.id === sectionFilter && isLive(s))) note.sectionId = sectionFilter;
   notes.push(note);
   if (view !== 'notes') setView('note');
   openNote(note.id);
@@ -1064,12 +1068,10 @@ function onNoteListClick(e, alone) {
   const act = e.target.closest('[data-act]')?.dataset.act;
   const header = e.target.closest('.section-header');
   if (act === 'new-section') createSection();
-  else if (act === 'rename') renameSection(header.dataset.sid);
-  else if (act === 'delete') deleteSection(header.dataset.sid);
   else if (header) {
     const key = header.dataset.key;
-    // Pilen folder kun ud/sammen. Navnet i sidepanelet viser sektionen i kolonnen (desktop).
-    if (alone && !mobile.matches && !e.target.closest('.chev')) showSection(key);
+    // Pilen folder kun ud/sammen. Navnet i menuen viser sektionens noter for sig.
+    if (alone && !e.target.closest('.chev')) showSection(key);
     else toggleSection(key || 'none', alone);
   }
   const li = e.target.closest('li[data-id]');
@@ -1541,6 +1543,9 @@ function wireEvents() {
   document.addEventListener('click', (e) => { if (!e.target.closest('#moreMenu')) closeMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   $('newNoteMobile').addEventListener('click', createNote);
+  $('sectionName').addEventListener('change', () => renameSection(sectionFilter));
+  $('sectionName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+  $('deleteSection').addEventListener('click', () => deleteSection(sectionFilter));
   $('fab').addEventListener('mousedown', (e) => e.preventDefault());
   $('fab').addEventListener('click', createNote);
   document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', back));

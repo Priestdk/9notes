@@ -49,6 +49,8 @@
     <header class="pane-header note-list-header">
       <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <span class="pane-title" id="noteListTitle">Alle noter</span>
+      <input id="sectionName" class="list-name" title="Klik for at omdøbe sektionen" autocomplete="off" spellcheck="false" hidden>
+      <button id="deleteSection" class="danger" title="Slet sektionen. Noterne flyttes til Uden sektion" hidden>Slet sektion</button>
       <button class="back-btn add-btn" id="newNoteMobile" aria-label="Ny note">+</button>
     </header>
     <ul id="noteList"></ul>

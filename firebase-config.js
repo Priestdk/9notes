@@ -12,4 +12,4 @@ export const firebaseConfig = {
 // Offentlig Web Push-nøgle (VAPID) til påmindelser. Ikke hemmelig.
 // Laves i Firebase-konsollen → Project settings → Cloud Messaging → Web Push certificates.
 // Står den som null, sendes der ingen push, men påmindelser virker ellers.
-export const vapidKey = null;
+export const vapidKey = 'BPfe4kLNxFfOIDcPs4oXXTdyG8OYrdD6Nr9Nid8wnu-NQiqIOiehv0FdK3ewDd7NS6Y4LAjRo22DOob3HwNeVDs';

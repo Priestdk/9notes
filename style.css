@@ -201,8 +201,9 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 }
 .list-name:hover { border-color: var(--line); }
 .list-name:focus { border-color: var(--secondary-grey); }
-.list-header .danger { border: 0; background: none; color: var(--danger); padding: var(--space-1) 9px; border-radius: var(--radius-sm); }
-.list-header .danger:hover { background: var(--surface-muted); }
+.list-header .danger, .note-list-header .danger { border: 0; background: none; color: var(--danger); padding: var(--space-1) 9px; border-radius: var(--radius-sm); white-space: nowrap; }
+.list-header .danger:hover, .note-list-header .danger:hover { background: var(--surface-muted); }
+.note-list-header .list-name { min-width: 0; }
 
 /* Note list */
 .note-list { border-right: 1px solid var(--line); overflow-y: auto; }
@@ -314,15 +315,8 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 }
 .section-header .section-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .section-header .count { font-weight: 400; }
-.section-action {
-  visibility: hidden; background: none; border: 0; border-radius: var(--radius-md); padding: 2px 6px;
-  font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink-muted);
-}
-.section-header:hover .section-action { visibility: visible; }
-.section-action:hover { background: var(--line); color: var(--ink); }
 #noteList li.add-section { padding: var(--space-2); border-bottom: 0; cursor: default; }
 #noteList li.add-section:hover { background: none; }
-@media (hover: none) { .section-action { visibility: visible; } }
 
 /* Papirkurv */
 .notes-nav { margin-top: 18px; }
@@ -400,10 +394,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 @media (hover: none) {
   .task-list .task-action { visibility: visible; }
 }
-/* I sidepanelet fylder Omdøb/Slet først, når musen er over overskriften. */
-.side-notes .section-action { display: none; }
-.side-notes .section-header:hover .section-action { display: inline-block; }
-@media (hover: none) { .side-notes .section-action { display: inline-block; } }
 
 /* Mobil: rund "Ny note"-knap nederst til højre på startskærmen og notelisten. */
 .fab { display: none; }

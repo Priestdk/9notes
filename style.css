@@ -328,6 +328,13 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .trash-item button { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) 10px; }
 .trash-item button:hover { background: var(--surface-muted); }
 .trash-item .danger { color: var(--danger); }
+/* Påmindelser: stille knapper i rækkerne */
+.reminder-item button { border: 0; background: none; color: var(--ink); font-weight: 500; }
+.reminder-item button:hover { background: var(--line); }
+.task-list .task-action.remind { display: inline-flex; align-items: center; }
+/* Datovælgeren er usynlig og åbnes med showPicker; uden showPicker vises den som et lille felt. */
+.remind-picker { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.remind-picker.shown { width: auto; height: auto; opacity: 1; pointer-events: auto; z-index: 30; border: 1px solid var(--focus); border-radius: var(--radius-lg); padding: var(--space-1) var(--space-2); background: var(--surface); color: var(--ink); left: 50% !important; top: 30% !important; transform: translateX(-50%); }
 
 /* Tilbage- og menuknapper: kun på mobil. */
 .back-btn {

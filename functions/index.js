@@ -4,9 +4,12 @@
  * Opsætning og deploy: se README.md. */
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 import { onRequest } from 'firebase-functions/https';
+import { onSchedule } from 'firebase-functions/scheduler';
 import { defineSecret } from 'firebase-functions/params';
 import { createHandler } from './src/server.js';
+import { sendDueReminders } from './src/paamindelser.js';
 
 // Begge ligger i Secret Manager, aldrig i repoet (det er offentligt).
 const NINE_MCP_KEY = defineSecret('NINE_MCP_KEY'); // den hemmelige nøgle til connectoren
@@ -28,4 +31,20 @@ export const ninemcp = onRequest(
     uid: () => NINE_UID.value().trim(),
     key: () => NINE_MCP_KEY.value().trim(),
   }),
+);
+
+// Påmindelser på opgaver: sendes som push til de enheder, der har sagt ja.
+export const paamindelser = onSchedule(
+  {
+    schedule: 'every 15 minutes',
+    timeZone: 'Europe/Copenhagen',
+    region: 'europe-west1',
+    secrets: [NINE_UID],
+    maxInstances: 1,
+    timeoutSeconds: 60,
+  },
+  async () => {
+    const res = await sendDueReminders({ db, messaging: getMessaging(), uid: NINE_UID.value().trim(), now: Date.now() });
+    if (res.sent || res.skipped) console.log('Påmindelser', res);
+  },
 );

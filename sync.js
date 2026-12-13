@@ -34,10 +34,10 @@ async function init() {
     button.hidden = false;
     button.classList.toggle('offline', !!user && (failed || !navigator.onLine));
     button.classList.toggle('signed-out', !user);
-    if (!user) { button.textContent = 'Log ind for at synkronisere'; button.title = ''; return; }
-    button.textContent = failed || !navigator.onLine ? 'Venter på net'
-      : pushing || queue.size ? 'Synkroniserer…' : 'Synkroniseret';
-    button.title = `Logget ind som ${user.email}`;
+    if (!user) { button.textContent = txt('log_ind'); button.title = ''; return; }
+    button.textContent = txt(failed || !navigator.onLine ? 'venter_paa_net'
+      : pushing || queue.size ? 'synkroniserer' : 'synkroniseret');
+    button.title = txt('logget_ind_som', { email: user.email });
   }
 
   // Skriver kun, hvis posten i skyen ikke er nyere (en anden enhed kan være nået først).
@@ -130,8 +130,8 @@ async function init() {
   button.addEventListener('click', async () => {
     if (!user) {
       try { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); }
-      catch (e) { if (e.code !== 'auth/popup-closed-by-user') alert(`Login mislykkedes: ${e.message}`); }
-    } else if (confirm(`Logget ind som ${user.email}.\n\nLog ud? Noterne bliver liggende på denne enhed.`)) {
+      catch (e) { if (e.code !== 'auth/popup-closed-by-user') alert(txt('login_fejl', { fejl: e.message })); }
+    } else if (confirm(txt('log_ud_spoerg', { email: user.email }))) {
       await flushQueue();
       await A.signOut(auth);
     }

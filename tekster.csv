@@ -1,0 +1,117 @@
+nøgle;hvor;da;en
+opdateret;Besked øverst efter en opdatering;9Notes er blevet opdateret med en ny version;9Notes has been updated to a new version
+luk_andre_vinduer;Besked øverst, når et andet vindue blokerer;Luk de andre 9Notes-vinduer for at opdatere;Close the other 9Notes windows to update
+mere;⋯-knappen (skærmlæser);Mere;More
+mere_tip;⋯-knappen (værktøjstip);Tema, påmindelser, arkiv, papirkurv og synkronisering;Theme, reminders, archive, trash and sync
+moerkt_tema;⋯-menuen;Mørkt tema;Dark theme
+lyst_tema;⋯-menuen;Lyst tema;Light theme
+paamindelser;⋯-menuen og overskrift;Påmindelser;Reminders
+arkiv;⋯-menuen og fane;Arkiv;Archive
+papirkurv;⋯-menuen og fane;Papirkurv;Trash
+ny_note_knap;Knap i sidepanelet;+ Ny note;+ New note
+ny_note;Knap (skærmlæser) og titel på en tom note;Ny note;New note
+opgavelister;Overskrift i menuen og papirkurven;Opgavelister;Task lists
+ny_liste_knap;Knap i menuen;+ Ny liste;+ New list
+ny_liste;Navn på en ny opgaveliste;Ny liste;New list
+standardliste;Navn på den liste, der oprettes ved første start;Opgaver;Tasks
+opgaver;Gruppe i papirkurven;Opgaver;Tasks
+noter;Overskrift i menuen og papirkurven;Noter;Notes
+noter_tip;Overskriften Noter (værktøjstip);Vis alle noter med datoer;Show all notes with dates
+tilbage;Tilbage-pil (skærmlæser);Tilbage;Back
+alle_noter;Overskrift over notelisten;Alle noter;All notes
+fastgjort;Sektion og knap, når noten er fastgjort;Fastgjort;Pinned
+uden_sektion;Sektion for noter uden sektion;Uden sektion;No section
+ny_sektion_knap;Knap under noterne;+ Ny sektion;+ New section
+ny_sektion_navn;Spørgsmål ved ny sektion;Navn på den nye sektion;Name of the new section
+sektion_omdoeb_tip;Sektionens navn (værktøjstip);Klik for at omdøbe sektionen;Click to rename the section
+slet_sektion;Knap på sektionens side;Slet sektion;Delete section
+slet_sektion_tip;Knappen Slet sektion (værktøjstip);Slet sektionen. Noterne flyttes til Uden sektion;Delete the section. Its notes move to No section
+slet_sektion_spoerg;Bekræftelse. {navn} er sektionens navn;"Slet sektionen ""{navn}""? Noterne i den flyttes til ""Uden sektion"".";"Delete the section ""{navn}""? Its notes move to ""No section""."
+ingen_noter_i_sektion;Tom sektion;Ingen noter i sektionen endnu.;No notes in this section yet.
+fold_ud;Pil ved sektion (værktøjstip);Fold ud;Expand
+fold_sammen;Pil ved sektion og liste (værktøjstip);Fold sammen;Collapse
+vis_opgaver_her;Pil ved opgaveliste (værktøjstip);Vis opgaverne her;Show the tasks here
+ingen_aabne_opgaver;Udfoldet opgaveliste uden opgaver;Ingen åbne opgaver;No open tasks
+uden_tekst;Opgave uden tekst;Uden tekst;No text
+marker_faerdig;Afkrydsningsfelt (skærmlæser);Færdig;Done
+tekststil;Valg af tekststil (værktøjstip);Tekststil;Text style
+stil_normal;Tekststil;Normal;Normal
+stil_h1;Tekststil;Overskrift 1;Heading 1
+stil_h2;Tekststil;Overskrift 2;Heading 2
+stil_h3;Tekststil;Overskrift 3;Heading 3
+stil_h4;Tekststil;Overskrift 4;Heading 4
+fed;Bogstav på knappen Fed;F;B
+fed_tip;Knappen Fed (værktøjstip);Fed (⌘B);Bold (⌘B)
+kursiv;Bogstav på knappen Kursiv;K;I
+kursiv_tip;Knappen Kursiv (værktøjstip);Kursiv (⌘I);Italic (⌘I)
+understreget;Bogstav på knappen Understreget;U;U
+understreget_tip;Knappen Understreget (værktøjstip);Understreget (⌘U);Underline (⌘U)
+punktliste;Knap i værktøjslinjen;• Liste;• List
+punktliste_tip;Værktøjstip;Punktopstilling;Bulleted list
+nummerliste;Knap i værktøjslinjen;1. Liste;1. List
+nummerliste_tip;Værktøjstip;Nummereret liste;Numbered list
+ryk_ud;Knap (skærmlæser);Ryk ud;Outdent
+ryk_ud_tip;Værktøjstip;Ryk ud (⇧Tab);Outdent (⇧Tab)
+ryk_ind;Knap (skærmlæser);Ryk ind;Indent
+ryk_ind_tip;Værktøjstip;Ryk ind (Tab);Indent (Tab)
+indsaet_tabel;Knap (skærmlæser og værktøjstip);Indsæt tabel;Insert table
+tabel_ny_raekke;Knap i en tabel;+ Række;+ Row
+tabel_ny_raekke_tip;Værktøjstip;Tilføj række under;Add a row below
+tabel_ny_kolonne;Knap i en tabel;+ Kolonne;+ Column
+tabel_ny_kolonne_tip;Værktøjstip;Tilføj kolonne til højre;Add a column to the right
+tabel_slet_raekke;Knap i en tabel;− Række;− Row
+tabel_slet_raekke_tip;Værktøjstip;Slet rækken;Delete the row
+tabel_slet_kolonne;Knap i en tabel;− Kolonne;− Column
+tabel_slet_kolonne_tip;Værktøjstip;Slet kolonnen;Delete the column
+tabel_slet;Knap i en tabel;Slet tabel;Delete table
+tabel_slet_tip;Værktøjstip;Slet hele tabellen;Delete the whole table
+arkiver;Knap på noten;Arkivér;Archive
+arkiver_tip;Knappen Arkivér (værktøjstip);Arkivér: noten forsvinder fra listerne, men slettes ikke;Archive: the note leaves the lists but is not deleted
+hent_tilbage;Knap på en arkiveret note;Hent tilbage;Unarchive
+hent_tilbage_tip;Værktøjstip;Hent noten tilbage fra arkivet;Bring the note back from the archive
+fastgoer;Knap på noten;Fastgør;Pin
+fastgoer_tip;Knappen Fastgør (værktøjstip);Fastgør noten øverst i listen;Pin the note to the top of the list
+frigoer_tip;Knappen Fastgjort (værktøjstip);Frigør noten;Unpin the note
+slet;Knap;Slet;Delete
+flyt_til_papirkurv;Værktøjstip på Slet og ×;Flyt til papirkurven;Move to trash
+ingen_note;Tom editor;Ingen note valgt. Tryk “+ Ny note”.;No note selected. Tap “+ New note”.
+liste_omdoeb_tip;Listens navn (værktøjstip);Klik for at omdøbe listen;Click to rename the list
+slet_liste;Knap på opgavelisten;Slet liste;Delete list
+slet_liste_tip;Værktøjstip;Flyt listen og dens opgaver til papirkurven;Move the list and its tasks to the trash
+tilfoej_opgave;Felt øverst i opgavelisten;Tilføj opgave og tryk Enter;Add a task and press Enter
+detaljer;Felt under en opgave;Detaljer;Details
+tilfoej_detaljer;Knap ≡ ved opgave (værktøjstip);Tilføj detaljer;Add details
+paamindelse;Klokken ved opgave og titel på notifikationen;Påmindelse;Reminder
+paamindelse_dato;Datovælger (skærmlæser);Dato for påmindelse;Reminder date
+faerdige;Overskrift over færdige opgaver;Færdige;Done
+slet_alle_faerdige;Knap ved færdige opgaver;Slet alle færdige;Delete all done
+slet_faerdige_spoerg_1;Bekræftelse ved én opgave;Slet 1 færdig opgave? Den kan gendannes fra papirkurven.;Delete 1 done task? It can be restored from the trash.
+slet_faerdige_spoerg_n;Bekræftelse ved flere. {n} er antallet;Slet {n} færdige opgaver? De kan gendannes fra papirkurven.;Delete {n} done tasks? They can be restored from the trash.
+ingen_paamindelser;Tom side med påmindelser;Ingen påmindelser. Sæt en påmindelse på en opgave med klokken.;No reminders. Set a reminder on a task with the bell.
+skift_dato;Knap ved påmindelse;Skift dato;Change date
+fjern_paamindelse;Knap ved påmindelse;Fjern påmindelse;Remove reminder
+arkiv_tomt;Tomt arkiv;Arkivet er tomt. Arkivér en note fra dens værktøjslinje.;The archive is empty. Archive a note from its toolbar.
+arkiveret_dato;Under en arkiveret note. {dato} er datoen;arkiveret {dato};archived {dato}
+papirkurv_tom;Tom papirkurv;Papirkurven er tom.;The trash is empty.
+toem_papirkurv;Knap i papirkurven;Tøm papirkurven;Empty the trash
+opgaver_antal_1;Under en liste i papirkurven;1 opgave;1 task
+opgaver_antal_n;Under en liste i papirkurven. {n} er antallet;{n} opgaver;{n} tasks
+fra_liste;Under en opgave i papirkurven. {liste} er listens navn;fra {liste};from {liste}
+slettet_liste;Bruges i fra_liste, når listen er væk;en slettet liste;a deleted list
+slettet_dato;I papirkurven. {dato} er datoen;slettet {dato};deleted {dato}
+gendan;Knap i papirkurven;Gendan;Restore
+slet_permanent;Knap i papirkurven;Slet permanent;Delete permanently
+slet_permanent_spoerg;Bekræftelse;Slet permanent? Det kan ikke fortrydes.;Delete permanently? This cannot be undone.
+toem_spoerg_1;Bekræftelse ved ét element;Slet 1 element permanent? Det kan ikke fortrydes.;Permanently delete 1 item? This cannot be undone.
+toem_spoerg_n;Bekræftelse ved flere. {n} er antallet;Slet {n} elementer permanent? Det kan ikke fortrydes.;Permanently delete {n} items? This cannot be undone.
+log_ind;⋯-menuen, når man ikke er logget ind;Log ind for at synkronisere;Sign in to sync
+venter_paa_net;⋯-menuen uden net;Venter på net;Waiting for network
+synkroniserer;⋯-menuen;Synkroniserer…;Syncing…
+synkroniseret;⋯-menuen;Synkroniseret;Synced
+logget_ind_som;Værktøjstip. {email} er kontoen;Logget ind som {email};Signed in as {email}
+login_fejl;Fejlbesked. {fejl} er fejlen;Login mislykkedes: {fejl};Sign-in failed: {fejl}
+log_ud_spoerg;Bekræftelse ved log ud. {email} er kontoen;"Logget ind som {email}.
+
+Log ud? Noterne bliver liggende på denne enhed.";"Signed in as {email}.
+
+Sign out? Your notes stay on this device."

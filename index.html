@@ -15,25 +15,25 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="updateBanner" class="update-banner" role="status" hidden>9Notes er blevet opdateret med en ny version</div>
+  <div id="updateBanner" class="update-banner" role="status" data-t="opdateret" hidden></div>
 
   <aside class="sidebar">
     <div class="brand"><img src="assets/9notes-ikon-lille.svg" alt="" width="22" height="22">9Notes
-      <button class="more-btn" id="moreBtn" aria-label="Mere" title="Tema, påmindelser, arkiv, papirkurv og synkronisering" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
+      <button class="more-btn" id="moreBtn" data-t-aria="mere" data-t-title="mere_tip" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
       <div class="more-menu" id="moreMenu" role="menu" hidden>
-        <button class="nav-item" role="menuitem" id="themeNav">Mørkt tema</button>
-        <button class="nav-item" role="menuitem" id="remindersNav">Påmindelser <span class="count" id="remindersCount"></span></button>
-        <button class="nav-item" role="menuitem" id="archiveNav">Arkiv <span class="count" id="archiveCount"></span></button>
-        <button class="nav-item" role="menuitem" id="trashNav">Papirkurv <span class="count" id="trashCount"></span></button>
+        <button class="nav-item" role="menuitem" id="themeNav"></button>
+        <button class="nav-item" role="menuitem" id="remindersNav"><span data-t="paamindelser"></span> <span class="count" id="remindersCount"></span></button>
+        <button class="nav-item" role="menuitem" id="archiveNav"><span data-t="arkiv"></span> <span class="count" id="archiveCount"></span></button>
+        <button class="nav-item" role="menuitem" id="trashNav"><span data-t="papirkurv"></span> <span class="count" id="trashCount"></span></button>
         <button class="sync-status" id="syncStatus" hidden></button>
       </div>
     </div>
-    <button class="new-note" id="newNote">+ Ny note</button>
+    <button class="new-note" id="newNote" data-t="ny_note_knap"></button>
     <nav class="side-scroll">
-      <div class="nav-heading">Opgavelister</div>
+      <div class="nav-heading" data-t="opgavelister"></div>
       <div id="listNav"></div>
-      <button class="nav-add" id="newList">+ Ny liste</button>
-      <button class="nav-heading nav-heading-btn notes-nav" id="notesNav" title="Vis alle noter med datoer">Noter <span class="count" id="noteCount"></span></button>
+      <button class="nav-add" id="newList" data-t="ny_liste_knap"></button>
+      <button class="nav-heading nav-heading-btn notes-nav" id="notesNav" data-t-title="noter_tip"><span data-t="noter"></span> <span class="count" id="noteCount"></span></button>
       <ul id="sideNotes" class="side-notes"></ul>
     </nav>
     <div class="side-bottom">
@@ -47,64 +47,64 @@
   <!-- Noter -->
   <section class="note-list" id="noteListPane">
     <header class="pane-header note-list-header">
-      <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <span class="pane-title" id="noteListTitle">Alle noter</span>
-      <input id="sectionName" class="list-name" title="Klik for at omdøbe sektionen" autocomplete="off" spellcheck="false" hidden>
-      <button id="deleteSection" class="danger" title="Slet sektionen. Noterne flyttes til Uden sektion" hidden>Slet sektion</button>
-      <button class="back-btn add-btn" id="newNoteMobile" aria-label="Ny note">+</button>
+      <button class="back-btn" data-back data-t-aria="tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="pane-title" id="noteListTitle"></span>
+      <input id="sectionName" class="list-name" data-t-title="sektion_omdoeb_tip" autocomplete="off" spellcheck="false" hidden>
+      <button id="deleteSection" class="danger" data-t-title="slet_sektion_tip" data-t="slet_sektion" hidden></button>
+      <button class="back-btn add-btn" id="newNoteMobile" data-t-aria="ny_note">+</button>
     </header>
     <ul id="noteList"></ul>
   </section>
 
   <main class="editor-pane" id="editorPane">
     <div class="toolbar" id="toolbar">
-      <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="back-btn" data-back data-t-aria="tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="format-bar" id="formatBar">
-        <select id="blockStyle" title="Tekststil">
-          <option value="p">Normal</option>
-          <option value="h1">Overskrift 1</option>
-          <option value="h2">Overskrift 2</option>
-          <option value="h3">Overskrift 3</option>
-          <option value="h4">Overskrift 4</option>
+        <select id="blockStyle" data-t-title="tekststil">
+          <option value="p" data-t="stil_normal"></option>
+          <option value="h1" data-t="stil_h1"></option>
+          <option value="h2" data-t="stil_h2"></option>
+          <option value="h3" data-t="stil_h3"></option>
+          <option value="h4" data-t="stil_h4"></option>
         </select>
-        <button data-cmd="bold" title="Fed (⌘B)"><b>F</b></button>
-        <button data-cmd="italic" title="Kursiv (⌘I)"><i>K</i></button>
-        <button data-cmd="underline" title="Understreget (⌘U)"><u>U</u></button>
-        <button data-cmd="insertUnorderedList" title="Punktopstilling">• Liste</button>
-        <button data-cmd="insertOrderedList" title="Nummereret liste">1. Liste</button>
-        <button id="outdent" title="Ryk ud (⇧Tab)" aria-label="Ryk ud"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M7 8l-4 4 4 4"/></svg></button>
-        <button id="indent" title="Ryk ind (Tab)" aria-label="Ryk ind"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M3 8l4 4-4 4"/></svg></button>
-        <button id="insertTable" title="Indsæt tabel" aria-label="Indsæt tabel"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/></svg></button>
+        <button data-cmd="bold" data-t-title="fed_tip"><b data-t="fed"></b></button>
+        <button data-cmd="italic" data-t-title="kursiv_tip"><i data-t="kursiv"></i></button>
+        <button data-cmd="underline" data-t-title="understreget_tip"><u data-t="understreget"></u></button>
+        <button data-cmd="insertUnorderedList" data-t-title="punktliste_tip" data-t="punktliste"></button>
+        <button data-cmd="insertOrderedList" data-t-title="nummerliste_tip" data-t="nummerliste"></button>
+        <button id="outdent" data-t-title="ryk_ud_tip" data-t-aria="ryk_ud"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M7 8l-4 4 4 4"/></svg></button>
+        <button id="indent" data-t-title="ryk_ind_tip" data-t-aria="ryk_ind"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M3 8l4 4-4 4"/></svg></button>
+        <button id="insertTable" data-t-title="indsaet_tabel" data-t-aria="indsaet_tabel"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/></svg></button>
         <span class="table-tools" id="tableTools" hidden>
-          <button data-table="row" title="Tilføj række under">+ Række</button>
-          <button data-table="col" title="Tilføj kolonne til højre">+ Kolonne</button>
-          <button data-table="delrow" title="Slet rækken">− Række</button>
-          <button data-table="delcol" title="Slet kolonnen">− Kolonne</button>
-          <button data-table="deltable" class="danger" title="Slet hele tabellen">Slet tabel</button>
+          <button data-table="row" data-t-title="tabel_ny_raekke_tip" data-t="tabel_ny_raekke"></button>
+          <button data-table="col" data-t-title="tabel_ny_kolonne_tip" data-t="tabel_ny_kolonne"></button>
+          <button data-table="delrow" data-t-title="tabel_slet_raekke_tip" data-t="tabel_slet_raekke"></button>
+          <button data-table="delcol" data-t-title="tabel_slet_kolonne_tip" data-t="tabel_slet_kolonne"></button>
+          <button data-table="deltable" class="danger" data-t-title="tabel_slet_tip" data-t="tabel_slet"></button>
         </span>
       </div>
       <span class="spacer"></span>
-      <button id="archiveNote" title="Arkivér: noten forsvinder fra listerne, men slettes ikke">Arkivér</button>
-      <button id="pinNote" title="Fastgør noten øverst i listen">Fastgør</button>
-      <button id="deleteNote" class="danger" title="Flyt til papirkurven">Slet</button>
+      <button id="archiveNote"></button>
+      <button id="pinNote"></button>
+      <button id="deleteNote" class="danger" data-t-title="flyt_til_papirkurv" data-t="slet"></button>
     </div>
     <div id="editor" class="editor" contenteditable="true" spellcheck="true"></div>
-    <div id="emptyEditor" class="empty">Ingen note valgt. Tryk “+ Ny note”.</div>
+    <div id="emptyEditor" class="empty" data-t="ingen_note"></div>
   </main>
 
   <!-- Opgaver -->
   <main class="tasks-pane" id="tasksPane" hidden>
     <header class="pane-header list-header">
-      <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <input id="listName" class="list-name" title="Klik for at omdøbe listen" autocomplete="off" spellcheck="false">
-      <button id="deleteList" class="danger" title="Flyt listen og dens opgaver til papirkurven">Slet liste</button>
+      <button class="back-btn" data-back data-t-aria="tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <input id="listName" class="list-name" data-t-title="liste_omdoeb_tip" autocomplete="off" spellcheck="false">
+      <button id="deleteList" class="danger" data-t-title="slet_liste_tip" data-t="slet_liste"></button>
     </header>
     <form id="taskForm">
-      <input id="taskInput" placeholder="Tilføj opgave og tryk Enter" autocomplete="off">
+      <input id="taskInput" data-t-placeholder="tilfoej_opgave" autocomplete="off">
     </form>
     <ul id="openTasks" class="task-list"></ul>
     <details id="doneSection">
-      <summary><span>Færdige <span id="doneCount"></span></span><button class="danger clear-done" id="clearDone">Slet alle færdige</button></summary>
+      <summary><span><span data-t="faerdige"></span> <span id="doneCount"></span></span><button class="danger clear-done" id="clearDone" data-t="slet_alle_faerdige"></button></summary>
       <ul id="doneTasks" class="task-list"></ul>
     </details>
   </main>
@@ -112,33 +112,34 @@
   <!-- Påmindelser: opgaver, der venter på deres dato -->
   <main class="trash-pane" id="remindersPane" hidden>
     <header class="pane-header list-header">
-      <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <span class="pane-title">Påmindelser</span>
+      <button class="back-btn" data-back data-t-aria="tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="pane-title" data-t="paamindelser"></span>
     </header>
-    <p id="remindersEmpty" class="trash-empty">Ingen påmindelser. Sæt en påmindelse på en opgave med klokken.</p>
+    <p id="remindersEmpty" class="trash-empty" data-t="ingen_paamindelser"></p>
     <ul id="remindersList" class="trash-list"></ul>
   </main>
   <!-- Datovælger til påmindelser (åbnes med showPicker) -->
-  <input type="date" id="remindPicker" class="remind-picker" aria-label="Dato for påmindelse" tabindex="-1">
+  <input type="date" id="remindPicker" class="remind-picker" data-t-aria="paamindelse_dato" tabindex="-1">
 
   <!-- Papirkurv -->
   <main class="trash-pane" id="trashPane" hidden>
     <header class="pane-header list-header">
-      <button class="back-btn" data-back aria-label="Tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="back-btn" data-back data-t-aria="tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div class="tabs" role="tablist">
-        <button role="tab" id="tabArchive">Arkiv</button>
-        <button role="tab" id="tabTrash">Papirkurv</button>
+        <button role="tab" id="tabArchive" data-t="arkiv"></button>
+        <button role="tab" id="tabTrash" data-t="papirkurv"></button>
       </div>
       <span class="spacer"></span>
-      <button id="emptyTrash" class="danger">Tøm papirkurven</button>
+      <button id="emptyTrash" class="danger" data-t="toem_papirkurv"></button>
     </header>
-    <p id="trashEmpty" class="trash-empty">Papirkurven er tom.</p>
+    <p id="trashEmpty" class="trash-empty"></p>
     <ul id="trashList" class="trash-list"></ul>
   </main>
 
   <!-- Mobil: rund knap til ny note nederst til højre -->
-  <button class="fab" id="fab" aria-label="Ny note" title="Ny note"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+  <button class="fab" id="fab" data-t-aria="ny_note" data-t-title="ny_note"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
 
+  <script src="sprog.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

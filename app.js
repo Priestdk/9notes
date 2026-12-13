@@ -71,6 +71,28 @@ let view = 'notes';
 let sectionFilter = null;
 
 const $ = (id) => document.getElementById(id);
+
+// Appens egen spørgeboks. Browserens prompt/confirm/alert viser sidens adresse øverst.
+// ask(tekst) → true/false. ask(tekst, { input: '' }) → den indtastede tekst eller null.
+// okKey: tekstnøgle til OK-knappen; danger: rød knap; alert: kun én knap.
+function ask(message, { input, okKey = 'ok', danger = false, alert = false } = {}) {
+  const dlg = $('askDialog'), field = $('askInput');
+  $('askText').textContent = message;
+  field.hidden = input === undefined;
+  field.value = input ?? '';
+  $('askOk').textContent = txt(okKey);
+  $('askOk').classList.toggle('danger', danger);
+  $('askCancel').hidden = alert;
+  dlg.returnValue = '';
+  dlg.showModal();
+  if (!field.hidden) field.focus();
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => {
+      const ok = dlg.returnValue === 'ok';
+      resolve(input === undefined ? ok : ok ? field.value : null);
+    }, { once: true });
+  });
+}
 const editor = $('editor');
 
 /* ---------- Sprog ----------
@@ -298,7 +320,7 @@ function showSection(key) {
 }
 
 async function createSection() {
-  const name = prompt(txt('ny_sektion_navn'))?.trim();
+  const name = (await ask(txt('ny_sektion_navn'), { input: '' }))?.trim();
   if (!name) return;
   const last = liveSections().at(-1);
   const s = newRecord({ name, order: last ? sectionOrder(last) + 1000 : Date.now() });
@@ -320,7 +342,7 @@ async function renameSection(id) {
 // Noterne slettes ikke: de flyttes til "Uden sektion".
 async function deleteSection(id) {
   const s = sections.find((x) => x.id === id);
-  if (!confirm(txt('slet_sektion_spoerg', { navn: s.name }))) return;
+  if (!await ask(txt('slet_sektion_spoerg', { navn: s.name }), { okKey: 'slet', danger: true })) return;
   for (const n of notes.filter((x) => x.sectionId === id)) {
     Object.assign(n, { sectionId: null, updatedAt: Date.now() });
     await save('notes', n);
@@ -1270,7 +1292,7 @@ async function clearDone(e) {
   const now = Date.now();
   const done = tasks.filter((t) => isLive(t) && t.listId === currentListId && t.done);
   const n = done.length;
-  if (!n || !confirm(txt.count('slet_faerdige_spoerg', n))) return;
+  if (!n || !await ask(txt.count('slet_faerdige_spoerg', n), { okKey: 'slet', danger: true })) return;
   for (const t of done) {
     Object.assign(t, { trashedAt: now, updatedAt: now });
     await save('tasks', t);
@@ -1517,7 +1539,7 @@ async function purge(store, rec) {
 }
 
 async function purgeItem(store, id) {
-  if (!confirm(txt('slet_permanent_spoerg'))) return;
+  if (!await ask(txt('slet_permanent_spoerg'), { okKey: 'slet', danger: true })) return;
   await purge(store, STORES[store]().find((r) => r.id === id));
   renderTrash();
 }
@@ -1525,7 +1547,7 @@ async function purgeItem(store, id) {
 async function emptyTrash() {
   const t = trashItems();
   const n = t.notes.length + t.lists.length + t.tasks.length;
-  if (!confirm(txt.count('toem_spoerg', n))) return;
+  if (!await ask(txt.count('toem_spoerg', n), { okKey: 'slet', danger: true })) return;
   for (const [store, items] of Object.entries(t)) for (const rec of items) await purge(store, rec);
   renderTrash();
 }

@@ -120,6 +120,10 @@
   </main>
   <!-- Datovælger til påmindelser (åbnes med showPicker) -->
   <input type="date" id="remindPicker" class="remind-picker" data-t-aria="paamindelse_dato" tabindex="-1">
+  <!-- Tidsvælger til påmindelser: kl. 8.00 er sat på forhånd, så den åbnes kun, hvis man vil -->
+  <input type="time" id="timePicker" class="remind-picker" data-t-aria="paamindelse_tid" tabindex="-1">
+  <!-- Besked efter en ny påmindelse, med genvej til at skifte tid -->
+  <div id="reminderToast" class="reminder-toast" role="status" hidden><span id="reminderToastText"></span><button id="reminderToastBtn" data-t="skift_tid"></button></div>
 
   <!-- Papirkurv -->
   <main class="trash-pane" id="trashPane" hidden>

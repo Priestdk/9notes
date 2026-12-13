@@ -130,8 +130,8 @@ async function init() {
   button.addEventListener('click', async () => {
     if (!user) {
       try { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); }
-      catch (e) { if (e.code !== 'auth/popup-closed-by-user') alert(txt('login_fejl', { fejl: e.message })); }
-    } else if (confirm(txt('log_ud_spoerg', { email: user.email }))) {
+      catch (e) { if (e.code !== 'auth/popup-closed-by-user') ask(txt('login_fejl', { fejl: e.message }), { alert: true }); }
+    } else if (await ask(txt('log_ud_spoerg', { email: user.email }))) {
       await flushQueue();
       await A.signOut(auth);
     }

@@ -136,6 +136,19 @@
     <ul id="trashList" class="trash-list"></ul>
   </main>
 
+  <!-- Appens egen spørgeboks i stedet for browserens prompt/confirm/alert -->
+  <dialog id="askDialog" class="ask-dialog">
+    <form method="dialog">
+      <p id="askText" class="ask-text"></p>
+      <input id="askInput" class="ask-input" autocomplete="off">
+      <div class="ask-buttons">
+        <!-- OK står først, så Enter i feltet vælger OK; CSS viser den til højre -->
+        <button value="ok" id="askOk" class="ask-ok" data-t="ok"></button>
+        <button value="cancel" id="askCancel" data-t="annuller"></button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Mobil: rund knap til ny note nederst til højre -->
   <button class="fab" id="fab" data-t-aria="ny_note" data-t-title="ny_note"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
 

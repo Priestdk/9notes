@@ -21,7 +21,7 @@ function openDB() {
     // Et andet 9Notes-vindue med en ældre version holder databasen åben.
     req.onblocked = () => {
       const banner = $('updateBanner');
-      banner.textContent = 'Luk de andre 9Notes-vinduer for at opdatere';
+      banner.textContent = txt('luk_andre_vinduer');
       banner.hidden = false;
     };
     req.onsuccess = () => {
@@ -72,6 +72,27 @@ let sectionFilter = null;
 
 const $ = (id) => document.getElementById(id);
 const editor = $('editor');
+
+/* ---------- Sprog ----------
+ * Alle tekster står i tekster.csv (se sprog.js). Elementer i index.html får deres tekst
+ * fra data-t (tekst), data-t-title, data-t-aria og data-t-placeholder. */
+let txt = Object.assign((key) => key, { count: (key) => key, all: () => [] });
+let LOCALE = 'da';
+
+async function loadTexts() {
+  try {
+    const table = Sprog.parse(await fetch('tekster.csv').then((r) => r.text()));
+    const lang = Sprog.pickLanguage(table.langs, navigator.languages);
+    txt = Sprog.translator(table, lang);
+    LOCALE = Sprog.locale(lang, navigator.languages);
+    document.documentElement.lang = lang;
+  } catch (e) { console.warn('Sprog: tekster.csv kunne ikke læses', e); }
+  const attrs = { tTitle: 'title', tAria: 'aria-label', tPlaceholder: 'placeholder' };
+  for (const el of document.querySelectorAll('[data-t], [data-t-title], [data-t-aria], [data-t-placeholder]')) {
+    if (el.dataset.t) el.textContent = txt(el.dataset.t);
+    for (const [k, attr] of Object.entries(attrs)) if (el.dataset[k]) el.setAttribute(attr, txt(el.dataset[k]));
+  }
+}
 
 /* ---------- Navigation ---------- */
 /* Det sidste skærmbillede huskes pr. enhed, så appen starter samme sted næste gang. */
@@ -165,7 +186,7 @@ function renderLists() {
     b.className = 'nav-item list-item' + (view === 'tasks' && l.id === currentListId ? ' active' : '') + (peek ? '' : ' folded');
     b.dataset.listId = l.id;
     const chev = document.createElement('span'); chev.className = 'chev'; chev.innerHTML = CHEV;
-    chev.title = peek ? 'Fold sammen' : 'Vis opgaverne her';
+    chev.title = txt(peek ? 'fold_sammen' : 'vis_opgaver_her');
     const name = document.createElement('span'); name.className = 'nav-name'; name.textContent = l.name;
     const count = document.createElement('span'); count.className = 'count'; count.textContent = open.length || '';
     b.append(chev, name, count);
@@ -176,12 +197,12 @@ function renderLists() {
     for (const t of open) {
       const li = document.createElement('li');
       li.dataset.taskId = t.id;
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', 'Færdig');
-      const text = document.createElement('span'); text.className = 'peek-text'; text.textContent = t.text || 'Uden tekst';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', txt('marker_faerdig'));
+      const text = document.createElement('span'); text.className = 'peek-text'; text.textContent = t.text || txt('uden_tekst');
       li.append(cb, text);
       ul.append(li);
     }
-    if (!open.length) ul.insertAdjacentHTML('beforeend', '<li class="peek-empty">Ingen åbne opgaver</li>');
+    if (!open.length) ul.insertAdjacentHTML('beforeend', `<li class="peek-empty">${txt('ingen_aabne_opgaver')}</li>`);
     nav.append(ul);
   }
   renderTrashCount();
@@ -194,7 +215,7 @@ function openList(id) {
 }
 
 async function createList() {
-  const list = newRecord({ name: 'Ny liste' });
+  const list = newRecord({ name: txt('ny_liste') });
   lists.push(list);
   openList(list.id);
   go('detail');
@@ -225,7 +246,7 @@ async function deleteList() {
 async function ensureLists() {
   // Kun ved allerførste start; ligger alle lister i papirkurven, oprettes ingen ny.
   if (!lists.length) {
-    const list = newRecord({ name: 'Opgaver' });
+    const list = newRecord({ name: txt('standardliste') });
     lists.push(list);
     await save('lists', list);
   }
@@ -277,7 +298,7 @@ function showSection(key) {
 }
 
 async function createSection() {
-  const name = prompt('Navn på den nye sektion')?.trim();
+  const name = prompt(txt('ny_sektion_navn'))?.trim();
   if (!name) return;
   const last = liveSections().at(-1);
   const s = newRecord({ name, order: last ? sectionOrder(last) + 1000 : Date.now() });
@@ -299,7 +320,7 @@ async function renameSection(id) {
 // Noterne slettes ikke: de flyttes til "Uden sektion".
 async function deleteSection(id) {
   const s = sections.find((x) => x.id === id);
-  if (!confirm(`Slet sektionen "${s.name}"? Noterne i den flyttes til "Uden sektion".`)) return;
+  if (!confirm(txt('slet_sektion_spoerg', { navn: s.name }))) return;
   for (const n of notes.filter((x) => x.sectionId === id)) {
     Object.assign(n, { sectionId: null, updatedAt: Date.now() });
     await save('notes', n);
@@ -324,11 +345,11 @@ function textLines(html) {
 }
 
 function formatDate(ts) {
-  return new Date(ts).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(ts).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function noteItem(n, group, compact) {
-  const [title = 'Ny note', ...rest] = textLines(n.html);
+  const [title = txt('ny_note'), ...rest] = textLines(n.html);
   const li = document.createElement('li');
   li.className = n.id === currentId && (view === 'notes' || view === 'note') ? 'active' : '';
   li.dataset.id = n.id;
@@ -353,7 +374,7 @@ function sectionHeader(key, name, count, section, folded, active) {
   li.dataset.key = key;
   if (section) li.dataset.sid = section.id;
   const chev = document.createElement('span'); chev.className = 'chev'; chev.innerHTML = CHEV;
-  chev.title = folded ? 'Fold ud' : 'Fold sammen';
+  chev.title = txt(folded ? 'fold_ud' : 'fold_sammen');
   const label = document.createElement('span'); label.className = 'section-name'; label.textContent = name;
   const c = document.createElement('span'); c.className = 'count'; c.textContent = count || '';
   li.append(chev, label, c);
@@ -375,12 +396,12 @@ function buildNoteList(list, compact) {
   const sectionOf = (n) => (secIds.has(n.sectionId) ? n.sectionId : '');
   const pinned = items.filter((n) => n.pinned);
   const groups = [];
-  if (pinned.length) groups.push({ key: 'pinned', name: 'Fastgjort', notes: pinned });
+  if (pinned.length) groups.push({ key: 'pinned', name: txt('fastgjort'), notes: pinned });
   for (const s of secs) groups.push({ key: s.id, section: s, name: s.name, notes: items.filter((n) => !n.pinned && sectionOf(n) === s.id) });
   const rest = items.filter((n) => !n.pinned && !sectionOf(n));
   const showHeaders = groups.length > 0;
   list.classList.toggle('grouped', showHeaders);
-  groups.push({ key: '', name: secs.length ? 'Uden sektion' : 'Noter', notes: rest });
+  groups.push({ key: '', name: txt(secs.length ? 'uden_sektion' : 'noter'), notes: rest });
   const group = (n) => (n.pinned ? 'pinned' : 'notes');
   // Notekolonnen kan vise én sektion alene, uden overskrifter.
   const filtered = !compact && view === 'notes' && sectionFilter !== null;
@@ -389,7 +410,7 @@ function buildNoteList(list, compact) {
   if (!compact) {
     // En rigtig sektion kan omdøbes og slettes i headeren, ligesom en opgaveliste.
     const editable = !!shown?.section;
-    $('noteListTitle').textContent = shown ? shown.name : 'Alle noter';
+    $('noteListTitle').textContent = shown ? shown.name : txt('alle_noter');
     $('noteListTitle').hidden = editable;
     $('sectionName').hidden = !editable;
     $('deleteSection').hidden = !editable;
@@ -401,7 +422,7 @@ function buildNoteList(list, compact) {
     list.dataset.filter = shown.key;
     list.classList.remove('grouped');
     for (const n of shown.notes) list.append(noteItem(n, group(n), false));
-    if (!shown.notes.length) list.insertAdjacentHTML('beforeend', '<li class="list-empty">Ingen noter i sektionen endnu.</li>');
+    if (!shown.notes.length) list.insertAdjacentHTML('beforeend', `<li class="list-empty">${txt('ingen_noter_i_sektion')}</li>`);
     $('noteCount').textContent = items.length || '';
     return;
   }
@@ -420,7 +441,7 @@ function buildNoteList(list, compact) {
   }
   const add = document.createElement('li');
   add.className = 'add-section';
-  add.innerHTML = '<button class="nav-add" data-act="new-section">+ Ny sektion</button>';
+  add.innerHTML = `<button class="nav-add" data-act="new-section">${txt('ny_sektion_knap')}</button>`;
   list.append(add);
   $('noteCount').textContent = items.length || '';
 }
@@ -506,8 +527,8 @@ function updatePinButton() {
   updateArchiveButton(note);
   const b = $('pinNote');
   b.classList.toggle('on', !!note?.pinned);
-  b.textContent = note?.pinned ? 'Fastgjort' : 'Fastgør';
-  b.title = note?.pinned ? 'Frigør noten' : 'Fastgør noten øverst i listen';
+  b.textContent = txt(note?.pinned ? 'fastgjort' : 'fastgoer');
+  b.title = txt(note?.pinned ? 'frigoer_tip' : 'fastgoer_tip');
 }
 
 async function togglePin() {
@@ -526,8 +547,8 @@ const archivedNotes = () => notes.filter((n) => n.archivedAt && !n.trashedAt && 
 
 function updateArchiveButton(note) {
   const b = $('archiveNote');
-  b.textContent = note?.archivedAt ? 'Hent tilbage' : 'Arkivér';
-  b.title = note?.archivedAt ? 'Hent noten tilbage fra arkivet' : 'Arkivér: noten forsvinder fra listerne, men slettes ikke';
+  b.textContent = txt(note?.archivedAt ? 'hent_tilbage' : 'arkiver');
+  b.title = txt(note?.archivedAt ? 'hent_tilbage_tip' : 'arkiver_tip');
 }
 
 async function setArchived(note, on) {
@@ -556,7 +577,8 @@ function applyTheme() {
   const theme = currentTheme();
   document.documentElement.dataset.theme = theme;
   $('themeColor').content = theme === 'dark' ? '#1a1715' : '#ffffff';
-  $('themeNav').textContent = theme === 'dark' ? 'Lyst tema' : 'Mørkt tema';
+  const dark = theme === 'dark';
+  $('themeNav').textContent = txt(dark ? 'lyst_tema' : 'moerkt_tema');
 }
 
 function toggleTheme() {
@@ -1225,18 +1247,18 @@ function fillTaskList(ul, items) {
     text.type = 'text'; text.value = t.text;
     // Detaljer: fri tekst under opgaven; skjult, når der ingen er.
     const details = document.createElement('textarea');
-    details.className = 'details'; details.placeholder = 'Detaljer'; details.rows = 1;
+    details.className = 'details'; details.placeholder = txt('detaljer'); details.rows = 1;
     details.value = t.details || ''; details.hidden = !t.details;
     body.append(text, details);
     const remind = document.createElement('button');
-    remind.className = 'task-action remind'; remind.title = 'Påmindelse'; remind.setAttribute('aria-label', 'Påmindelse');
+    remind.className = 'task-action remind'; remind.title = txt('paamindelse'); remind.setAttribute('aria-label', txt('paamindelse'));
     remind.innerHTML = BELL;
     remind.hidden = t.done;
     const add = document.createElement('button');
-    add.className = 'task-action add-details'; add.title = 'Tilføj detaljer'; add.textContent = '≡';
+    add.className = 'task-action add-details'; add.title = txt('tilfoej_detaljer'); add.textContent = '≡';
     add.hidden = !!t.details;
     const rm = document.createElement('button');
-    rm.className = 'task-action remove'; rm.title = 'Flyt til papirkurven'; rm.textContent = '×';
+    rm.className = 'task-action remove'; rm.title = txt('flyt_til_papirkurv'); rm.textContent = '×';
     li.append(cb, body, remind, add, rm);
     ul.append(li);
   }
@@ -1248,7 +1270,7 @@ async function clearDone(e) {
   const now = Date.now();
   const done = tasks.filter((t) => isLive(t) && t.listId === currentListId && t.done);
   const n = done.length;
-  if (!n || !confirm(`Slet ${n === 1 ? '1 færdig opgave' : `${n} færdige opgaver`}? ${n === 1 ? 'Den' : 'De'} kan gendannes fra papirkurven.`)) return;
+  if (!n || !confirm(txt.count('slet_faerdige_spoerg', n))) return;
   for (const t of done) {
     Object.assign(t, { trashedAt: now, updatedAt: now });
     await save('tasks', t);
@@ -1329,7 +1351,7 @@ function formatReminder(ms) {
   const d = new Date(ms);
   // Året skrives kun, når det ikke er i år.
   const year = d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};
-  return d.toLocaleDateString('da-DK', { weekday: 'short', day: 'numeric', month: 'short', ...year });
+  return d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', ...year });
 }
 
 function renderReminders() {
@@ -1342,8 +1364,8 @@ function renderReminders() {
     const meta = document.createElement('div'); meta.className = 'note-date';
     meta.textContent = `${formatReminder(t.remindAt)} · ${lists.find((l) => l.id === t.listId)?.name ?? ''}`;
     text.append(name, meta);
-    const change = document.createElement('button'); change.dataset.act = 'change'; change.textContent = 'Skift dato';
-    const remove = document.createElement('button'); remove.dataset.act = 'remove'; remove.textContent = 'Fjern påmindelse';
+    const change = document.createElement('button'); change.dataset.act = 'change'; change.textContent = txt('skift_dato');
+    const remove = document.createElement('button'); remove.dataset.act = 'remove'; remove.textContent = txt('fjern_paamindelse');
     li.append(text, change, remove);
     ul.append(li);
   }
@@ -1366,8 +1388,8 @@ function remindersDue() {
     for (const t of tasks.filter((x) => isLive(x) && !x.done && x.remindAt > now - 60_000 && x.remindAt <= now)) {
       // Via service workeren: new Notification findes ikke på Android og kaster der.
       const options = { body: t.text, tag: t.id, icon: 'assets/9notes-192.png' };
-      navigator.serviceWorker?.ready.then((r) => r.showNotification('Påmindelse', options))
-        .catch(() => { try { new Notification('Påmindelse', options); } catch { /* ingen notifikation */ } });
+      navigator.serviceWorker?.ready.then((r) => r.showNotification(txt('paamindelse'), options))
+        .catch(() => { try { new Notification(txt('paamindelse'), options); } catch { /* ingen notifikation */ } });
     }
   }
   renderTasks();
@@ -1412,21 +1434,21 @@ function renderArchive() {
   const ul = $('trashList');
   ul.innerHTML = '';
   for (const n of archivedNotes().sort((a, b) => b.archivedAt - a.archivedAt)) {
-    const [title = 'Ny note', ...rest] = textLines(n.html);
+    const [title = txt('ny_note'), ...rest] = textLines(n.html);
     const li = document.createElement('li'); li.className = 'trash-item archive-item';
     li.dataset.store = 'notes'; li.dataset.id = n.id;
     const text = document.createElement('div'); text.className = 'trash-text'; text.dataset.act = 'open';
     const t = document.createElement('div'); t.className = 'trash-name'; t.textContent = title;
     const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
-    const m = document.createElement('div'); m.className = 'note-date'; m.textContent = `arkiveret ${formatDate(n.archivedAt)}`;
+    const m = document.createElement('div'); m.className = 'note-date'; m.textContent = txt('arkiveret_dato', { dato: formatDate(n.archivedAt) });
     text.append(t, s, m);
-    const back = document.createElement('button'); back.dataset.act = 'unarchive'; back.textContent = 'Hent tilbage';
-    const del = document.createElement('button'); del.dataset.act = 'trash'; del.className = 'danger'; del.textContent = 'Slet';
+    const back = document.createElement('button'); back.dataset.act = 'unarchive'; back.textContent = txt('hent_tilbage');
+    const del = document.createElement('button'); del.dataset.act = 'trash'; del.className = 'danger'; del.textContent = txt('slet');
     li.append(text, back, del);
     ul.append(li);
   }
   const empty = !ul.children.length;
-  $('trashEmpty').textContent = 'Arkivet er tomt. Arkivér en note fra dens værktøjslinje.';
+  $('trashEmpty').textContent = txt('arkiv_tomt');
   $('trashEmpty').hidden = !empty;
   $('emptyTrash').hidden = true;
   renderTrashCount();
@@ -1437,17 +1459,17 @@ function renderTrash() {
   $('tabArchive').setAttribute('aria-selected', String(archive));
   $('tabTrash').setAttribute('aria-selected', String(!archive));
   if (archive) return renderArchive();
-  $('trashEmpty').textContent = 'Papirkurven er tom.';
+  $('trashEmpty').textContent = txt('papirkurv_tom');
   const t = trashItems();
   const ul = $('trashList');
   ul.innerHTML = '';
   const groups = [
-    ['Noter', 'notes', t.notes, (n) => [textLines(n.html)[0] || 'Ny note', '']],
-    ['Opgavelister', 'lists', t.lists, (l) => {
+    [txt('noter'), 'notes', t.notes, (n) => [textLines(n.html)[0] || txt('ny_note'), '']],
+    [txt('opgavelister'), 'lists', t.lists, (l) => {
       const n = tasks.filter((x) => x.listId === l.id && !x.deleted && !x.trashedAt).length;
-      return [l.name, n === 1 ? '1 opgave' : `${n} opgaver`];
+      return [l.name, txt.count('opgaver_antal', n)];
     }],
-    ['Opgaver', 'tasks', t.tasks, (x) => [x.text, `fra ${listById(x.listId)?.name ?? 'en slettet liste'}`]],
+    [txt('opgaver'), 'tasks', t.tasks, (x) => [x.text, txt('fra_liste', { liste: listById(x.listId)?.name ?? txt('slettet_liste') })]],
   ];
   function listById(id) { return lists.find((l) => l.id === id); }
   for (const [label, store, items, describe] of groups) {
@@ -1461,10 +1483,10 @@ function renderTrash() {
       const text = document.createElement('div'); text.className = 'trash-text';
       const n = document.createElement('div'); n.className = 'trash-name'; n.textContent = name;
       const m = document.createElement('div'); m.className = 'note-date';
-      m.textContent = [meta, `slettet ${formatDate(rec.trashedAt)}`].filter(Boolean).join(' · ');
+      m.textContent = [meta, txt('slettet_dato', { dato: formatDate(rec.trashedAt) })].filter(Boolean).join(' · ');
       text.append(n, m);
-      const restore = document.createElement('button'); restore.dataset.act = 'restore'; restore.textContent = 'Gendan';
-      const purge = document.createElement('button'); purge.dataset.act = 'purge'; purge.className = 'danger'; purge.textContent = 'Slet permanent';
+      const restore = document.createElement('button'); restore.dataset.act = 'restore'; restore.textContent = txt('gendan');
+      const purge = document.createElement('button'); purge.dataset.act = 'purge'; purge.className = 'danger'; purge.textContent = txt('slet_permanent');
       li.append(text, restore, purge);
       ul.append(li);
     }
@@ -1495,7 +1517,7 @@ async function purge(store, rec) {
 }
 
 async function purgeItem(store, id) {
-  if (!confirm('Slet permanent? Det kan ikke fortrydes.')) return;
+  if (!confirm(txt('slet_permanent_spoerg'))) return;
   await purge(store, STORES[store]().find((r) => r.id === id));
   renderTrash();
 }
@@ -1503,7 +1525,7 @@ async function purgeItem(store, id) {
 async function emptyTrash() {
   const t = trashItems();
   const n = t.notes.length + t.lists.length + t.tasks.length;
-  if (!confirm(`Slet ${n === 1 ? '1 element' : `${n} elementer`} permanent? Det kan ikke fortrydes.`)) return;
+  if (!confirm(txt.count('toem_spoerg', n))) return;
   for (const [store, items] of Object.entries(t)) for (const rec of items) await purge(store, rec);
   renderTrash();
 }
@@ -1723,11 +1745,11 @@ async function applyRemote(store, rec) {
   return true;
 }
 
-/* Hver enhed har oprettet sin egen standardliste "Opgaver". Findes der to, og er
- * den ene tom, ryger den tomme i papirkurven. Valget er det samme på alle enheder. */
+/* Hver enhed har oprettet sin egen standardliste "Opgaver" (på enhedens sprog). Findes
+ * der to, og er den ene tom, ryger den tomme i papirkurven. Valget er det samme på alle enheder. */
 async function dedupeDefaultLists() {
   const hasTasks = (l) => tasks.some((t) => t.listId === l.id && !t.deleted && !t.trashedAt);
-  const dupes = liveLists().filter((l) => l.name === 'Opgaver');
+  const dupes = liveLists().filter((l) => txt.all('standardliste').includes(l.name));
   if (dupes.length < 2) return;
   const empty = dupes.filter((l) => !hasTasks(l)).sort((a, b) => (a.id < b.id ? 1 : -1));
   // Mindst én "Opgaver" bliver: er alle tomme, beholdes den med det mindste id.
@@ -1767,7 +1789,7 @@ window.nineApp = { getAll, applyRemote };
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);
@@ -1843,6 +1865,7 @@ function openListFromUrl() {
 
 /* ---------- Start ---------- */
 async function start() {
+  await loadTexts();
   db = await openDB();
   if (navigator.storage?.persist) navigator.storage.persist();
   [notes, tasks, lists, sections] = await Promise.all(['notes', 'tasks', 'lists', 'sections'].map(getAll));

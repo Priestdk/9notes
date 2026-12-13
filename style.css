@@ -481,3 +481,21 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 /* Farlig knap: kun rød tekst, aldrig rød flade (The Nine Design) */
 .ask-buttons .ask-ok.danger, .ask-buttons .ask-ok.danger:hover { background: none; border-color: var(--line); color: var(--danger); }
 .ask-buttons .ask-ok.danger:hover { background: var(--surface-muted); }
+
+/* Besked efter en ny påmindelse: som opdateringsbeskeden, men med knappen "Skift tid" */
+.reminder-toast {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25;
+  display: flex; align-items: center; gap: var(--space-2); padding: 4px 4px 4px 14px; border-radius: 999px;
+  background: var(--secondary-brown-light); color: var(--secondary-brown-dark); font-size: 13px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .15); white-space: nowrap;
+}
+.reminder-toast[hidden] { display: none; }
+.reminder-toast button {
+  border: 0; border-radius: 999px; padding: 4px 12px; font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--secondary-brown); color: var(--on-brown);
+}
+.reminder-toast button:hover { background: var(--secondary-brown-dark); }
+@media (max-width: 700px) {
+  .reminder-toast { top: auto; bottom: 88px; max-width: calc(100% - 2 * var(--space-4)); }
+  .reminder-toast button { padding: 8px 14px; }
+}

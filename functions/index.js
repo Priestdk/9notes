@@ -36,7 +36,7 @@ export const ninemcp = onRequest(
 // Påmindelser på opgaver: sendes som push til de enheder, der har sagt ja.
 export const paamindelser = onSchedule(
   {
-    schedule: 'every 15 minutes',
+    schedule: 'every 1 minutes',
     timeZone: 'Europe/Copenhagen',
     region: 'europe-west1',
     secrets: [NINE_UID],

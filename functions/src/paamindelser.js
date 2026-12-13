@@ -3,7 +3,7 @@
  * samme påmindelse kun sendes én gang, og der opstår ingen sync-konflikter. */
 import { isLive } from './opgaver.js';
 
-const STALE = 24 * 3600_000; // ældre påmindelser er for gamle til at sende og læses ikke
+const STALE = 3600_000; // påmindelser ældre end en time sendes ikke og læses ikke (serveren kører hvert minut)
 const BAD_TOKEN = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']);
 const alreadyExists = (e) => e?.code === 6 || /ALREADY_EXISTS/i.test(String(e?.message));
 

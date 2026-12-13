@@ -63,12 +63,12 @@ test('påmindelser bruger kun metoder, som firebase-admin har', () => {
   assert.equal(typeof getMessaging(app).sendEachForMulticast, 'function');
 });
 
-test('index.js: påmindelser kører hvert kvarter i europe-west1', async () => {
+test('index.js: påmindelser kører hvert minut i europe-west1', async () => {
   process.env.GCLOUD_PROJECT = 'demo-9notes';
   const { paamindelser } = await import('../index.js');
   const ep = paamindelser.__endpoint;
   assert.deepEqual(ep.region, ['europe-west1']);
-  assert.equal(ep.scheduleTrigger.schedule, 'every 15 minutes');
+  assert.equal(ep.scheduleTrigger.schedule, 'every 1 minutes');
   assert.equal(ep.scheduleTrigger.timeZone, 'Europe/Copenhagen');
   assert.deepEqual(ep.secretEnvironmentVariables.map((s) => s.key), ['NINE_UID']);
   assert.equal(ep.maxInstances, 1);

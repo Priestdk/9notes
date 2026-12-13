@@ -71,8 +71,9 @@ test('springer opgaver i papirkurven og i slettede lister over', async () => {
   }
 });
 
-test('ignorerer påmindelser ældre end et døgn', async () => {
-  const remindAt = NOW - 25 * HOUR;
+// Serveren kører hvert minut; et vindue på en time holder antallet af læsninger nede.
+test('ignorerer påmindelser ældre end en time', async () => {
+  const remindAt = NOW - HOUR - 60_000;
   const db = setup({ task: { remindAt } }); const m = fakeMessaging();
   await run(db, m);
   assert.equal(m.calls.length, 0);
@@ -112,4 +113,10 @@ test('opgaven ændres ikke', async () => {
   const db = setup(); const before = db.read(`users/${UID}/tasks/t1`);
   await run(db, fakeMessaging());
   assert.deepEqual(db.read(`users/${UID}/tasks/t1`), before);
+});
+
+test('sender en påmindelse, der er under en time gammel', async () => {
+  const db = setup({ task: { remindAt: NOW - HOUR + 60_000 } }); const m = fakeMessaging();
+  await run(db, m);
+  assert.equal(m.calls.length, 1);
 });

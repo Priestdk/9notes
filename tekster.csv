@@ -91,6 +91,11 @@ slet_faerdige_spoerg_1;Bekræftelse ved én opgave;Slet 1 færdig opgave? Den ka
 slet_faerdige_spoerg_n;Bekræftelse ved flere. {n} er antallet;Slet {n} færdige opgaver? De kan gendannes fra papirkurven.;Delete {n} done tasks? They can be restored from the trash.
 ingen_paamindelser;Tom side med påmindelser;Ingen påmindelser. Sæt en påmindelse på en opgave med klokken.;No reminders. Set a reminder on a task with the bell.
 skift_dato;Knap ved påmindelse;Skift dato;Change date
+skift_tid;Knap ved påmindelse og i beskeden efter en ny påmindelse;Skift tid;Change time
+paamindelse_tid;Tidsvælger (skærmlæser);Tidspunkt for påmindelse;Reminder time
+paamindelse_tidspunkt;Dato og tid for en påmindelse. {dato} og {tid} udfyldes;{dato} kl. {tid};{dato} at {tid}
+paamindelse_sat;Besked efter en ny påmindelse. {tidspunkt} er dato og tid;Påmindelse {tidspunkt};Reminder {tidspunkt}
+tid_passeret;Besked, når det valgte tidspunkt allerede er gået;Det tidspunkt er allerede gået. Vælg et senere.;That time has already passed. Choose a later one.
 fjern_paamindelse;Knap ved påmindelse;Fjern påmindelse;Remove reminder
 arkiv_tomt;Tomt arkiv;Arkivet er tomt. Arkivér en note fra dens værktøjslinje.;The archive is empty. Archive a note from its toolbar.
 arkiveret_dato;Under en arkiveret note. {dato} er datoen;arkiveret {dato};archived {dato}

@@ -1314,16 +1314,22 @@ async function updateTask(id, changes) {
  * En opgave med remindAt i fremtiden venter: den vises ikke i sin liste, men i
  * Påmindelser. Den beholder sit listId, så den altid kommer tilbage samme sted.
  * Funktionen paamindelser i Firebase sender notifikationen (se functions/). */
-const REMIND_HOUR = 8;
+const REMIND_TIME = '08:00'; // standardtidspunkt, når man kun vælger en dato
 const BELL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 
 const isWaiting = (t, now = Date.now()) => isLive(t) && !t.done && t.remindAt > now;
 
-// Kl. 8 lokal tid på datoen 'YYYY-MM-DD'.
-function remindAtFor(dateStr) {
+// Lokal tid på datoen 'YYYY-MM-DD' kl. 'HH:MM' (standard kl. 8.00).
+function remindAtFor(dateStr, timeStr = REMIND_TIME) {
   const [y, m, d] = dateStr.split('-').map(Number);
-  return new Date(y, m - 1, d, REMIND_HOUR).getTime();
+  const [h, min] = timeStr.split(':').map(Number);
+  return new Date(y, m - 1, d, h, min).getTime();
 }
+
+const timeValue = (ms) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
 
 const dateValue = (ms) => {
   const d = new Date(ms);
@@ -1351,9 +1357,9 @@ function pickReminderDate(id, anchor) {
   const picker = $('remindPicker');
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
   pickerTaskId = id;
-  picker.min = dateValue(tomorrow.getTime());
+  picker.min = dateValue(Date.now()); // i dag er tilladt, når tidspunktet ikke er gået
   const t = tasks.find((x) => x.id === id);
-  picker.value = t?.remindAt > Date.now() ? dateValue(t.remindAt) : picker.min;
+  picker.value = t?.remindAt > Date.now() ? dateValue(t.remindAt) : dateValue(tomorrow.getTime());
   // Tilladelse til notifikationer skal bedes om direkte i brugerens klik, før noget
   // await (iOS). Bagefter registreres enheden til push.
   if (window.nineSync?.signedIn && 'Notification' in window) {
@@ -1369,11 +1375,65 @@ function pickReminderDate(id, anchor) {
   picker.focus();
 }
 
+// En ny dato beholder opgavens tidspunkt, hvis den har et; ellers bliver det kl. 8.00.
+// Er tidspunktet allerede gået (i dag efter kl. 8), åbnes tidsvælgeren med det samme.
+function dateChosen(id, dateStr) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return;
+  const time = t.remindAt > Date.now() ? timeValue(t.remindAt) : REMIND_TIME;
+  const at = remindAtFor(dateStr, time);
+  if (at > Date.now()) { setReminder(id, at); showReminderToast(id, at); return; }
+  pickReminderTime(id, null, dateStr);
+}
+
+// Tidsvælgeren deles også; den husker opgave og dato.
+let timeTarget = null;
+function pickReminderTime(id, anchor, dateStr) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return;
+  const date = dateStr ?? (t.remindAt > Date.now() ? dateValue(t.remindAt) : null);
+  if (!date) return;
+  timeTarget = { id, date };
+  const picker = $('timePicker');
+  const nextHour = new Date(); nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+  picker.value = t.remindAt > Date.now() && !dateStr ? timeValue(t.remindAt)
+    : remindAtFor(date) > Date.now() ? REMIND_TIME : timeValue(nextHour.getTime());
+  if (picker.showPicker) {
+    const r = (anchor ?? document.body).getBoundingClientRect();
+    Object.assign(picker.style, { left: `${r.left}px`, top: `${r.bottom}px` });
+    try { picker.showPicker(); return; } catch { /* falder tilbage til at vise feltet */ }
+  }
+  picker.classList.add('shown');
+  picker.focus();
+}
+
+async function timeChosen(value) {
+  const target = timeTarget; timeTarget = null;
+  if (!target || !value) return;
+  const at = remindAtFor(target.date, value);
+  if (at <= Date.now()) { await ask(txt('tid_passeret'), { alert: true }); pickReminderTime(target.id, null, target.date); return; }
+  await setReminder(target.id, at);
+  showReminderToast(target.id, at);
+}
+
+// Besked efter en ny påmindelse. Den forsvinder af sig selv; "Skift tid" åbner tidsvælgeren.
+let toastTimer = null;
+function showReminderToast(id, at) {
+  const toast = $('reminderToast');
+  $('reminderToastText').textContent = txt('paamindelse_sat', { tidspunkt: formatReminder(at) });
+  toast.dataset.id = id;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+}
+
 function formatReminder(ms) {
   const d = new Date(ms);
   // Året skrives kun, når det ikke er i år.
   const year = d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};
-  return d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', ...year });
+  const dato = d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', ...year });
+  const tid = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  return txt('paamindelse_tidspunkt', { dato, tid });
 }
 
 function renderReminders() {
@@ -1387,8 +1447,9 @@ function renderReminders() {
     meta.textContent = `${formatReminder(t.remindAt)} · ${lists.find((l) => l.id === t.listId)?.name ?? ''}`;
     text.append(name, meta);
     const change = document.createElement('button'); change.dataset.act = 'change'; change.textContent = txt('skift_dato');
+    const time = document.createElement('button'); time.dataset.act = 'time'; time.textContent = txt('skift_tid');
     const remove = document.createElement('button'); remove.dataset.act = 'remove'; remove.textContent = txt('fjern_paamindelse');
-    li.append(text, change, remove);
+    li.append(text, change, time, remove);
     ul.append(li);
   }
   $('remindersEmpty').hidden = ul.children.length > 0;
@@ -1567,14 +1628,21 @@ function wireEvents() {
     if (!id) return;
     if (b.dataset.act === 'remove') setReminder(id, null);
     else if (b.dataset.act === 'change') pickReminderDate(id, b);
+    else if (b.dataset.act === 'time') pickReminderTime(id, b);
   });
   $('remindPicker').addEventListener('change', (e) => {
     const value = e.target.value;
     e.target.classList.remove('shown');
-    if (pickerTaskId && value && value >= e.target.min) setReminder(pickerTaskId, remindAtFor(value));
+    if (pickerTaskId && value && value >= e.target.min) dateChosen(pickerTaskId, value);
     pickerTaskId = null;
   });
   $('remindPicker').addEventListener('blur', (e) => e.target.classList.remove('shown'));
+  $('timePicker').addEventListener('change', (e) => { e.target.classList.remove('shown'); timeChosen(e.target.value); });
+  $('timePicker').addEventListener('blur', (e) => e.target.classList.remove('shown'));
+  $('reminderToastBtn').addEventListener('click', () => {
+    $('reminderToast').hidden = true;
+    pickReminderTime($('reminderToast').dataset.id, $('reminderToastBtn'));
+  });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') remindersDue(); });
   $('themeNav').addEventListener('click', toggleTheme);
   darkQuery.addEventListener('change', applyTheme);

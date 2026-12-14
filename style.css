@@ -525,6 +525,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 #noteList li.pinned-note { position: relative; padding-right: 48px; }
 #noteList li.pinned-note .pin-heart { position: absolute; top: 8px; right: var(--space-2); margin: 0; }
 /* Knappen på noten: tomt hjerte, udfyldt i cognac, når noten er fastgjort */
-#pinNote { display: inline-flex; align-items: center; justify-content: center; }
+#pinNote, #archiveNote, #deleteNote { display: inline-flex; align-items: center; justify-content: center; }
 #pinNote.on { background: none; color: var(--secondary-brown); }
 #pinNote.on:hover { background: var(--surface-muted); }

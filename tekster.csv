@@ -64,16 +64,16 @@ tabel_slet_kolonne;Knap i en tabel;− Kolonne;− Column
 tabel_slet_kolonne_tip;Værktøjstip;Slet kolonnen;Delete the column
 tabel_slet;Knap i en tabel;Slet tabel;Delete table
 tabel_slet_tip;Værktøjstip;Slet hele tabellen;Delete the whole table
-arkiver;Knap på noten;Arkivér;Archive
+arkiver;Skærmlæsertekst på arkiv-ikonet på noten;Arkivér;Archive
 arkiver_tip;Knappen Arkivér (værktøjstip);Arkivér: noten forsvinder fra listerne, men slettes ikke;Archive: the note leaves the lists but is not deleted
-hent_tilbage;Knap på en arkiveret note;Hent tilbage;Unarchive
+hent_tilbage;Skærmlæsertekst på arkiv-ikonet på en arkiveret note;Hent tilbage;Unarchive
 hent_tilbage_tip;Værktøjstip;Hent noten tilbage fra arkivet;Bring the note back from the archive
 fastgoer_tip;Det tomme hjerte på noten (værktøjstip);Fastgør noten øverst i listen;Pin the note to the top of the list
 frigoer_tip;Det udfyldte hjerte på noten og i listen (værktøjstip);Frigør noten;Unpin the note
 slet;Knap;Slet;Delete
 annuller;Knap i spørgeboks;Annuller;Cancel
 ok;Knap i spørgeboks;OK;OK
-flyt_til_papirkurv;Værktøjstip på Slet ved en note;Flyt til papirkurven;Move to trash
+flyt_til_papirkurv;Værktøjstip og skærmlæsertekst på papirkurven ved en note;Flyt til papirkurven;Move to trash
 ingen_note;Tom editor;Ingen note valgt. Tryk “+ Ny note”.;No note selected. Tap “+ New note”.
 liste_omdoeb_tip;Listens navn (værktøjstip);Klik for at omdøbe listen;Click to rename the list
 slet_liste;Knap på opgavelisten;Slet liste;Delete list

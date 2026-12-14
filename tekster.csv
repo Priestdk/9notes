@@ -81,23 +81,24 @@ slet_liste_tip;Værktøjstip;Flyt listen og dens opgaver til papirkurven;Move th
 tilfoej_opgave;Felt øverst i opgavelisten;Tilføj opgave og tryk Enter;Add a task and press Enter
 detaljer;Felt under en opgave;Detaljer;Details
 paamindelse;Klokken ved opgave og titel på notifikationen;Påmindelse;Reminder
-paamindelse_dato;Datovælger (skærmlæser);Dato for påmindelse;Reminder date
+paamindelse_dato;Overskrift i dialogens første trin, hvor datoen vælges;Dato for påmindelse;Reminder date
 faerdige;Overskrift over færdige opgaver;Færdige;Done
 slet_alle_faerdige;Knap ved færdige opgaver;Slet alle færdige;Delete all done
 slet_faerdige_spoerg_1;Bekræftelse ved én opgave;Slet 1 færdig opgave? Den kan gendannes fra papirkurven.;Delete 1 done task? It can be restored from the trash.
 slet_faerdige_spoerg_n;Bekræftelse ved flere. {n} er antallet;Slet {n} færdige opgaver? De kan gendannes fra papirkurven.;Delete {n} done tasks? They can be restored from the trash.
 ingen_paamindelser;Tom side med påmindelser;Ingen påmindelser. Sæt en påmindelse på en opgave med klokken.;No reminders. Set a reminder on a task with the bell.
-skift_dato;Knap ved påmindelse;Skift dato;Change date
+skift_dato;Hjælpetekst på datoen i listen Påmindelser;Skift dato;Change date
 flyt_opgave;Ikon ved opgave (værktøjstip);Flyt til en anden liste;Move to another list
 ingen_andre_lister;Dæmpet flyt-ikon (værktøjstip);Ingen andre lister at flytte til;No other lists to move to
 flyt_til;Overskrift i menuen til at flytte en opgave;Flyt til;Move to
 flyttet_til;Besked efter en flytning. {navn} er listens navn;Flyttet til {navn};Moved to {navn}
-skift_tid;Knap ved påmindelse og i beskeden efter en ny påmindelse;Skift tid;Change time
-paamindelse_tid;Tidsvælger (skærmlæser);Tidspunkt for påmindelse;Reminder time
+skift_tid;Hjælpetekst på tidspunktet i listen Påmindelser;Skift tid;Change time
+paamindelse_tid;Overskrift i dialogens andet trin, hvor tidspunktet vælges;Tidspunkt for påmindelse;Reminder time
 paamindelse_tidspunkt;Dato og tid for en påmindelse. {dato} og {tid} udfyldes;{dato} kl. {tid};{dato} at {tid}
+kl_tid;Tidspunktet i listen Påmindelser. {tid} er klokkeslættet;kl. {tid};{tid}
 paamindelse_sat;Besked efter en ny påmindelse. {tidspunkt} er dato og tid;Påmindelse {tidspunkt};Reminder {tidspunkt}
 tid_passeret;Besked, når det valgte tidspunkt allerede er gået;Det tidspunkt er allerede gået. Vælg et senere.;That time has already passed. Choose a later one.
-fjern_paamindelse;Knap ved påmindelse;Fjern påmindelse;Remove reminder
+fjern_paamindelse;Hjælpetekst på papirkurven i listen Påmindelser;Fjern påmindelse;Remove reminder
 arkiv_tomt;Tomt arkiv;Arkivet er tomt. Arkivér en note fra dens værktøjslinje.;The archive is empty. Archive a note from its toolbar.
 arkiveret_dato;Under en arkiveret note. {dato} er datoen;arkiveret {dato};archived {dato}
 papirkurv_tom;Tom papirkurv;Papirkurven er tom.;The trash is empty.

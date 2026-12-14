@@ -75,10 +75,11 @@ const $ = (id) => document.getElementById(id);
 // Appens egen spørgeboks. Browserens prompt/confirm/alert viser sidens adresse øverst.
 // ask(tekst) → true/false. ask(tekst, { input: '' }) → den indtastede tekst eller null.
 // okKey: tekstnøgle til OK-knappen; danger: rød knap; alert: kun én knap.
-function ask(message, { input, okKey = 'ok', danger = false, alert = false } = {}) {
+function ask(message, { input, type = 'text', min = '', okKey = 'ok', danger = false, alert = false } = {}) {
   const dlg = $('askDialog'), field = $('askInput');
   $('askText').textContent = message;
   field.hidden = input === undefined;
+  field.type = type; field.min = min;
   field.value = input ?? '';
   $('askOk').textContent = txt(okKey);
   $('askOk').classList.toggle('danger', danger);
@@ -1428,105 +1429,121 @@ async function setReminder(id, remindAt) {
   renderTasks();
 }
 
-// Datovælgeren deles af alle rækker; den husker, hvilken opgave den er åbnet for.
-let pickerTaskId = null;
-function pickReminderDate(id, anchor) {
-  const picker = $('remindPicker');
-  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-  pickerTaskId = id;
-  picker.min = dateValue(Date.now()); // i dag er tilladt, når tidspunktet ikke er gået
-  const t = tasks.find((x) => x.id === id);
-  picker.value = t?.remindAt > Date.now() ? dateValue(t.remindAt) : dateValue(tomorrow.getTime());
+// Påmindelser sættes i appens egen spørgeboks i to trin: først datoen (i morgen er
+// valgt på forhånd), så tidspunktet (kl. 8.00). Annuller i et af trinnene ændrer intet.
+function askPermissionForPush() {
   // Tilladelse til notifikationer skal bedes om direkte i brugerens klik, før noget
   // await (iOS). Bagefter registreres enheden til push.
   if (window.nineSync?.signedIn && 'Notification' in window) {
     const asked = Notification.permission === 'default' ? Notification.requestPermission() : Promise.resolve();
     asked.then(() => window.nineSync.enablePush?.()).catch(() => {});
   }
-  if (picker.showPicker) {
-    const r = anchor.getBoundingClientRect();
-    Object.assign(picker.style, { left: `${r.left}px`, top: `${r.bottom}px` });
-    try { picker.showPicker(); return; } catch { /* falder tilbage til at vise feltet */ }
-  }
-  picker.classList.add('shown');
-  picker.focus();
 }
 
-// En ny dato beholder opgavens tidspunkt, hvis den har et; ellers bliver det kl. 8.00.
-// Er tidspunktet allerede gået (i dag efter kl. 8), åbnes tidsvælgeren med det samme.
-function dateChosen(id, dateStr) {
-  const t = tasks.find((x) => x.id === id);
-  if (!t) return;
-  const time = t.remindAt > Date.now() ? timeValue(t.remindAt) : REMIND_TIME;
-  const at = remindAtFor(dateStr, time);
-  if (at > Date.now()) { setReminder(id, at); showReminderToast(id, at); return; }
-  pickReminderTime(id, null, dateStr);
+const reminderOf = (t) => (t?.remindAt > Date.now() ? t.remindAt : null);
+
+async function askReminderDate(t) {
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  const today = dateValue(Date.now());
+  const date = await ask(txt('paamindelse_dato'), {
+    input: dateValue(reminderOf(t) ?? tomorrow.getTime()), type: 'date', min: today,
+  });
+  if (!date) return null;
+  return date < today ? today : date;
 }
 
-// Tidsvælgeren deles også; den husker opgave og dato.
-let timeTarget = null;
-function pickReminderTime(id, anchor, dateStr) {
-  const t = tasks.find((x) => x.id === id);
-  if (!t) return;
-  const date = dateStr ?? (t.remindAt > Date.now() ? dateValue(t.remindAt) : null);
-  if (!date) return;
-  timeTarget = { id, date };
-  const picker = $('timePicker');
+// Tidstrinnet foreslår opgavens nuværende tid, ellers kl. 8.00, ellers næste hele time,
+// hvis kl. 8.00 allerede er gået på dagen. Et tidspunkt, der er gået, afvises.
+async function askReminderTime(t, date) {
   const nextHour = new Date(); nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
-  picker.value = t.remindAt > Date.now() && !dateStr ? timeValue(t.remindAt)
-    : remindAtFor(date) > Date.now() ? REMIND_TIME : timeValue(nextHour.getTime());
-  if (picker.showPicker) {
-    const r = (anchor ?? document.body).getBoundingClientRect();
-    Object.assign(picker.style, { left: `${r.left}px`, top: `${r.bottom}px` });
-    try { picker.showPicker(); return; } catch { /* falder tilbage til at vise feltet */ }
+  let suggestion = reminderOf(t) ? timeValue(t.remindAt) : REMIND_TIME;
+  if (remindAtFor(date, suggestion) <= Date.now()) suggestion = timeValue(nextHour.getTime());
+  for (;;) {
+    const time = await ask(txt('paamindelse_tid'), { input: suggestion, type: 'time' });
+    if (!time) return null;
+    const at = remindAtFor(date, time);
+    if (at > Date.now()) return at;
+    await ask(txt('tid_passeret'), { alert: true });
+    suggestion = time;
   }
-  picker.classList.add('shown');
-  picker.focus();
 }
 
-async function timeChosen(value) {
-  const target = timeTarget; timeTarget = null;
-  if (!target || !value) return;
-  const at = remindAtFor(target.date, value);
-  if (at <= Date.now()) { await ask(txt('tid_passeret'), { alert: true }); pickReminderTime(target.id, null, target.date); return; }
-  await setReminder(target.id, at);
-  showReminderToast(target.id, at);
+// Klokken på en opgave: dato, så tid.
+async function pickReminder(id) {
+  askPermissionForPush();
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return;
+  const date = await askReminderDate(t);
+  if (!date) return;
+  const at = await askReminderTime(t, date);
+  if (!at) return;
+  await setReminder(id, at);
+  showReminderToast(at);
 }
 
-// Besked efter en ny påmindelse. Den forsvinder af sig selv; "Skift tid" åbner tidsvælgeren.
+// Datoen i listen Påmindelser: ny dato, samme tid. Er tiden gået på den dato, spørges der om tid.
+async function changeReminderDate(id) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return;
+  const date = await askReminderDate(t);
+  if (!date) return;
+  let at = remindAtFor(date, reminderOf(t) ? timeValue(t.remindAt) : REMIND_TIME);
+  if (at <= Date.now()) at = await askReminderTime(t, date);
+  if (at) await setReminder(id, at);
+}
+
+// Tidspunktet i listen Påmindelser: samme dato, ny tid.
+async function changeReminderTime(id) {
+  const t = tasks.find((x) => x.id === id);
+  if (!reminderOf(t)) return;
+  const at = await askReminderTime(t, dateValue(t.remindAt));
+  if (at) await setReminder(id, at);
+}
+
+// Kort besked efter en ny påmindelse; den forsvinder af sig selv.
 let toastTimer = null;
-function showReminderToast(id, at) {
+function showReminderToast(at) {
   const toast = $('reminderToast');
-  $('reminderToastText').textContent = txt('paamindelse_sat', { tidspunkt: formatReminder(at) });
-  toast.dataset.id = id;
+  toast.textContent = txt('paamindelse_sat', { tidspunkt: formatReminder(at) });
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 6000);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4000);
 }
 
-function formatReminder(ms) {
+function reminderDate(ms) {
   const d = new Date(ms);
   // Året skrives kun, når det ikke er i år.
   const year = d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};
-  const dato = d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', ...year });
-  const tid = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
-  return txt('paamindelse_tidspunkt', { dato, tid });
+  return d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', ...year });
 }
+const reminderTime = (ms) => new Date(ms).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
+
+function formatReminder(ms) {
+  return txt('paamindelse_tidspunkt', { dato: reminderDate(ms), tid: reminderTime(ms) });
+}
+
+const PEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 
 function renderReminders() {
   const ul = $('remindersList');
   ul.innerHTML = '';
+  const button = (act, cls, title, html) => {
+    const b = document.createElement('button');
+    b.dataset.act = act; b.className = cls; b.title = title; b.setAttribute('aria-label', b.title);
+    b.innerHTML = html;
+    return b;
+  };
+  const label = (text) => { const s = document.createElement('span'); s.textContent = text; return s.outerHTML; };
   for (const t of waitingTasks()) {
-    const li = document.createElement('li'); li.className = 'trash-item reminder-item'; li.dataset.id = t.id;
-    const text = document.createElement('div'); text.className = 'trash-text';
-    const name = document.createElement('div'); name.className = 'trash-name'; name.textContent = t.text;
-    const meta = document.createElement('div'); meta.className = 'note-date';
-    meta.textContent = `${formatReminder(t.remindAt)} · ${lists.find((l) => l.id === t.listId)?.name ?? ''}`;
-    text.append(name, meta);
-    const change = document.createElement('button'); change.dataset.act = 'change'; change.textContent = txt('skift_dato');
-    const time = document.createElement('button'); time.dataset.act = 'time'; time.textContent = txt('skift_tid');
-    const remove = document.createElement('button'); remove.dataset.act = 'remove'; remove.textContent = txt('fjern_paamindelse');
-    li.append(text, change, time, remove);
+    const li = document.createElement('li'); li.className = 'reminder-item'; li.dataset.id = t.id;
+    const name = document.createElement('div'); name.className = 'reminder-name'; name.textContent = t.text;
+    li.append(
+      name,
+      button('date', 'reminder-edit', txt('skift_dato'), label(reminderDate(t.remindAt)) + PEN),
+      button('time', 'reminder-edit', txt('skift_tid'), label(txt('kl_tid', { tid: reminderTime(t.remindAt) })) + PEN),
+      button('remove', 'reminder-remove', txt('fjern_paamindelse'), TRASH),
+    );
     ul.append(li);
   }
   $('remindersEmpty').hidden = ul.children.length > 0;
@@ -1704,21 +1721,8 @@ function wireEvents() {
     const b = e.target.closest('button'); const id = b?.closest('li')?.dataset.id;
     if (!id) return;
     if (b.dataset.act === 'remove') setReminder(id, null);
-    else if (b.dataset.act === 'change') pickReminderDate(id, b);
-    else if (b.dataset.act === 'time') pickReminderTime(id, b);
-  });
-  $('remindPicker').addEventListener('change', (e) => {
-    const value = e.target.value;
-    e.target.classList.remove('shown');
-    if (pickerTaskId && value && value >= e.target.min) dateChosen(pickerTaskId, value);
-    pickerTaskId = null;
-  });
-  $('remindPicker').addEventListener('blur', (e) => e.target.classList.remove('shown'));
-  $('timePicker').addEventListener('change', (e) => { e.target.classList.remove('shown'); timeChosen(e.target.value); });
-  $('timePicker').addEventListener('blur', (e) => e.target.classList.remove('shown'));
-  $('reminderToastBtn').addEventListener('click', () => {
-    $('reminderToast').hidden = true;
-    pickReminderTime($('reminderToast').dataset.id, $('reminderToastBtn'));
+    else if (b.dataset.act === 'date') changeReminderDate(id);
+    else if (b.dataset.act === 'time') changeReminderTime(id);
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') remindersDue(); });
   $('themeNav').addEventListener('click', toggleTheme);
@@ -1885,7 +1889,7 @@ function wireEvents() {
   taskPane.addEventListener('click', (e) => {
     const li = e.target.closest('li');
     if (e.target.closest('.remind')) {
-      pickReminderDate(li.dataset.id, e.target.closest('.remind'));
+      pickReminder(li.dataset.id);
     } else if (e.target.closest('.move')) {
       const b = e.target.closest('.move');
       if (!b.classList.contains('disabled')) openMoveMenu(li.dataset.id, b);

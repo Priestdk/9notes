@@ -19,7 +19,6 @@ noter;Overskrift i menuen og papirkurven;Noter;Notes
 noter_tip;Overskriften Noter (værktøjstip);Vis alle noter med datoer;Show all notes with dates
 tilbage;Tilbage-pil (skærmlæser);Tilbage;Back
 alle_noter;Overskrift over notelisten;Alle noter;All notes
-fastgjort;Sektion og knap, når noten er fastgjort;Fastgjort;Pinned
 uden_sektion;Sektion for noter uden sektion;Uden sektion;No section
 ny_sektion_knap;Knap under noterne;+ Ny sektion;+ New section
 ny_sektion_navn;Spørgsmål ved ny sektion;Navn på den nye sektion;Name of the new section
@@ -69,9 +68,8 @@ arkiver;Knap på noten;Arkivér;Archive
 arkiver_tip;Knappen Arkivér (værktøjstip);Arkivér: noten forsvinder fra listerne, men slettes ikke;Archive: the note leaves the lists but is not deleted
 hent_tilbage;Knap på en arkiveret note;Hent tilbage;Unarchive
 hent_tilbage_tip;Værktøjstip;Hent noten tilbage fra arkivet;Bring the note back from the archive
-fastgoer;Knap på noten;Fastgør;Pin
-fastgoer_tip;Knappen Fastgør (værktøjstip);Fastgør noten øverst i listen;Pin the note to the top of the list
-frigoer_tip;Knappen Fastgjort (værktøjstip);Frigør noten;Unpin the note
+fastgoer_tip;Det tomme hjerte på noten (værktøjstip);Fastgør noten øverst i listen;Pin the note to the top of the list
+frigoer_tip;Det udfyldte hjerte på noten og i listen (værktøjstip);Frigør noten;Unpin the note
 slet;Knap;Slet;Delete
 annuller;Knap i spørgeboks;Annuller;Cancel
 ok;Knap i spørgeboks;OK;OK

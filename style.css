@@ -512,3 +512,20 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .move-menu .move-title { padding: 6px var(--space-2) 2px; font-size: 13px; line-height: 18px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
 .move-menu .nav-item { width: 100%; }
 #infoToast { z-index: 25; }
+
+/* Fastgjorte noter: øverst under "Noter", ude på sektionernes niveau, med udfyldt hjerte */
+.side-notes li.pinned-note { align-items: center; gap: var(--space-2); }
+.side-notes li.pinned-note .nav-name { flex: 1; }
+.side-notes.grouped li.pinned-note { padding-left: 36px; color: var(--ink); font-weight: 600; }
+.pin-heart {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; margin: -4px -4px -4px auto;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--secondary-brown); cursor: pointer;
+}
+.pin-heart:hover { background: var(--line); }
+#noteList li.pinned-note { position: relative; padding-right: 48px; }
+#noteList li.pinned-note .pin-heart { position: absolute; top: 8px; right: var(--space-2); margin: 0; }
+/* Knappen på noten: tomt hjerte, udfyldt i cognac, når noten er fastgjort */
+#pinNote { display: inline-flex; align-items: center; justify-content: center; }
+#pinNote.on { background: none; color: var(--secondary-brown); }
+#pinNote.on:hover { background: var(--surface-muted); }

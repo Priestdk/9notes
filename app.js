@@ -1543,24 +1543,6 @@ function initReminderPicker() {
   });
 }
 
-// Dato og tid i listen Påmindelser er rigtige dato- og tidsfelter, der ligger usynligt over
-// teksten, så et tryk åbner enhedens egen vælger direkte. En ny dato beholder tiden; er den
-// så gået (i dag), flyttes påmindelsen til næste hele time. En tid, der er gået, afvises.
-async function reminderFieldChanged(field) {
-  const id = field.closest('li')?.dataset.id;
-  const t = tasks.find((x) => x.id === id);
-  if (!reminderOf(t) || !field.value) return;
-  let at;
-  if (field.type === 'date') {
-    at = remindAtFor(field.value, timeValue(t.remindAt));
-    if (at <= Date.now()) { const h = new Date(); h.setHours(h.getHours() + 1, 0, 0, 0); at = h.getTime(); }
-  } else {
-    at = remindAtFor(dateValue(t.remindAt), field.value);
-    if (at <= Date.now()) { field.value = timeValue(t.remindAt); await ask(txt('tid_passeret'), { alert: true }); return; }
-  }
-  if (at !== t.remindAt) await setReminder(id, at);
-}
-
 // Kort besked efter en ny påmindelse; den forsvinder af sig selv.
 let toastTimer = null;
 function showReminderToast(at) {
@@ -1589,18 +1571,15 @@ const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" strok
 function renderReminders() {
   const ul = $('remindersList');
   ul.innerHTML = '';
-  const editable = (type, title, text, value, min) => {
-    const label = document.createElement('label');
-    label.className = 'reminder-edit'; label.title = title;
+  // Et tryk på datoen eller tiden åbner vælgeren til påmindelser med påmindelsen valgt.
+  const editable = (title, text) => {
+    const b = document.createElement('button');
+    b.className = 'reminder-edit'; b.dataset.act = 'edit'; b.title = title;
+    b.setAttribute('aria-label', `${title}: ${text}`);
     const span = document.createElement('span'); span.textContent = text;
-    const input = document.createElement('input');
-    input.type = type; input.value = value; input.className = 'reminder-input';
-    input.setAttribute('aria-label', title);
-    if (min) input.min = min;
-    label.append(span);
-    label.insertAdjacentHTML('beforeend', PEN);
-    label.append(input);
-    return label;
+    b.append(span);
+    b.insertAdjacentHTML('beforeend', PEN);
+    return b;
   };
   for (const t of waitingTasks()) {
     const li = document.createElement('li'); li.className = 'reminder-item'; li.dataset.id = t.id;
@@ -1611,8 +1590,8 @@ function renderReminders() {
     remove.innerHTML = TRASH;
     li.append(
       name,
-      editable('date', txt('skift_dato'), reminderDate(t.remindAt), dateValue(t.remindAt), dateValue(Date.now())),
-      editable('time', txt('skift_tid'), txt('kl_tid', { tid: reminderTime(t.remindAt) }), timeValue(t.remindAt)),
+      editable(txt('skift_dato'), reminderDate(t.remindAt)),
+      editable(txt('skift_tid'), txt('kl_tid', { tid: reminderTime(t.remindAt) })),
       remove,
     );
     ul.append(li);
@@ -1803,20 +1782,7 @@ function wireEvents() {
     const b = e.target.closest('button'); const id = b?.closest('li')?.dataset.id;
     if (!id) return;
     if (b.dataset.act === 'remove') setReminder(id, null);
-  });
-  // Med mus åbnes vælgeren med showPicker; på touch åbner et tryk på feltet den selv.
-  $('remindersList').addEventListener('click', (e) => {
-    if (e.target.classList.contains('reminder-input')) { try { e.target.showPicker(); } catch { /* åbner selv */ } }
-  });
-  // Mens vælgeren er åben på telefonen, har feltet fokus: så gemmes først, når den lukker,
-  // så listen ikke tegnes om under fingeren.
-  $('remindersList').addEventListener('change', (e) => {
-    if (!e.target.classList.contains('reminder-input')) return;
-    if (document.activeElement === e.target) e.target.dataset.pending = '1';
-    else reminderFieldChanged(e.target);
-  });
-  $('remindersList').addEventListener('focusout', (e) => {
-    if (e.target.dataset?.pending) { delete e.target.dataset.pending; reminderFieldChanged(e.target); }
+    else if (b.dataset.act === 'edit') openReminderPicker(id);
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') remindersDue(); });
   $('themeNav').addEventListener('click', toggleTheme);

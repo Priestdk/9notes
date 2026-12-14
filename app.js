@@ -1571,7 +1571,7 @@ const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" strok
 function renderReminders() {
   const ul = $('remindersList');
   ul.innerHTML = '';
-  // Et tryk på datoen eller tiden åbner vælgeren til påmindelser med påmindelsen valgt.
+  // Dato og tid står samlet med én pen; et tryk åbner vælgeren med påmindelsen valgt.
   const editable = (title, text) => {
     const b = document.createElement('button');
     b.className = 'reminder-edit'; b.dataset.act = 'edit'; b.title = title;
@@ -1590,8 +1590,7 @@ function renderReminders() {
     remove.innerHTML = TRASH;
     li.append(
       name,
-      editable(txt('skift_dato'), reminderDate(t.remindAt)),
-      editable(txt('skift_tid'), txt('kl_tid', { tid: reminderTime(t.remindAt) })),
+      editable(txt('skift_paamindelse'), formatReminder(t.remindAt)),
       remove,
     );
     ul.append(li);

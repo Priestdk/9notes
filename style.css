@@ -499,3 +499,12 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .reminder-toast { top: auto; bottom: 88px; max-width: calc(100% - 2 * var(--space-4)); }
   .reminder-toast button { padding: 8px 14px; }
 }
+
+/* Flyt opgave: ikon i rækken og menu med de andre lister */
+.task-list .task-action.move { display: inline-flex; align-items: center; }
+.task-list .task-action.move.disabled { opacity: .35; cursor: default; }
+.task-list .task-action.move.disabled:hover { color: var(--secondary-grey); }
+.move-menu { position: fixed; top: 0; left: 0; right: auto; z-index: 30; max-height: 60vh; overflow-y: auto; }
+.move-menu .move-title { padding: 6px var(--space-2) 2px; font-size: 13px; line-height: 18px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
+.move-menu .nav-item { width: 100%; }
+#infoToast { z-index: 25; }

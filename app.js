@@ -1276,12 +1276,20 @@ function fillTaskList(ul, items) {
     remind.className = 'task-action remind'; remind.title = txt('paamindelse'); remind.setAttribute('aria-label', txt('paamindelse'));
     remind.innerHTML = BELL;
     remind.hidden = t.done;
+    // Flyt til en anden liste; dæmpet og uden virkning, når der ikke er andre lister.
+    const others = liveLists().some((l) => l.id !== t.listId);
+    const move = document.createElement('button');
+    move.className = 'task-action move' + (others ? '' : ' disabled');
+    move.title = txt(others ? 'flyt_opgave' : 'ingen_andre_lister');
+    move.setAttribute('aria-label', move.title);
+    move.setAttribute('aria-disabled', String(!others));
+    move.innerHTML = MOVE_ICON;
     const add = document.createElement('button');
     add.className = 'task-action add-details'; add.title = txt('tilfoej_detaljer'); add.textContent = '≡';
     add.hidden = !!t.details;
     const rm = document.createElement('button');
     rm.className = 'task-action remove'; rm.title = txt('flyt_til_papirkurv'); rm.textContent = '×';
-    li.append(cb, body, remind, add, rm);
+    li.append(cb, body, remind, move, add, rm);
     ul.append(li);
   }
 }
@@ -1316,6 +1324,51 @@ async function updateTask(id, changes) {
  * Funktionen paamindelser i Firebase sender notifikationen (se functions/). */
 const REMIND_TIME = '08:00'; // standardtidspunkt, når man kun vælger en dato
 const BELL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+
+const MOVE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="M8 13h7"/><path d="m12 10 3 3-3 3"/></svg>';
+
+/* ---------- Flyt opgave ----------
+ * Kun listId ændres; påmindelse og detaljer følger med. */
+let moveTaskId = null;
+function openMoveMenu(id, anchor) {
+  const t = tasks.find((x) => x.id === id);
+  const others = liveLists().filter((l) => l.id !== t?.listId);
+  if (!others.length) return;
+  moveTaskId = id;
+  const items = $('moveItems');
+  items.innerHTML = '';
+  for (const l of others) {
+    const b = document.createElement('button');
+    b.className = 'nav-item'; b.setAttribute('role', 'menuitem'); b.dataset.listId = l.id; b.textContent = l.name;
+    items.append(b);
+  }
+  const menu = $('moveMenu');
+  menu.hidden = false;
+  const r = anchor.getBoundingClientRect(), m = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(r.right - m.width, innerWidth - m.width - 8));
+  const top = r.bottom + 4 + m.height > innerHeight - 8 ? Math.max(8, r.top - 4 - m.height) : r.bottom + 4;
+  Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
+  items.firstChild.focus({ preventScroll: true });
+}
+
+function closeMoveMenu() { $('moveMenu').hidden = true; moveTaskId = null; }
+
+async function moveTask(id, listId) {
+  closeMoveMenu();
+  const list = lists.find((l) => l.id === listId);
+  if (!list) return;
+  await updateTask(id, { listId });
+  showInfo(txt('flyttet_til', { navn: list.name }));
+}
+
+// Kort besked, der forsvinder af sig selv og ikke tager imod klik.
+let infoTimer = null;
+function showInfo(text) {
+  const el = $('infoToast');
+  el.textContent = text; el.hidden = false;
+  clearTimeout(infoTimer);
+  infoTimer = setTimeout(() => { el.hidden = true; }, 3000);
+}
 
 const isWaiting = (t, now = Date.now()) => isLive(t) && !t.done && t.remindAt > now;
 
@@ -1653,6 +1706,15 @@ function wireEvents() {
   $('moreBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(); });
   $('syncStatus').addEventListener('click', closeMenu);
   document.addEventListener('click', (e) => { if (!e.target.closest('#moreMenu')) closeMenu(); });
+  document.addEventListener('click', (e) => {
+    if ($('moveMenu').hidden || e.target.closest('#moveMenu') || e.target.closest('.move')) return;
+    closeMoveMenu();
+  });
+  $('moveItems').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-list-id]');
+    if (b && moveTaskId) moveTask(moveTaskId, b.dataset.listId);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('moveMenu').hidden) closeMoveMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   $('newNoteMobile').addEventListener('click', createNote);
   $('sectionName').addEventListener('change', () => renameSection(sectionFilter));
@@ -1800,6 +1862,9 @@ function wireEvents() {
       moveToTrash('tasks', tasks.find((t) => t.id === li.dataset.id));
     } else if (e.target.closest('.remind')) {
       pickReminderDate(li.dataset.id, e.target.closest('.remind'));
+    } else if (e.target.closest('.move')) {
+      const b = e.target.closest('.move');
+      if (!b.classList.contains('disabled')) openMoveMenu(li.dataset.id, b);
     } else if (e.target.classList.contains('add-details')) {
       e.target.hidden = true;
       const d = li.querySelector('.details');

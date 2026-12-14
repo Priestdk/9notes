@@ -91,6 +91,10 @@ slet_faerdige_spoerg_1;Bekræftelse ved én opgave;Slet 1 færdig opgave? Den ka
 slet_faerdige_spoerg_n;Bekræftelse ved flere. {n} er antallet;Slet {n} færdige opgaver? De kan gendannes fra papirkurven.;Delete {n} done tasks? They can be restored from the trash.
 ingen_paamindelser;Tom side med påmindelser;Ingen påmindelser. Sæt en påmindelse på en opgave med klokken.;No reminders. Set a reminder on a task with the bell.
 skift_dato;Knap ved påmindelse;Skift dato;Change date
+flyt_opgave;Ikon ved opgave (værktøjstip);Flyt til en anden liste;Move to another list
+ingen_andre_lister;Dæmpet flyt-ikon (værktøjstip);Ingen andre lister at flytte til;No other lists to move to
+flyt_til;Overskrift i menuen til at flytte en opgave;Flyt til;Move to
+flyttet_til;Besked efter en flytning. {navn} er listens navn;Flyttet til {navn};Moved to {navn}
 skift_tid;Knap ved påmindelse og i beskeden efter en ny påmindelse;Skift tid;Change time
 paamindelse_tid;Tidsvælger (skærmlæser);Tidspunkt for påmindelse;Reminder time
 paamindelse_tidspunkt;Dato og tid for en påmindelse. {dato} og {tid} udfyldes;{dato} kl. {tid};{dato} at {tid}

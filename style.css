@@ -343,6 +343,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .trash-item button { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) 10px; }
 .trash-item button:hover { background: var(--surface-muted); }
 .trash-item .danger { color: var(--danger); }
+.trash-item .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--ink-muted); }
+.trash-item .icon-btn.danger { color: var(--danger); }
 /* Påmindelser: navn, dato og tid (tryk for at rette, med en lille pen) og papirkurv */
 .reminder-item { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
 .reminder-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

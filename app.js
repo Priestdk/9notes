@@ -1619,8 +1619,8 @@ function renderArchive() {
     const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
     const m = document.createElement('div'); m.className = 'note-date'; m.textContent = txt('arkiveret_dato', { dato: formatDate(n.archivedAt) });
     text.append(t, s, m);
-    const back = document.createElement('button'); back.dataset.act = 'unarchive'; back.textContent = txt('hent_tilbage');
-    const del = document.createElement('button'); del.dataset.act = 'trash'; del.className = 'danger'; del.textContent = txt('slet');
+    const back = iconButton('unarchive', ARCHIVE(true), txt('hent_tilbage'), txt('hent_tilbage_tip'));
+    const del = iconButton('trash', TRASH, txt('flyt_til_papirkurv'), txt('flyt_til_papirkurv'), true);
     li.append(text, back, del);
     ul.append(li);
   }
@@ -1629,6 +1629,15 @@ function renderArchive() {
   $('trashEmpty').hidden = !empty;
   $('emptyTrash').hidden = true;
   renderTrashCount();
+}
+
+// Ikonknap i Arkiv og Papirkurv: ikonet vises, teksten bruges som værktøjstip og til skærmlæsere.
+const RESTORE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+function iconButton(act, icon, label, tip, danger) {
+  const b = document.createElement('button');
+  b.dataset.act = act; b.className = 'icon-btn' + (danger ? ' danger' : '');
+  b.innerHTML = icon; b.title = tip; b.setAttribute('aria-label', label);
+  return b;
 }
 
 function renderTrash() {
@@ -1662,8 +1671,8 @@ function renderTrash() {
       const m = document.createElement('div'); m.className = 'note-date';
       m.textContent = [meta, txt('slettet_dato', { dato: formatDate(rec.trashedAt) })].filter(Boolean).join(' · ');
       text.append(n, m);
-      const restore = document.createElement('button'); restore.dataset.act = 'restore'; restore.textContent = txt('gendan');
-      const purge = document.createElement('button'); purge.dataset.act = 'purge'; purge.className = 'danger'; purge.textContent = txt('slet_permanent');
+      const restore = iconButton('restore', RESTORE, txt('gendan'), txt('gendan'));
+      const purge = iconButton('purge', TRASH, txt('slet_permanent'), txt('slet_permanent'), true);
       li.append(text, restore, purge);
       ul.append(li);
     }

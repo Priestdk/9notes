@@ -593,10 +593,15 @@ async function setPinned(id, on) {
  * Åbnes en arkiveret note fra arkivet, bliver knappen til "Hent tilbage". */
 const archivedNotes = () => notes.filter((n) => n.archivedAt && !n.trashedAt && !n.deleted);
 
+// Arkivér er en kasse med en pil ned; Hent tilbage den samme kasse med en pil op.
+const ARCHIVE = (up) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>${up ? '<path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/>' : '<path d="M12 12v6"/><path d="m9 15 3 3 3-3"/>'}</svg>`;
+
 function updateArchiveButton(note) {
   const b = $('archiveNote');
-  b.textContent = txt(note?.archivedAt ? 'hent_tilbage' : 'arkiver');
-  b.title = txt(note?.archivedAt ? 'hent_tilbage_tip' : 'arkiver_tip');
+  const back = !!note?.archivedAt;
+  b.innerHTML = ARCHIVE(back);
+  b.title = txt(back ? 'hent_tilbage_tip' : 'arkiver_tip');
+  b.setAttribute('aria-label', txt(back ? 'hent_tilbage' : 'arkiver'));
 }
 
 async function setArchived(note, on) {
@@ -1707,6 +1712,7 @@ function wireEvents() {
   // mousedown + preventDefault: knappen tager ikke fokus fra editoren.
   $('newNote').addEventListener('mousedown', (e) => e.preventDefault());
   $('newNote').addEventListener('click', createNote);
+  $('deleteNote').innerHTML = TRASH;
   $('deleteNote').addEventListener('click', deleteNote);
   $('pinNote').addEventListener('click', togglePin);
   $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });

@@ -366,6 +366,29 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 }
 .task-list .task-action.remind { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
 #reminderToast { z-index: 25; }
+/* Vælgeren til påmindelser */
+.remind-dialog { width: min(380px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: var(--space-4); }
+.remind-title { margin: 0 0 var(--space-2); font-size: 17px; font-weight: 600; }
+.remind-label { font-size: 13px; font-weight: 600; color: var(--ink-muted); margin: var(--space-4) 0 6px; }
+.remind-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.remind-chips button, .remind-other input {
+  min-height: 44px; padding: 0 4px; white-space: nowrap; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); cursor: pointer;
+}
+.remind-chips button.on, .remind-other input.on { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); border-color: var(--secondary-brown); }
+.remind-month { display: flex; align-items: center; justify-content: space-between; margin: var(--space-4) 0 var(--space-1); font-weight: 600; }
+.remind-month button { min-width: 44px; min-height: 40px; border: 0; background: none; color: var(--ink); font-size: 22px; border-radius: var(--radius-full, 999px); cursor: pointer; }
+.remind-month button:disabled { opacity: .3; cursor: default; }
+.remind-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.remind-cal span { font-size: 12px; color: var(--ink-muted); padding: var(--space-1) 0; text-transform: lowercase; }
+.remind-cal button { min-height: 40px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.remind-cal button:disabled { opacity: .35; cursor: default; }
+.remind-cal button.on { background: var(--secondary-brown); color: var(--on-brown); }
+@media (hover: hover) {
+  .remind-chips button:not(.on):hover, .remind-cal button:not(.on):not(:disabled):hover, .remind-month button:not(:disabled):hover { background: var(--surface-muted); }
+}
+.remind-other { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 var(--space-4); font-size: 13px; color: var(--ink-muted); }
+.remind-other input { flex: 1; padding: 0 10px; font-size: 16px; }
 
 /* Tilbage- og menuknapper: kun på mobil. */
 .back-btn {

@@ -156,6 +156,28 @@
     </form>
   </dialog>
 
+  <!-- Vælger til påmindelser: hurtige valg, kalender og tidspunkter (bygges i app.js) -->
+  <dialog id="remindDialog" class="ask-dialog remind-dialog" data-t-aria="paamindelse">
+    <form method="dialog">
+      <h2 class="remind-title" data-t="paamindelse"></h2>
+      <div class="remind-label" data-t="dato"></div>
+      <div class="remind-chips" id="remindQuick"></div>
+      <div class="remind-month">
+        <button type="button" id="remindPrev" data-t-aria="forrige_maaned" data-t-title="forrige_maaned">‹</button>
+        <span id="remindMonth"></span>
+        <button type="button" id="remindNext" data-t-aria="naeste_maaned" data-t-title="naeste_maaned">›</button>
+      </div>
+      <div class="remind-cal" id="remindCal"></div>
+      <div class="remind-label" data-t="tid"></div>
+      <div class="remind-chips" id="remindTimes"></div>
+      <label class="remind-other"><span data-t="andet_tidspunkt"></span><input type="time" id="remindOther"></label>
+      <div class="ask-buttons">
+        <button value="ok" class="ask-ok" data-t="saet_paamindelse"></button>
+        <button value="cancel" data-t="annuller"></button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Mobil: rund knap til ny note nederst til højre -->
   <button class="fab" id="fab" data-t-aria="ny_note" data-t-title="ny_note"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
 

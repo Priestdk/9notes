@@ -122,3 +122,12 @@ log_ud_spoerg;Bekræftelse ved log ud. {email} er kontoen;"Logget ind som {email
 Log ud? Noterne bliver liggende på denne enhed.";"Signed in as {email}.
 
 Sign out? Your notes stay on this device."
+dato;Overskrift i vælgeren til påmindelser;Dato;Date
+tid;Overskrift i vælgeren til påmindelser;Tid;Time
+i_morgen;Hurtigt valg i vælgeren til påmindelser;I morgen;Tomorrow
+i_overmorgen;Hurtigt valg i vælgeren til påmindelser;I overmorgen;In 2 days
+om_en_uge;Hurtigt valg i vælgeren til påmindelser;Om en uge;In a week
+forrige_maaned;Pil i kalenderen (værktøjstip);Forrige måned;Previous month
+naeste_maaned;Pil i kalenderen (værktøjstip);Næste måned;Next month
+andet_tidspunkt;Foran feltet med et andet tidspunkt i vælgeren;Andet:;Other:
+saet_paamindelse;Knap i vælgeren til påmindelser;Sæt påmindelse;Set reminder

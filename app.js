@@ -1267,7 +1267,7 @@ function fillTaskList(ul, items) {
     const body = document.createElement('div'); body.className = 'task-body';
     const text = document.createElement('input');
     text.type = 'text'; text.value = t.text;
-    // Detaljer: fri tekst under opgaven; skjult, når der ingen er.
+    // Detaljer: fri tekst under opgaven. Tomme detaljer vises kun, mens opgaven har fokus.
     const details = document.createElement('textarea');
     details.className = 'details'; details.placeholder = txt('detaljer'); details.rows = 1;
     details.value = t.details || ''; details.hidden = !t.details;
@@ -1284,11 +1284,8 @@ function fillTaskList(ul, items) {
     move.setAttribute('aria-label', move.title);
     move.setAttribute('aria-disabled', String(!others));
     move.innerHTML = MOVE_ICON;
-    const add = document.createElement('button');
-    add.className = 'task-action add-details'; add.title = txt('tilfoej_detaljer'); add.textContent = '≡';
-    add.hidden = !!t.details;
     // Ingen slet-knap: opgaver slettes kun samlet med "Slet alle færdige".
-    li.append(cb, body, remind, move, add);
+    li.append(cb, body, remind, move);
     ul.append(li);
   }
 }
@@ -1308,13 +1305,14 @@ async function clearDone(e) {
   renderTrashCount();
 }
 
-async function updateTask(id, changes) {
+// rerender: false, når feltet allerede viser ændringen (tekst, detaljer); så bevares fokus.
+async function updateTask(id, changes, { rerender = true } = {}) {
   const t = tasks.find((x) => x.id === id);
   // En færdig opgave venter aldrig: påmindelsen glemmes, så den ikke forsvinder igen, hvis den gøres åben.
   if (changes.done) changes = { ...changes, remindAt: null };
   Object.assign(t, changes, { updatedAt: Date.now() });
   await save('tasks', t);
-  renderTasks();
+  if (rerender) renderTasks(); else renderLists();
 }
 
 /* ---------- Påmindelser ----------
@@ -1847,10 +1845,11 @@ function wireEvents() {
     else if (e.target.type === 'text') {
       const text = e.target.value.trim();
       // En tom tekst sletter ikke opgaven; den gamle tekst sættes tilbage.
-      if (text) updateTask(id, { text });
+      // Ingen ny tegning af listen, så fokus kan gå videre til detaljerne.
+      if (text) updateTask(id, { text }, { rerender: false });
       else e.target.value = tasks.find((t) => t.id === id)?.text ?? '';
     } else if (e.target.classList.contains('details')) {
-      updateTask(id, { details: e.target.value.replace(/\s+$/, '') });
+      updateTask(id, { details: e.target.value.replace(/\s+$/, '') }, { rerender: false });
     }
   });
   taskPane.addEventListener('keydown', (e) => {
@@ -1863,18 +1862,20 @@ function wireEvents() {
     } else if (e.target.closest('.move')) {
       const b = e.target.closest('.move');
       if (!b.classList.contains('disabled')) openMoveMenu(li.dataset.id, b);
-    } else if (e.target.classList.contains('add-details')) {
-      e.target.hidden = true;
-      const d = li.querySelector('.details');
-      d.hidden = false;
-      d.focus();
     }
   });
-  // Tomme detaljer skjules igen, når feltet forlades.
+  // Et tryk på opgavens tekst viser feltet til detaljer lige under.
+  taskPane.addEventListener('focusin', (e) => {
+    if (e.target.type !== 'text' || !e.target.closest('.task-list')) return;
+    const d = e.target.closest('li').querySelector('.details');
+    if (d) d.hidden = false;
+  });
+  // Tomme detaljer skjules igen, når fokus forlader opgaven (ikke når det går fra tekst til detaljer).
   taskPane.addEventListener('focusout', (e) => {
-    if (!e.target.classList?.contains('details') || e.target.value.trim()) return;
-    e.target.hidden = true;
-    e.target.closest('li').querySelector('.add-details').hidden = false;
+    const li = e.target.closest?.('.task-list li');
+    if (!li || li.contains(e.relatedTarget)) return;
+    const d = li.querySelector('.details');
+    if (d && !d.value.trim()) d.hidden = true;
   });
 }
 

@@ -1305,16 +1305,11 @@ function fillTaskList(ul, items) {
     details.className = 'details'; details.placeholder = txt('detaljer'); details.rows = 1;
     details.value = t.details || ''; details.hidden = !t.details;
     body.append(text, details);
-    // Klokken: et usynligt dato- og tidsfelt ligger over ikonet, så et tryk åbner enhedens
-    // egen vælger direkte, med i morgen kl. 8.00 valgt på forhånd.
-    const remind = document.createElement('label');
+    // Klokken åbner appens egen vælger med dato og tid (i morgen kl. 8.00 valgt på forhånd).
+    const remind = document.createElement('button');
     remind.className = 'task-action remind'; remind.title = txt('paamindelse');
+    remind.setAttribute('aria-label', txt('paamindelse'));
     remind.innerHTML = BELL;
-    const when = document.createElement('input');
-    when.type = 'datetime-local'; when.className = 'reminder-input bell-input';
-    when.setAttribute('aria-label', txt('paamindelse'));
-    when.value = bellValue(t);
-    remind.append(when);
     remind.hidden = t.done;
     // Flyt til en anden liste; dæmpet og uden virkning, når der ikke er andre lister.
     const others = liveLists().some((l) => l.id !== t.listId);
@@ -1441,8 +1436,6 @@ async function setReminder(id, remindAt) {
   renderTasks();
 }
 
-// Påmindelser sættes i appens egen spørgeboks i to trin: først datoen (i morgen er
-// valgt på forhånd), så tidspunktet (kl. 8.00). Annuller i et af trinnene ændrer intet.
 function askPermissionForPush() {
   // Tilladelse til notifikationer skal bedes om direkte i brugerens klik, før noget
   // await (iOS). Bagefter registreres enheden til push.
@@ -1454,22 +1447,100 @@ function askPermissionForPush() {
 
 const reminderOf = (t) => (t?.remindAt > Date.now() ? t.remindAt : null);
 
-// Forslaget i klokkens felt: opgavens påmindelse, ellers i morgen kl. 8.00.
-function bellValue(t) {
-  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-  return reminderOf(t) ? `${dateValue(t.remindAt)}T${timeValue(t.remindAt)}`
-    : `${dateValue(tomorrow.getTime())}T${REMIND_TIME}`;
+/* Vælgeren til påmindelser: appens egen boks med hurtige valg, en månedskalender og
+ * faste tidspunkter. Ser ens ud på alle enheder og følger temaet. I morgen kl. 8.00 er
+ * valgt på forhånd; har opgaven en påmindelse, er den valgt i stedet. */
+const REMIND_TIMES = ['07:00', '08:00', '09:00', '12:00', '17:00', '20:00'];
+const startOfDay = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+let picker = null; // { id, day, time, month }
+
+function openReminderPicker(id) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return;
+  const at = reminderOf(t);
+  const day = at ? startOfDay(at) : addDays(startOfDay(Date.now()), 1);
+  picker = { id, day, time: at ? timeValue(at) : REMIND_TIME, month: new Date(day.getFullYear(), day.getMonth(), 1) };
+  drawReminderPicker();
+  const dlg = $('remindDialog');
+  dlg.returnValue = '';
+  dlg.showModal();
 }
 
-async function bellChanged(field) {
-  const id = field.closest('li')?.dataset.id;
-  const t = tasks.find((x) => x.id === id);
-  if (!t || !field.value) return;
-  const [date, time] = field.value.split('T');
-  const at = remindAtFor(date, time);
-  if (at <= Date.now()) { field.value = bellValue(t); await ask(txt('tid_passeret'), { alert: true }); return; }
-  await setReminder(id, at);
-  showReminderToast(at);
+function drawReminderPicker() {
+  const { day, time, month } = picker;
+  const today = startOfDay(Date.now());
+  const same = (a, b) => dateValue(a.getTime()) === dateValue(b.getTime());
+  const quick = [[1, txt('i_morgen')], [2, txt('i_overmorgen')], [7, txt('om_en_uge')]];
+  $('remindQuick').innerHTML = '';
+  for (const [n, label] of quick) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.days = n; b.textContent = label;
+    b.classList.toggle('on', same(addDays(today, n), day));
+    $('remindQuick').append(b);
+  }
+  $('remindMonth').textContent = month.toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' });
+  $('remindPrev').disabled = month <= new Date(today.getFullYear(), today.getMonth(), 1);
+  const cal = $('remindCal');
+  cal.innerHTML = '';
+  // Ugen starter mandag. Ugedagenes navne kommer fra enhedens sprog.
+  for (let i = 0; i < 7; i++) {
+    const h = document.createElement('span');
+    h.textContent = new Date(2024, 0, 1 + i).toLocaleDateString(LOCALE, { weekday: 'short' }).replace('.', '').slice(0, 2);
+    cal.append(h);
+  }
+  for (let i = 0; i < (month.getDay() + 6) % 7; i++) cal.append(document.createElement('span'));
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  for (let i = 1; i <= days; i++) {
+    const d = new Date(month.getFullYear(), month.getMonth(), i);
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.date = dateValue(d.getTime()); b.textContent = i;
+    b.disabled = d < today;
+    b.classList.toggle('on', same(d, day));
+    b.setAttribute('aria-label', d.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }));
+    cal.append(b);
+  }
+  $('remindTimes').innerHTML = '';
+  for (const v of REMIND_TIMES) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.time = v;
+    b.textContent = new Date(2024, 0, 1, ...v.split(':').map(Number)).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+    b.classList.toggle('on', v === time);
+    $('remindTimes').append(b);
+  }
+  $('remindOther').value = time;
+  $('remindOther').classList.toggle('on', !REMIND_TIMES.includes(time));
+}
+
+function initReminderPicker() {
+  const dlg = $('remindDialog');
+  dlg.addEventListener('click', async (e) => {
+    if (e.target === dlg) { dlg.close('cancel'); return; } // klik uden for boksen
+    const b = e.target.closest('button');
+    if (!b || !picker) return;
+    if (b.dataset.days) {
+      picker.day = addDays(startOfDay(Date.now()), Number(b.dataset.days));
+      picker.month = new Date(picker.day.getFullYear(), picker.day.getMonth(), 1);
+    } else if (b.dataset.date) picker.day = new Date(`${b.dataset.date}T00:00`);
+    else if (b.dataset.time) picker.time = b.dataset.time;
+    else if (b === $('remindPrev')) picker.month = new Date(picker.month.getFullYear(), picker.month.getMonth() - 1, 1);
+    else if (b === $('remindNext')) picker.month = new Date(picker.month.getFullYear(), picker.month.getMonth() + 1, 1);
+    else if (b.value === 'ok') {
+      e.preventDefault();
+      const at = remindAtFor(dateValue(picker.day.getTime()), picker.time);
+      if (at <= Date.now()) { await ask(txt('tid_passeret'), { alert: true }); return; }
+      dlg.close('ok');
+      await setReminder(picker.id, at);
+      showReminderToast(at);
+      return;
+    } else return;
+    drawReminderPicker();
+  });
+  $('remindOther').addEventListener('change', (e) => {
+    if (!e.target.value || !picker) return;
+    picker.time = e.target.value;
+    drawReminderPicker();
+  });
 }
 
 // Dato og tid i listen Påmindelser er rigtige dato- og tidsfelter, der ligger usynligt over
@@ -1722,6 +1793,7 @@ function wireEvents() {
   $('newNote').addEventListener('mousedown', (e) => e.preventDefault());
   $('newNote').addEventListener('click', createNote);
   $('deleteNote').innerHTML = TRASH;
+  initReminderPicker();
   $('deleteNote').addEventListener('click', deleteNote);
   $('pinNote').addEventListener('click', togglePin);
   $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });
@@ -1910,28 +1982,12 @@ function wireEvents() {
   });
   taskPane.addEventListener('click', (e) => {
     const li = e.target.closest('li');
-    if (e.target.classList.contains('bell-input')) {
-      e.target.value = bellValue(tasks.find((t) => t.id === li.dataset.id));
-      try { e.target.showPicker(); } catch { /* på touch åbner feltet selv */ }
+    if (e.target.closest('.remind')) {
+      askPermissionForPush();
+      openReminderPicker(li.dataset.id);
     } else if (e.target.closest('.move')) {
       const b = e.target.closest('.move');
       if (!b.classList.contains('disabled')) openMoveMenu(li.dataset.id, b);
-    }
-  });
-  taskPane.addEventListener('pointerdown', (e) => {
-    if (!e.target.classList.contains('bell-input')) return;
-    askPermissionForPush();
-    e.target.value = bellValue(tasks.find((t) => t.id === e.target.closest('li').dataset.id));
-  });
-  // Mens vælgeren er åben på telefonen, har feltet fokus: så gemmes først, når den lukker.
-  taskPane.addEventListener('change', (e) => {
-    if (!e.target.classList.contains('bell-input')) return;
-    if (document.activeElement === e.target) e.target.dataset.pending = '1';
-    else bellChanged(e.target);
-  });
-  taskPane.addEventListener('focusout', (e) => {
-    if (e.target.classList?.contains('bell-input') && e.target.dataset.pending) {
-      delete e.target.dataset.pending; bellChanged(e.target);
     }
   });
   // Et tryk på opgavens tekst viser feltet til detaljer lige under.

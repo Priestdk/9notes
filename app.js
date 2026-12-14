@@ -300,7 +300,7 @@ function setFold(key, side, fold) {
 
 // Menuen på mobil har højst én sektion åben; på desktop kan flere være åbne.
 const oneSectionOpen = (side) => side && mobile.matches;
-const sectionKeys = () => ['pinned', ...liveSections().map((s) => s.id), 'none'];
+const sectionKeys = () => [...liveSections().map((s) => s.id), 'none'];
 
 function toggleSection(key, side) {
   const unfold = (side ? collapsedSide : collapsed).has(key);
@@ -370,21 +370,34 @@ function formatDate(ts) {
   return new Date(ts).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+// Hjerte: udfyldt = fastgjort, tomt = ikke fastgjort.
+const HEART = (filled) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.6 1.1 5 2.9 1.4-1.8 3-2.9 5-2.9 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+
+function pinHeart() {
+  const b = document.createElement('button');
+  b.className = 'pin-heart'; b.dataset.act = 'unpin';
+  b.title = txt('frigoer_tip'); b.setAttribute('aria-label', b.title);
+  b.innerHTML = HEART(true);
+  return b;
+}
+
 function noteItem(n, group, compact) {
   const [title = txt('ny_note'), ...rest] = textLines(n.html);
   const li = document.createElement('li');
-  li.className = n.id === currentId && (view === 'notes' || view === 'note') ? 'active' : '';
+  li.className = (n.id === currentId && (view === 'notes' || view === 'note') ? 'active' : '') + (n.pinned ? ' pinned-note' : '');
   li.dataset.id = n.id;
   li.dataset.group = group;
   if (compact) { // sidepanelet: kun titlen
     const t = document.createElement('span'); t.className = 'nav-name'; t.textContent = title;
     li.append(t);
+    if (n.pinned) li.append(pinHeart());
     return li;
   }
   const t = document.createElement('div'); t.className = 'note-title'; t.textContent = title;
   const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
   const d = document.createElement('div'); d.className = 'note-date'; d.textContent = formatDate(n.updatedAt);
   li.append(t, s, d);
+  if (n.pinned) li.append(pinHeart());
   return li;
 }
 
@@ -403,8 +416,10 @@ function sectionHeader(key, name, count, section, folded, active) {
   return li;
 }
 
-/* Notelisten: Fastgjort, brugerens sektioner og "Uden sektion". Uden sektioner og
- * fastgjorte noter vises en ren liste uden overskrifter. */
+/* Notelisten: fastgjorte noter øverst (uden overskrift, med hjerte), så brugerens
+ * sektioner og "Uden sektion". En fastgjort note beholder sin sektion: på sektionens
+ * egen side står den øverst, men under overskriften i listen står den ikke igen.
+ * Uden sektioner vises en ren liste uden overskrifter. */
 function renderNoteList() {
   buildNoteList($('noteList'), false);
   buildNoteList($('sideNotes'), true);
@@ -418,12 +433,13 @@ function buildNoteList(list, compact) {
   const sectionOf = (n) => (secIds.has(n.sectionId) ? n.sectionId : '');
   const pinned = items.filter((n) => n.pinned);
   const groups = [];
-  if (pinned.length) groups.push({ key: 'pinned', name: txt('fastgjort'), notes: pinned });
   for (const s of secs) groups.push({ key: s.id, section: s, name: s.name, notes: items.filter((n) => !n.pinned && sectionOf(n) === s.id) });
   const rest = items.filter((n) => !n.pinned && !sectionOf(n));
   const showHeaders = groups.length > 0;
   list.classList.toggle('grouped', showHeaders);
   groups.push({ key: '', name: txt(secs.length ? 'uden_sektion' : 'noter'), notes: rest });
+  // Sektionens egen side viser også dens fastgjorte noter, øverst.
+  const pinnedIn = (key) => pinned.filter((n) => sectionOf(n) === key);
   const group = (n) => (n.pinned ? 'pinned' : 'notes');
   // Notekolonnen kan vise én sektion alene, uden overskrifter.
   const filtered = !compact && view === 'notes' && sectionFilter !== null;
@@ -443,8 +459,8 @@ function buildNoteList(list, compact) {
   if (shown) {
     list.dataset.filter = shown.key;
     list.classList.remove('grouped');
-    for (const n of shown.notes) list.append(noteItem(n, group(n), false));
-    if (!shown.notes.length) list.insertAdjacentHTML('beforeend', `<li class="list-empty">${txt('ingen_noter_i_sektion')}</li>`);
+    for (const n of [...pinnedIn(shown.key), ...shown.notes]) list.append(noteItem(n, group(n), false));
+    if (!shown.notes.length && !pinnedIn(shown.key).length) list.insertAdjacentHTML('beforeend', `<li class="list-empty">${txt('ingen_noter_i_sektion')}</li>`);
     $('noteCount').textContent = items.length || '';
     return;
   }
@@ -454,6 +470,7 @@ function buildNoteList(list, compact) {
     const open = groups.map((g) => g.key || 'none').filter((k) => !foldSet.has(k));
     if (open.length > 1) { for (const k of open.slice(1)) foldSet.add(k); setFold(open[0], true, false); }
   }
+  for (const n of pinned) list.append(noteItem(n, 'pinned', compact));
   for (const g of groups) {
     const folded = foldSet.has(g.key || 'none');
     const active = compact && view === 'notes' && !mobile.matches && sectionFilter === g.key;
@@ -549,14 +566,22 @@ function updatePinButton() {
   updateArchiveButton(note);
   const b = $('pinNote');
   b.classList.toggle('on', !!note?.pinned);
-  b.textContent = txt(note?.pinned ? 'fastgjort' : 'fastgoer');
+  b.innerHTML = HEART(!!note?.pinned);
   b.title = txt(note?.pinned ? 'frigoer_tip' : 'fastgoer_tip');
+  b.setAttribute('aria-label', b.title);
+  b.setAttribute('aria-pressed', String(!!note?.pinned));
 }
 
 async function togglePin() {
   const note = notes.find((n) => n.id === currentId);
-  if (!note) return;
-  Object.assign(note, { pinned: !note.pinned, updatedAt: Date.now() });
+  if (note) await setPinned(note.id, !note.pinned);
+}
+
+// Fastgør eller løsn. Sektionen ændres aldrig, så noten står i sin sektion igen, når den løsnes.
+async function setPinned(id, on) {
+  const note = notes.find((n) => n.id === id);
+  if (!note || !!note.pinned === on) return;
+  Object.assign(note, { pinned: on, updatedAt: Date.now() });
   await save('notes', note);
   updatePinButton();
   renderNoteList();
@@ -1111,6 +1136,8 @@ function onEditorKeydown(e) {
 function onNoteListClick(e, alone) {
   const act = e.target.closest('[data-act]')?.dataset.act;
   const header = e.target.closest('.section-header');
+  // Hjertet løsner noten uden at åbne den.
+  if (act === 'unpin') { setPinned(e.target.closest('li[data-id]')?.dataset.id, false); return; }
   if (act === 'new-section') createSection();
   else if (header) {
     const key = header.dataset.key;

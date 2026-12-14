@@ -431,7 +431,11 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   margin: 0 -10px 14px; padding: 14px var(--space-4);
   background: var(--secondary-brown); color: var(--on-brown);
 }
-.brand img { background: var(--primary-white); border-radius: var(--radius-sm); padding: 2px; }
+/* Produktikonet i headeren: kun arket, ingen hvid ramme. Linjerne har bjælkens farve i begge temaer. */
+.brand-mark { flex: none; }
+.brand-mark .sheet { fill: #ffffff; }
+.brand-mark .fold { fill: #efe7df; }
+.brand-mark .line { fill: var(--secondary-brown); }
 .more-btn { color: var(--on-brown); }
 .more-btn:hover, .more-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .18); color: var(--on-brown); }
 .more-menu { color: var(--ink); }

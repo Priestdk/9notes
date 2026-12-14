@@ -1481,23 +1481,22 @@ async function pickReminder(id) {
   showReminderToast(at);
 }
 
-// Datoen i listen Påmindelser: ny dato, samme tid. Er tiden gået på den dato, spørges der om tid.
-async function changeReminderDate(id) {
+// Dato og tid i listen Påmindelser er rigtige dato- og tidsfelter, der ligger usynligt over
+// teksten, så et tryk åbner enhedens egen vælger direkte. En ny dato beholder tiden; er den
+// så gået (i dag), flyttes påmindelsen til næste hele time. En tid, der er gået, afvises.
+async function reminderFieldChanged(field) {
+  const id = field.closest('li')?.dataset.id;
   const t = tasks.find((x) => x.id === id);
-  if (!t) return;
-  const date = await askReminderDate(t);
-  if (!date) return;
-  let at = remindAtFor(date, reminderOf(t) ? timeValue(t.remindAt) : REMIND_TIME);
-  if (at <= Date.now()) at = await askReminderTime(t, date);
-  if (at) await setReminder(id, at);
-}
-
-// Tidspunktet i listen Påmindelser: samme dato, ny tid.
-async function changeReminderTime(id) {
-  const t = tasks.find((x) => x.id === id);
-  if (!reminderOf(t)) return;
-  const at = await askReminderTime(t, dateValue(t.remindAt));
-  if (at) await setReminder(id, at);
+  if (!reminderOf(t) || !field.value) return;
+  let at;
+  if (field.type === 'date') {
+    at = remindAtFor(field.value, timeValue(t.remindAt));
+    if (at <= Date.now()) { const h = new Date(); h.setHours(h.getHours() + 1, 0, 0, 0); at = h.getTime(); }
+  } else {
+    at = remindAtFor(dateValue(t.remindAt), field.value);
+    if (at <= Date.now()) { field.value = timeValue(t.remindAt); await ask(txt('tid_passeret'), { alert: true }); return; }
+  }
+  if (at !== t.remindAt) await setReminder(id, at);
 }
 
 // Kort besked efter en ny påmindelse; den forsvinder af sig selv.
@@ -1528,21 +1527,31 @@ const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" strok
 function renderReminders() {
   const ul = $('remindersList');
   ul.innerHTML = '';
-  const button = (act, cls, title, html) => {
-    const b = document.createElement('button');
-    b.dataset.act = act; b.className = cls; b.title = title; b.setAttribute('aria-label', b.title);
-    b.innerHTML = html;
-    return b;
+  const editable = (type, title, text, value, min) => {
+    const label = document.createElement('label');
+    label.className = 'reminder-edit'; label.title = title;
+    const span = document.createElement('span'); span.textContent = text;
+    const input = document.createElement('input');
+    input.type = type; input.value = value; input.className = 'reminder-input';
+    input.setAttribute('aria-label', title);
+    if (min) input.min = min;
+    label.append(span);
+    label.insertAdjacentHTML('beforeend', PEN);
+    label.append(input);
+    return label;
   };
-  const label = (text) => { const s = document.createElement('span'); s.textContent = text; return s.outerHTML; };
   for (const t of waitingTasks()) {
     const li = document.createElement('li'); li.className = 'reminder-item'; li.dataset.id = t.id;
     const name = document.createElement('div'); name.className = 'reminder-name'; name.textContent = t.text;
+    const remove = document.createElement('button');
+    remove.dataset.act = 'remove'; remove.className = 'reminder-remove';
+    remove.title = txt('fjern_paamindelse'); remove.setAttribute('aria-label', remove.title);
+    remove.innerHTML = TRASH;
     li.append(
       name,
-      button('date', 'reminder-edit', txt('skift_dato'), label(reminderDate(t.remindAt)) + PEN),
-      button('time', 'reminder-edit', txt('skift_tid'), label(txt('kl_tid', { tid: reminderTime(t.remindAt) })) + PEN),
-      button('remove', 'reminder-remove', txt('fjern_paamindelse'), TRASH),
+      editable('date', txt('skift_dato'), reminderDate(t.remindAt), dateValue(t.remindAt), dateValue(Date.now())),
+      editable('time', txt('skift_tid'), txt('kl_tid', { tid: reminderTime(t.remindAt) }), timeValue(t.remindAt)),
+      remove,
     );
     ul.append(li);
   }
@@ -1721,8 +1730,20 @@ function wireEvents() {
     const b = e.target.closest('button'); const id = b?.closest('li')?.dataset.id;
     if (!id) return;
     if (b.dataset.act === 'remove') setReminder(id, null);
-    else if (b.dataset.act === 'date') changeReminderDate(id);
-    else if (b.dataset.act === 'time') changeReminderTime(id);
+  });
+  // Med mus åbnes vælgeren med showPicker; på touch åbner et tryk på feltet den selv.
+  $('remindersList').addEventListener('click', (e) => {
+    if (e.target.classList.contains('reminder-input')) { try { e.target.showPicker(); } catch { /* åbner selv */ } }
+  });
+  // Mens vælgeren er åben på telefonen, har feltet fokus: så gemmes først, når den lukker,
+  // så listen ikke tegnes om under fingeren.
+  $('remindersList').addEventListener('change', (e) => {
+    if (!e.target.classList.contains('reminder-input')) return;
+    if (document.activeElement === e.target) e.target.dataset.pending = '1';
+    else reminderFieldChanged(e.target);
+  });
+  $('remindersList').addEventListener('focusout', (e) => {
+    if (e.target.dataset?.pending) { delete e.target.dataset.pending; reminderFieldChanged(e.target); }
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') remindersDue(); });
   $('themeNav').addEventListener('click', toggleTheme);

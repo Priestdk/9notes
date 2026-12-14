@@ -1287,9 +1287,8 @@ function fillTaskList(ul, items) {
     const add = document.createElement('button');
     add.className = 'task-action add-details'; add.title = txt('tilfoej_detaljer'); add.textContent = '≡';
     add.hidden = !!t.details;
-    const rm = document.createElement('button');
-    rm.className = 'task-action remove'; rm.title = txt('flyt_til_papirkurv'); rm.textContent = '×';
-    li.append(cb, body, remind, move, add, rm);
+    // Ingen slet-knap: opgaver slettes kun samlet med "Slet alle færdige".
+    li.append(cb, body, remind, move, add);
     ul.append(li);
   }
 }
@@ -1847,8 +1846,9 @@ function wireEvents() {
     if (e.target.type === 'checkbox') updateTask(id, { done: e.target.checked });
     else if (e.target.type === 'text') {
       const text = e.target.value.trim();
+      // En tom tekst sletter ikke opgaven; den gamle tekst sættes tilbage.
       if (text) updateTask(id, { text });
-      else moveToTrash('tasks', tasks.find((t) => t.id === id));
+      else e.target.value = tasks.find((t) => t.id === id)?.text ?? '';
     } else if (e.target.classList.contains('details')) {
       updateTask(id, { details: e.target.value.replace(/\s+$/, '') });
     }
@@ -1858,9 +1858,7 @@ function wireEvents() {
   });
   taskPane.addEventListener('click', (e) => {
     const li = e.target.closest('li');
-    if (e.target.classList.contains('remove')) {
-      moveToTrash('tasks', tasks.find((t) => t.id === li.dataset.id));
-    } else if (e.target.closest('.remind')) {
+    if (e.target.closest('.remind')) {
       pickReminderDate(li.dataset.id, e.target.closest('.remind'));
     } else if (e.target.closest('.move')) {
       const b = e.target.closest('.move');

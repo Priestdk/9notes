@@ -75,7 +75,7 @@ frigoer_tip;Knappen Fastgjort (værktøjstip);Frigør noten;Unpin the note
 slet;Knap;Slet;Delete
 annuller;Knap i spørgeboks;Annuller;Cancel
 ok;Knap i spørgeboks;OK;OK
-flyt_til_papirkurv;Værktøjstip på Slet og ×;Flyt til papirkurven;Move to trash
+flyt_til_papirkurv;Værktøjstip på Slet ved en note;Flyt til papirkurven;Move to trash
 ingen_note;Tom editor;Ingen note valgt. Tryk “+ Ny note”.;No note selected. Tap “+ New note”.
 liste_omdoeb_tip;Listens navn (værktøjstip);Klik for at omdøbe listen;Click to rename the list
 slet_liste;Knap på opgavelisten;Slet liste;Delete list

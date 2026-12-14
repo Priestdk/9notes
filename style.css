@@ -362,7 +362,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .reminder-item button:hover, .reminder-edit:hover { background: var(--surface-muted); }
   .reminder-remove:hover { color: var(--danger); }
 }
-.task-list .task-action.remind { display: inline-flex; align-items: center; }
+.task-list .task-action.remind { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
 #reminderToast { z-index: 25; }
 
 /* Tilbage- og menuknapper: kun på mobil. */

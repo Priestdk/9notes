@@ -81,7 +81,6 @@ slet_liste_tip;Værktøjstip;Flyt listen og dens opgaver til papirkurven;Move th
 tilfoej_opgave;Felt øverst i opgavelisten;Tilføj opgave og tryk Enter;Add a task and press Enter
 detaljer;Felt under en opgave;Detaljer;Details
 paamindelse;Klokken ved opgave og titel på notifikationen;Påmindelse;Reminder
-paamindelse_dato;Overskrift i dialogens første trin, hvor datoen vælges;Dato for påmindelse;Reminder date
 faerdige;Overskrift over færdige opgaver;Færdige;Done
 slet_alle_faerdige;Knap ved færdige opgaver;Slet alle færdige;Delete all done
 slet_faerdige_spoerg_1;Bekræftelse ved én opgave;Slet 1 færdig opgave? Den kan gendannes fra papirkurven.;Delete 1 done task? It can be restored from the trash.
@@ -93,7 +92,6 @@ ingen_andre_lister;Dæmpet flyt-ikon (værktøjstip);Ingen andre lister at flytt
 flyt_til;Overskrift i menuen til at flytte en opgave;Flyt til;Move to
 flyttet_til;Besked efter en flytning. {navn} er listens navn;Flyttet til {navn};Moved to {navn}
 skift_tid;Hjælpetekst på tidspunktet i listen Påmindelser;Skift tid;Change time
-paamindelse_tid;Overskrift i dialogens andet trin, hvor tidspunktet vælges;Tidspunkt for påmindelse;Reminder time
 paamindelse_tidspunkt;Dato og tid for en påmindelse. {dato} og {tid} udfyldes;{dato} kl. {tid};{dato} at {tid}
 kl_tid;Tidspunktet i listen Påmindelser. {tid} er klokkeslættet;kl. {tid};{tid}
 paamindelse_sat;Besked efter en ny påmindelse. {tidspunkt} er dato og tid;Påmindelse {tidspunkt};Reminder {tidspunkt}

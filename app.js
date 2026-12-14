@@ -1300,9 +1300,16 @@ function fillTaskList(ul, items) {
     details.className = 'details'; details.placeholder = txt('detaljer'); details.rows = 1;
     details.value = t.details || ''; details.hidden = !t.details;
     body.append(text, details);
-    const remind = document.createElement('button');
-    remind.className = 'task-action remind'; remind.title = txt('paamindelse'); remind.setAttribute('aria-label', txt('paamindelse'));
+    // Klokken: et usynligt dato- og tidsfelt ligger over ikonet, så et tryk åbner enhedens
+    // egen vælger direkte, med i morgen kl. 8.00 valgt på forhånd.
+    const remind = document.createElement('label');
+    remind.className = 'task-action remind'; remind.title = txt('paamindelse');
     remind.innerHTML = BELL;
+    const when = document.createElement('input');
+    when.type = 'datetime-local'; when.className = 'reminder-input bell-input';
+    when.setAttribute('aria-label', txt('paamindelse'));
+    when.value = bellValue(t);
+    remind.append(when);
     remind.hidden = t.done;
     // Flyt til en anden liste; dæmpet og uden virkning, når der ikke er andre lister.
     const others = liveLists().some((l) => l.id !== t.listId);
@@ -1442,41 +1449,20 @@ function askPermissionForPush() {
 
 const reminderOf = (t) => (t?.remindAt > Date.now() ? t.remindAt : null);
 
-async function askReminderDate(t) {
+// Forslaget i klokkens felt: opgavens påmindelse, ellers i morgen kl. 8.00.
+function bellValue(t) {
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-  const today = dateValue(Date.now());
-  const date = await ask(txt('paamindelse_dato'), {
-    input: dateValue(reminderOf(t) ?? tomorrow.getTime()), type: 'date', min: today,
-  });
-  if (!date) return null;
-  return date < today ? today : date;
+  return reminderOf(t) ? `${dateValue(t.remindAt)}T${timeValue(t.remindAt)}`
+    : `${dateValue(tomorrow.getTime())}T${REMIND_TIME}`;
 }
 
-// Tidstrinnet foreslår opgavens nuværende tid, ellers kl. 8.00, ellers næste hele time,
-// hvis kl. 8.00 allerede er gået på dagen. Et tidspunkt, der er gået, afvises.
-async function askReminderTime(t, date) {
-  const nextHour = new Date(); nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
-  let suggestion = reminderOf(t) ? timeValue(t.remindAt) : REMIND_TIME;
-  if (remindAtFor(date, suggestion) <= Date.now()) suggestion = timeValue(nextHour.getTime());
-  for (;;) {
-    const time = await ask(txt('paamindelse_tid'), { input: suggestion, type: 'time' });
-    if (!time) return null;
-    const at = remindAtFor(date, time);
-    if (at > Date.now()) return at;
-    await ask(txt('tid_passeret'), { alert: true });
-    suggestion = time;
-  }
-}
-
-// Klokken på en opgave: dato, så tid.
-async function pickReminder(id) {
-  askPermissionForPush();
+async function bellChanged(field) {
+  const id = field.closest('li')?.dataset.id;
   const t = tasks.find((x) => x.id === id);
-  if (!t) return;
-  const date = await askReminderDate(t);
-  if (!date) return;
-  const at = await askReminderTime(t, date);
-  if (!at) return;
+  if (!t || !field.value) return;
+  const [date, time] = field.value.split('T');
+  const at = remindAtFor(date, time);
+  if (at <= Date.now()) { field.value = bellValue(t); await ask(txt('tid_passeret'), { alert: true }); return; }
   await setReminder(id, at);
   showReminderToast(at);
 }
@@ -1909,11 +1895,28 @@ function wireEvents() {
   });
   taskPane.addEventListener('click', (e) => {
     const li = e.target.closest('li');
-    if (e.target.closest('.remind')) {
-      pickReminder(li.dataset.id);
+    if (e.target.classList.contains('bell-input')) {
+      e.target.value = bellValue(tasks.find((t) => t.id === li.dataset.id));
+      try { e.target.showPicker(); } catch { /* på touch åbner feltet selv */ }
     } else if (e.target.closest('.move')) {
       const b = e.target.closest('.move');
       if (!b.classList.contains('disabled')) openMoveMenu(li.dataset.id, b);
+    }
+  });
+  taskPane.addEventListener('pointerdown', (e) => {
+    if (!e.target.classList.contains('bell-input')) return;
+    askPermissionForPush();
+    e.target.value = bellValue(tasks.find((t) => t.id === e.target.closest('li').dataset.id));
+  });
+  // Mens vælgeren er åben på telefonen, har feltet fokus: så gemmes først, når den lukker.
+  taskPane.addEventListener('change', (e) => {
+    if (!e.target.classList.contains('bell-input')) return;
+    if (document.activeElement === e.target) e.target.dataset.pending = '1';
+    else bellChanged(e.target);
+  });
+  taskPane.addEventListener('focusout', (e) => {
+    if (e.target.classList?.contains('bell-input') && e.target.dataset.pending) {
+      delete e.target.dataset.pending; bellChanged(e.target);
     }
   });
   // Et tryk på opgavens tekst viser feltet til detaljer lige under.

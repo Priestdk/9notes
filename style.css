@@ -277,7 +277,8 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
   font: inherit; font-size: 13px; color: var(--ink-muted);
 }
 .task-list .task-action { border: 0; background: none; color: var(--secondary-grey); font-size: 16px; padding: 2px var(--space-1); visibility: hidden; }
-.task-list .task-action:hover { color: var(--ink); }
+/* Kun på skærme med mus: på touch bliver :hover hængende efter et tryk */
+@media (hover: hover) { .task-list .task-action:hover { color: var(--ink); } }
 .task-list li:hover .task-action, .task-list li:focus-within .task-action { visibility: visible; }
 #doneTasks input[type=text] { text-decoration: line-through; color: var(--ink-muted); }
 #doneSection { padding: var(--space-4) 0 0; }
@@ -342,13 +343,22 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .trash-item button { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) 10px; }
 .trash-item button:hover { background: var(--surface-muted); }
 .trash-item .danger { color: var(--danger); }
-/* Påmindelser: stille knapper i rækkerne */
-.reminder-item button { border: 0; background: none; color: var(--ink); font-weight: 500; }
-.reminder-item button:hover { background: var(--line); }
+/* Påmindelser: navn, dato og tid (tryk for at rette, med en lille pen) og papirkurv */
+.reminder-item { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
+.reminder-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reminder-item button {
+  display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; font: inherit;
+  padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); cursor: pointer; white-space: nowrap;
+}
+.reminder-edit { color: var(--ink); }
+.reminder-edit svg { color: var(--secondary-grey); flex: none; }
+.reminder-remove { color: var(--secondary-grey); }
+@media (hover: hover) {
+  .reminder-item button:hover { background: var(--surface-muted); }
+  .reminder-remove:hover { color: var(--danger); }
+}
 .task-list .task-action.remind { display: inline-flex; align-items: center; }
-/* Datovælgeren er usynlig og åbnes med showPicker; uden showPicker vises den som et lille felt. */
-.remind-picker { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
-.remind-picker.shown { width: auto; height: auto; opacity: 1; pointer-events: auto; z-index: 30; border: 1px solid var(--focus); border-radius: var(--radius-lg); padding: var(--space-1) var(--space-2); background: var(--surface); color: var(--ink); left: 50% !important; top: 30% !important; transform: translateX(-50%); }
+#reminderToast { z-index: 25; }
 
 /* Tilbage- og menuknapper: kun på mobil. */
 .back-btn {
@@ -486,28 +496,12 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .ask-buttons .ask-ok.danger, .ask-buttons .ask-ok.danger:hover { background: none; border-color: var(--line); color: var(--danger); }
 .ask-buttons .ask-ok.danger:hover { background: var(--surface-muted); }
 
-/* Besked efter en ny påmindelse: som opdateringsbeskeden, men med knappen "Skift tid" */
-.reminder-toast {
-  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 25;
-  display: flex; align-items: center; gap: var(--space-2); padding: 4px 4px 4px 14px; border-radius: 999px;
-  background: var(--secondary-brown-light); color: var(--secondary-brown-dark); font-size: 13px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .15); white-space: nowrap;
-}
-.reminder-toast[hidden] { display: none; }
-.reminder-toast button {
-  border: 0; border-radius: 999px; padding: 4px 12px; font: inherit; font-weight: 600; cursor: pointer;
-  background: var(--secondary-brown); color: var(--on-brown);
-}
-.reminder-toast button:hover { background: var(--secondary-brown-dark); }
-@media (max-width: 700px) {
-  .reminder-toast { top: auto; bottom: 88px; max-width: calc(100% - 2 * var(--space-4)); }
-  .reminder-toast button { padding: 8px 14px; }
 }
 
 /* Flyt opgave: ikon i rækken og menu med de andre lister */
 .task-list .task-action.move { display: inline-flex; align-items: center; }
 .task-list .task-action.move.disabled { opacity: .35; cursor: default; }
-.task-list .task-action.move.disabled:hover { color: var(--secondary-grey); }
+@media (hover: hover) { .task-list .task-action.move.disabled:hover { color: var(--secondary-grey); } }
 .move-menu { position: fixed; top: 0; left: 0; right: auto; z-index: 30; max-height: 60vh; overflow-y: auto; }
 .move-menu .move-title { padding: 6px var(--space-2) 2px; font-size: 13px; line-height: 18px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
 .move-menu .nav-item { width: 100%; }

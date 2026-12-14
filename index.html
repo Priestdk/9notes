@@ -118,10 +118,6 @@
     <p id="remindersEmpty" class="trash-empty" data-t="ingen_paamindelser"></p>
     <ul id="remindersList" class="trash-list"></ul>
   </main>
-  <!-- Datovælger til påmindelser (åbnes med showPicker) -->
-  <input type="date" id="remindPicker" class="remind-picker" data-t-aria="paamindelse_dato" tabindex="-1">
-  <!-- Tidsvælger til påmindelser: kl. 8.00 er sat på forhånd, så den åbnes kun, hvis man vil -->
-  <input type="time" id="timePicker" class="remind-picker" data-t-aria="paamindelse_tid" tabindex="-1">
   <!-- Menu til at flytte en opgave til en anden liste -->
   <div class="more-menu move-menu" id="moveMenu" role="menu" hidden>
     <div class="move-title" data-t="flyt_til"></div>
@@ -129,8 +125,8 @@
   </div>
   <!-- Kort besked, fx efter en flytning; forsvinder af sig selv -->
   <div id="infoToast" class="update-banner" role="status" hidden></div>
-  <!-- Besked efter en ny påmindelse, med genvej til at skifte tid -->
-  <div id="reminderToast" class="reminder-toast" role="status" hidden><span id="reminderToastText"></span><button id="reminderToastBtn" data-t="skift_tid"></button></div>
+  <!-- Kort besked efter en ny påmindelse -->
+  <div id="reminderToast" class="update-banner" role="status" hidden></div>
 
   <!-- Papirkurv -->
   <main class="trash-pane" id="trashPane" hidden>

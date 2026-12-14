@@ -1566,6 +1566,8 @@ function formatReminder(ms) {
 }
 
 const PEN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+// Fjern påmindelse: klokken med en streg over, så det ikke ligner, at opgaven slettes.
+const BELL_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg>';
 const TRASH = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 
 function renderReminders() {
@@ -1587,7 +1589,7 @@ function renderReminders() {
     const remove = document.createElement('button');
     remove.dataset.act = 'remove'; remove.className = 'reminder-remove';
     remove.title = txt('fjern_paamindelse'); remove.setAttribute('aria-label', remove.title);
-    remove.innerHTML = TRASH;
+    remove.innerHTML = BELL_OFF;
     li.append(
       name,
       editable(txt('skift_paamindelse'), formatReminder(t.remindAt)),

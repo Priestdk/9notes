@@ -53,6 +53,8 @@ test('tekster.csv dækker alle nøgler, koden bruger, på alle sprog', () => {
   for (const m of code.matchAll(/\btxt\(([^)]*)\)/g)) for (const k of m[1].matchAll(/'([^']+)'/g)) used.add(k[1]);
   for (const m of code.matchAll(/\btxt\.count\('([^']+)'/g)) { used.add(`${m[1]}_1`); used.add(`${m[1]}_n`); }
   for (const m of code.matchAll(/\btxt\.all\('([^']+)'/g)) used.add(m[1]);
+  // ask(..., { okKey: 'slet' }): knappens tekstnøgle gives som streng.
+  for (const m of code.matchAll(/\bokKey: '([^']+)'/g)) used.add(m[1]);
   const missing = [...used].filter((k) => !tab.rows[k]);
   assert.deepStrictEqual(missing, []);
   const untranslated = Object.entries(tab.rows).flatMap(([k, r]) => tab.langs.filter((l) => !r[l]).map((l) => `${k}:${l}`));

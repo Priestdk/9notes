@@ -66,14 +66,14 @@ tabel_slet;Knap i en tabel;Slet tabel;Delete table
 tabel_slet_tip;Værktøjstip;Slet hele tabellen;Delete the whole table
 arkiver;Skærmlæsertekst på arkiv-ikonet på noten;Arkivér;Archive
 arkiver_tip;Knappen Arkivér (værktøjstip);Arkivér: noten forsvinder fra listerne, men slettes ikke;Archive: the note leaves the lists but is not deleted
-hent_tilbage;Skærmlæsertekst på arkiv-ikonet på en arkiveret note;Hent tilbage;Unarchive
+hent_tilbage;Skærmlæsertekst på arkiv-ikonet (på noten og i Arkiv);Hent tilbage;Unarchive
 hent_tilbage_tip;Værktøjstip;Hent noten tilbage fra arkivet;Bring the note back from the archive
 fastgoer_tip;Det tomme hjerte på noten (værktøjstip);Fastgør noten øverst i listen;Pin the note to the top of the list
 frigoer_tip;Det udfyldte hjerte på noten og i listen (værktøjstip);Frigør noten;Unpin the note
-slet;Knap;Slet;Delete
+slet;OK-knap i bekræftelser;Slet;Delete
 annuller;Knap i spørgeboks;Annuller;Cancel
 ok;Knap i spørgeboks;OK;OK
-flyt_til_papirkurv;Værktøjstip og skærmlæsertekst på papirkurven ved en note;Flyt til papirkurven;Move to trash
+flyt_til_papirkurv;Værktøjstip og skærmlæsertekst på papirkurven ved en note og i Arkiv;Flyt til papirkurven;Move to trash
 ingen_note;Tom editor;Ingen note valgt. Tryk “+ Ny note”.;No note selected. Tap “+ New note”.
 liste_omdoeb_tip;Listens navn (værktøjstip);Klik for at omdøbe listen;Click to rename the list
 slet_liste;Knap på opgavelisten;Slet liste;Delete list
@@ -106,8 +106,8 @@ opgaver_antal_n;Under en liste i papirkurven. {n} er antallet;{n} opgaver;{n} ta
 fra_liste;Under en opgave i papirkurven. {liste} er listens navn;fra {liste};from {liste}
 slettet_liste;Bruges i fra_liste, når listen er væk;en slettet liste;a deleted list
 slettet_dato;I papirkurven. {dato} er datoen;slettet {dato};deleted {dato}
-gendan;Knap i papirkurven;Gendan;Restore
-slet_permanent;Knap i papirkurven;Slet permanent;Delete permanently
+gendan;Værktøjstip og skærmlæsertekst på gendan-ikonet i papirkurven;Gendan;Restore
+slet_permanent;Værktøjstip og skærmlæsertekst på papirkurven i papirkurven;Slet permanent;Delete permanently
 slet_permanent_spoerg;Bekræftelse;Slet permanent? Det kan ikke fortrydes.;Delete permanently? This cannot be undone.
 toem_spoerg_1;Bekræftelse ved ét element;Slet 1 element permanent? Det kan ikke fortrydes.;Permanently delete 1 item? This cannot be undone.
 toem_spoerg_n;Bekræftelse ved flere. {n} er antallet;Slet {n} elementer permanent? Det kan ikke fortrydes.;Permanently delete {n} items? This cannot be undone.

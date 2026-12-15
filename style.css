@@ -521,7 +521,10 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 }
 
 /* Flyt opgave: ikon i rækken og menu med de andre lister */
-.task-list .task-action.move { display: inline-flex; align-items: center; }
+.task-list .task-action.move, .task-list .task-action.link { display: inline-flex; align-items: center; }
+.task-list .task-action.link[hidden] { display: none; }
+/* Webadresser i noter: understreget i cognac; et tryk åbner dem i browseren. */
+.editor a { color: var(--secondary-brown-dark); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .task-list .task-action.move.disabled { opacity: .35; cursor: default; }
 @media (hover: hover) { .task-list .task-action.move.disabled:hover { color: var(--secondary-grey); } }
 .move-menu { position: fixed; top: 0; left: 0; right: auto; z-index: 30; max-height: 60vh; overflow-y: auto; }

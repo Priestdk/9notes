@@ -129,3 +129,5 @@ forrige_maaned;Pil i kalenderen (værktøjstip);Forrige måned;Previous month
 naeste_maaned;Pil i kalenderen (værktøjstip);Næste måned;Next month
 andet_tidspunkt;Foran feltet med et andet tidspunkt i vælgeren;Andet:;Other:
 saet_paamindelse;Knap i vælgeren til påmindelser;Sæt påmindelse;Set reminder
+aabn_link;Link-ikonet ved en opgave med en webadresse (skærmlæser);Åbn link;Open link
+aabn_link_tip;Værktøjstip på et link i en note og på link-ikonet ved en opgave;Åbn {url};Open {url}

@@ -492,6 +492,7 @@ function openNote(id) {
   const note = notes.find((n) => n.id === id);
   editor.innerHTML = note ? cleanHtml(note.html) : '';
   fixNestedBlocks(); // vises rigtigt; gemmes først, når noten rettes
+  linkifyEditor();
   editor.hidden = !note;
   updatePinButton();
   $('toolbar').hidden = !note;
@@ -531,10 +532,46 @@ function cleanHtml(html) {
   const div = document.createElement('div');
   div.innerHTML = html;
   stripStyles(div);
-  div.querySelectorAll('span, font').forEach((el) => el.replaceWith(...el.childNodes));
+  // Links gemmes ikke i noten; de findes igen, når noten vises (se linkifyEditor).
+  div.querySelectorAll('span, font, a').forEach((el) => el.replaceWith(...el.childNodes));
   // HTML-parseren lukker selv <p> før lister og overskrifter; tomme rester fjernes.
   div.querySelectorAll('p').forEach((p) => { if (!p.textContent && !p.querySelector('br')) p.remove(); });
   return div.innerHTML;
+}
+
+/* Webadresser i noten vises som links, der åbner i browseren. De laves kun i visningen:
+ * noten gemmes som ren tekst. Teksten, markøren står i, røres ikke, før man går videre. */
+function linkifyEditor() {
+  const sel = document.getSelection();
+  const busy = document.activeElement === editor && sel.rangeCount ? sel.focusNode : null;
+  // Et link, hvis tekst er rettet, får ny adresse eller bliver til tekst igen.
+  editor.querySelectorAll('a').forEach((a) => {
+    if (a.contains(busy)) return;
+    const l = Links.find(a.textContent);
+    if (l.length === 1 && l[0].start === 0 && l[0].end === a.textContent.length) a.href = l[0].href;
+    else a.replaceWith(...a.childNodes);
+  });
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    if (n !== busy && !n.parentElement.closest('a') && Links.find(n.data).length) nodes.push(n);
+  }
+  for (const n of nodes) {
+    const frag = document.createDocumentFragment();
+    let at = 0;
+    for (const l of Links.find(n.data)) {
+      if (l.start > at) frag.append(n.data.slice(at, l.start));
+      const a = document.createElement('a');
+      a.href = l.href; a.target = '_blank'; a.rel = 'noopener';
+      a.title = txt('aabn_link_tip', { url: l.href });
+      a.textContent = n.data.slice(l.start, l.end);
+      frag.append(a);
+      at = l.end;
+    }
+    if (at < n.data.length) frag.append(n.data.slice(at));
+    n.replaceWith(frag);
+  }
 }
 
 let saveTimer = null;
@@ -550,7 +587,7 @@ function scheduleSave() {
   note.order = note.updatedAt; // en rettet note hopper op øverst
   clearTimeout(saveTimer);
   pendingNote = note;
-  saveTimer = setTimeout(() => { flushSave(); renderNoteList(); }, 300);
+  saveTimer = setTimeout(() => { flushSave(); renderNoteList(); linkifyEditor(); }, 300);
 }
 
 // Gemmer en ventende note med det samme (fx før en automatisk opdatering).
@@ -1305,6 +1342,11 @@ function fillTaskList(ul, items) {
     details.className = 'details'; details.placeholder = txt('detaljer'); details.rows = 1;
     details.value = t.details || ''; details.hidden = !t.details;
     body.append(text, details);
+    // Står der en webadresse i opgaven eller detaljerne, åbner link-ikonet den.
+    const link = document.createElement('button');
+    link.className = 'task-action link';
+    link.innerHTML = LINK_ICON;
+    updateTaskLink(link, t.text, t.details);
     // Klokken åbner appens egen vælger med dato og tid (i morgen kl. 8.00 valgt på forhånd).
     const remind = document.createElement('button');
     remind.className = 'task-action remind'; remind.title = txt('paamindelse');
@@ -1320,9 +1362,17 @@ function fillTaskList(ul, items) {
     move.setAttribute('aria-disabled', String(!others));
     move.innerHTML = MOVE_ICON;
     // Ingen slet-knap: opgaver slettes kun samlet med "Slet alle færdige".
-    li.append(cb, body, remind, move);
+    li.append(cb, body, link, remind, move);
     ul.append(li);
   }
+}
+
+function updateTaskLink(button, text, details) {
+  const href = Links.first(`${text}\n${details || ''}`);
+  button.hidden = !href;
+  button.dataset.href = href || '';
+  button.title = href ? txt('aabn_link_tip', { url: href }) : '';
+  button.setAttribute('aria-label', txt('aabn_link'));
 }
 
 // Alle færdige opgaver i listen går i papirkurven på én gang og kan gendannes derfra.
@@ -1357,6 +1407,7 @@ async function updateTask(id, changes, { rerender = true } = {}) {
 const REMIND_TIME = '08:00'; // standardtidspunkt, når man kun vælger en dato
 const BELL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
 
+const LINK_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>';
 const MOVE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="M8 13h7"/><path d="m12 10 3 3-3 3"/></svg>';
 
 /* ---------- Flyt opgave ----------
@@ -1856,6 +1907,13 @@ function wireEvents() {
 
 
   editor.addEventListener('input', scheduleSave);
+  // Et tryk på et link åbner adressen i browseren.
+  editor.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]');
+    if (!a || !editor.contains(a)) return;
+    e.preventDefault();
+    window.open(a.href, '_blank', 'noopener');
+  });
   // Indsæt altid som ren tekst, så kun de tilladte formater findes i noterne.
   editor.addEventListener('paste', (e) => {
     e.preventDefault();
@@ -1944,12 +2002,20 @@ function wireEvents() {
       updateTask(id, { details: e.target.value.replace(/\s+$/, '') }, { rerender: false });
     }
   });
+  // Link-ikonet følger med, mens man skriver.
+  taskPane.addEventListener('input', (e) => {
+    const li = e.target.closest('.task-list li');
+    const b = li?.querySelector('.link');
+    if (b) updateTaskLink(b, li.querySelector('input[type=text]').value, li.querySelector('.details').value);
+  });
   taskPane.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.type === 'text' && e.target.closest('.task-list')) e.target.blur();
   });
   taskPane.addEventListener('click', (e) => {
     const li = e.target.closest('li');
-    if (e.target.closest('.remind')) {
+    if (e.target.closest('.link')) {
+      window.open(e.target.closest('.link').dataset.href, '_blank', 'noopener');
+    } else if (e.target.closest('.remind')) {
       askPermissionForPush();
       openReminderPicker(li.dataset.id);
     } else if (e.target.closest('.move')) {
@@ -2013,6 +2079,7 @@ function refreshOpenNote() {
   if (note.deleted || note.trashedAt) { openNote(liveNotes()[0]?.id ?? null); return; }
   const html = cleanHtml(note.html);
   if (html !== cleanHtml(editor.innerHTML)) { editor.innerHTML = html; fixNestedBlocks(); }
+  linkifyEditor();
   updatePinButton();
 }
 
@@ -2036,7 +2103,7 @@ window.nineApp = { getAll, applyRemote };
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);

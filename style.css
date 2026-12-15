@@ -276,10 +276,9 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
   border: 0; outline: none; background: none; padding: 0 var(--space-1) var(--space-1);
   font: inherit; font-size: 13px; color: var(--ink-muted);
 }
-.task-list .task-action { border: 0; background: none; color: var(--secondary-grey); font-size: 16px; padding: 2px var(--space-1); visibility: hidden; }
+.task-list .task-action { border: 0; background: none; color: var(--secondary-grey); font-size: 16px; padding: 2px var(--space-1); }
 /* Kun på skærme med mus: på touch bliver :hover hængende efter et tryk */
 @media (hover: hover) { .task-list .task-action:hover { color: var(--ink); } }
-.task-list li:hover .task-action, .task-list li:focus-within .task-action { visibility: visible; }
 #doneTasks input[type=text] { text-decoration: line-through; color: var(--ink-muted); }
 #doneSection { padding: var(--space-4) 0 0; }
 #doneSection summary { padding: 0 var(--space-4) 6px; color: var(--ink-muted); cursor: pointer; }
@@ -426,11 +425,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .editor { padding: var(--space-4); }
   .nav-item, .nav-add, .side-notes li[data-id], .list-peek li { padding-top: 10px; padding-bottom: 10px; }
   #taskForm { padding: var(--space-2) var(--space-4) var(--space-4); }
-}
-
-/* Berøringsskærme har ingen hover: vis opgavernes knapper hele tiden. */
-@media (hover: none) {
-  .task-list .task-action { visibility: visible; }
 }
 
 /* Mobil: rund "Ny note"-knap nederst til højre på startskærmen og notelisten. */

@@ -1636,7 +1636,15 @@ function renderReminders() {
   };
   for (const t of waitingTasks()) {
     const li = document.createElement('li'); li.className = 'reminder-item'; li.dataset.id = t.id;
-    const name = document.createElement('div'); name.className = 'reminder-name'; name.textContent = t.text;
+    // Opgavens navn med listen, den hører til, i dæmpet skrift under.
+    const name = document.createElement('div'); name.className = 'reminder-text';
+    const title = document.createElement('div'); title.className = 'reminder-name'; title.textContent = t.text;
+    name.append(title);
+    const list = lists.find((l) => l.id === t.listId);
+    if (list) {
+      const from = document.createElement('div'); from.className = 'reminder-list'; from.textContent = list.name;
+      name.append(from);
+    }
     const remove = document.createElement('button');
     remove.dataset.act = 'remove'; remove.className = 'reminder-remove';
     remove.title = txt('fjern_paamindelse'); remove.setAttribute('aria-label', remove.title);

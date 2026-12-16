@@ -345,8 +345,11 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .trash-item .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--ink-muted); }
 .trash-item .icon-btn.danger { color: var(--danger); }
 /* Påmindelser: navn, dato og tid (tryk for at rette, med en lille pen) og papirkurv */
-.reminder-item { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
-.reminder-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reminder-item { display: flex; align-items: center; gap: var(--space-1); padding: 12px var(--space-4); border-bottom: 1px solid var(--line); }
+.reminder-text { flex: 1; min-width: 0; }
+.reminder-name, .reminder-list { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Listen, opgaven kommer fra, i dæmpet skrift under navnet. */
+.reminder-list { color: var(--ink-muted); font-size: 13px; line-height: 18px; margin-top: 2px; }
 .reminder-item button {
   display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; font: inherit;
   padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); cursor: pointer; white-space: nowrap;

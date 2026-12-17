@@ -6,14 +6,16 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { opretOpgave, visOpgaver, markerFaerdig, OpgaveFejl } from './opgaver.js';
-import { opretNote, visNoter } from './noter.js';
+import { opretNote, visNoter, laesNote, tilfoejTilNote } from './noter.js';
 
 const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver.
 Opgaver er korte gøremål i opgavelister, som kan markeres som færdige. Angives ingen liste, havner en ny opgave i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 En opgave har kun en tekst, valgfri detaljer og en liste. Der er ingen frist eller dato, så skriv en frist ind i teksten.
 Brug vis_opgaver for at se listernes navne og opgavernes id'er, før en opgave markeres som færdig.
 Noter er længere tekster til at læse og skrive i, fx referater, idéer og opskrifter. De kan ikke markeres som færdige. Brug opret_note til noget, der skal gemmes og læses, og opret_opgave til noget, der skal gøres.
-En note har intet titelfelt: appen viser notens første linje som titel. Brug vis_noter for at se, hvilke noter der allerede findes.`;
+En note har intet titelfelt: appen viser notens første linje som titel. Brug vis_noter for at se, hvilke noter der allerede findes.
+Brug laes_note for at læse en hel note. Brug tilfoej_til_note for at skrive videre i en eksisterende note, fx en logbog eller en indkøbsliste, i stedet for at oprette en ny. Den tilføjer kun: det, der står i noten i forvejen, ændres ikke. Som standard kommer det nye lige under titlen; med placering "bund" kommer det sidst.
+Broen kan ikke rette eller slette tekst i en note. Arkiverede noter og noter i papirkurven kan hverken læses eller ændres.`;
 
 export function buildServer(db, uid) {
   const server = new McpServer({ name: '9notes', version: '1.0.0' }, { instructions: INSTRUKTIONER });
@@ -70,6 +72,29 @@ export function buildServer(db, uid) {
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, (args) => svar(() => visNoter(db, uid, args)));
+
+  server.registerTool('laes_note', {
+    title: 'Læs note i 9Notes',
+    description: 'Viser hele teksten i én note i 9Notes. Hver linje er et afsnit, og punkter starter med "- ". '
+      + 'Formatering, tabeller og billeder vises som ren tekst eller udelades. Find id\'et med vis_noter først.',
+    inputSchema: {
+      id: z.string().max(128).describe('Notens id fra vis_noter.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => svar(() => laesNote(db, uid, args)));
+
+  server.registerTool('tilfoej_til_note', {
+    title: 'Tilføj til note i 9Notes',
+    description: 'Tilføjer tekst til en eksisterende note i 9Notes uden at ændre det, der står i forvejen. '
+      + 'Som standard kommer teksten lige under notens titel (første linje); med placering "bund" kommer den sidst. '
+      + 'Ændringen dukker op på alle Dennis\' enheder inden for få sekunder. Find id\'et med vis_noter først.',
+    inputSchema: {
+      id: z.string().max(128).describe('Notens id fra vis_noter.'),
+      indhold: z.string().max(20000).describe('Teksten, der tilføjes. Hver linje bliver et afsnit; linjer, der starter med "- ", bliver punkter.'),
+      placering: z.enum(['top', 'bund']).optional().describe('"top" (standard) lige under titlen eller "bund" sidst i noten.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (args) => svar(() => tilfoejTilNote(db, uid, args)));
 
   return server;
 }

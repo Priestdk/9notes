@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore, DocumentSnapshot, QuerySnapshot, DocumentReference } from 'firebase-admin/firestore';
+import { getFirestore, DocumentSnapshot, QuerySnapshot, DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -20,6 +20,9 @@ test('broen bruger kun metoder, som firebase-admin har', () => {
   assert.equal(typeof Object.getOwnPropertyDescriptor(DocumentSnapshot.prototype, 'exists').get, 'function');
   assert.equal(typeof DocumentSnapshot.prototype.data, 'function');
   assert.equal(typeof Object.getOwnPropertyDescriptor(QuerySnapshot.prototype, 'docs').get, 'function');
+  // tilfoej_til_note skriver i en transaktion.
+  assert.equal(typeof Firestore.prototype.runTransaction, 'function');
+  for (const m of ['get', 'update']) assert.equal(typeof Transaction.prototype[m], 'function', m);
 });
 
 test('index.js: region, hemmeligheder og offentlig adgang er sat op', async () => {
@@ -45,7 +48,7 @@ test('index.js: region, hemmeligheder og offentlig adgang er sat op', async () =
   try {
     const client = new Client({ name: 'test', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/${KEY}/mcp`)));
-    assert.equal((await client.listTools()).tools.length, 5);
+    assert.equal((await client.listTools()).tools.length, 7);
     await client.close();
     assert.equal((await fetch(`${base}/forkert/mcp`, { method: 'POST' })).status, 404);
   } finally {

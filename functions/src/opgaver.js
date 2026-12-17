@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 
 const STANDARDLISTE = 'Opgaver';
-const GYLDIGT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export const GYLDIGT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 // Samme regler som i app.js.
 export const isLive = (r) => !r.deleted && !r.trashedAt;

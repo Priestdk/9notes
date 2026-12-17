@@ -9,8 +9,10 @@ Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud F
 - `marker_faerdig(id)` markerer en opgave som færdig.
 - `opret_note(indhold, titel?)` opretter en note. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
 - `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag. Arkiverede noter og noter i papirkurven vises ikke.
+- `laes_note(id)` viser id, titel og hele notens tekst. Hver linje er et afsnit, og punkter starter med "- ".
+- `tilfoej_til_note(id, indhold, placering?)` tilføjer tekst til en note. `top` (standard) sætter den lige under titlen, `bund` sidst i noten. Teksten omsættes som i `opret_note`. Den gamle HTML bevares tegn for tegn, også formatering, tabeller og billeder: den skæres kun over ét sted. Det sker i en Firestore-transaktion, der kun skriver `html` og `updatedAt`, så `sync.js` henter ændringen på alle enheder. Bliver noten større end Firestores grænse på 1 MiB pr. dokument, afvises tilføjelsen, og noten er uændret.
 
-Broen kan ikke slette eller ændre noget, der findes i forvejen, ud over at markere opgaver som færdige. Den rører ikke sektioner. Broen kender ikke til påmindelser: den viser også opgaver, der venter på en påmindelse.
+Broen kan ikke slette noget. Det eneste, den ændrer i det, der findes i forvejen, er at markere opgaver som færdige og at tilføje tekst til en note. Den kan ikke rette eller fjerne tekst i en note, og den rører ikke arkiverede noter, noter i papirkurven eller sektioner. Broen kender ikke til påmindelser: den viser også opgaver, der venter på en påmindelse.
 
 ## Påmindelser
 
@@ -67,7 +69,7 @@ Det eneste, der kan koste lidt, er lagring af broens container-image ud over 500
 
 - Nøglen er den eneste adgang. Står den i adressen, kommer den også med i Googles logs for dit eget projekt.
 - En forkert nøgle giver 404, så broen afslører ikke, at den findes.
-- Broen skriver kun under dit bruger-id og kun i `tasks` og `notes`.
+- Broen skriver kun under dit bruger-id og kun i `tasks` og `notes`. I en eksisterende note skriver den kun `html` og `updatedAt`.
 
 ## Udvikling
 

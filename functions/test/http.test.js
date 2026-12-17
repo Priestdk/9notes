@@ -43,7 +43,7 @@ const initialize = (path, headers = {}) => fetch(base + path, {
 test('nøgle i adressen: opret, vis og markér som færdig', async () => {
   const client = await connect(`/${KEY}/mcp`);
   const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['marker_faerdig', 'opret_note', 'opret_opgave', 'vis_noter', 'vis_opgaver']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['laes_note', 'marker_faerdig', 'opret_note', 'opret_opgave', 'tilfoej_til_note', 'vis_noter', 'vis_opgaver']);
   assert.deepEqual(tools.find((t) => t.name === 'opret_opgave').inputSchema.required, ['tekst']);
   assert.match(client.getInstructions(), /9Notes/);
 
@@ -89,10 +89,34 @@ test('noter: opret og vis gennem MCP', async () => {
   await client.close();
 });
 
+test('noter: læs og tilføj gennem MCP', async () => {
+  const client = await connect(`/${KEY}/mcp`);
+  const tools = (await client.listTools()).tools;
+  const tilfoej = tools.find((t) => t.name === 'tilfoej_til_note');
+  assert.deepEqual(tilfoej.inputSchema.required.sort(), ['id', 'indhold']);
+  assert.deepEqual(tilfoej.inputSchema.properties.placering.enum, ['top', 'bund']);
+  assert.equal(tilfoej.annotations.destructiveHint, false);
+  assert.equal(tools.find((t) => t.name === 'laes_note').annotations.readOnlyHint, true);
+  assert.match(client.getInstructions(), /tilfoej_til_note/);
+
+  const { id } = json(await client.callTool({ name: 'opret_note', arguments: { titel: 'Log', indhold: 'første' } }));
+  assert.ok(!(await client.callTool({ name: 'tilfoej_til_note', arguments: { id, indhold: '- ny' } })).isError);
+  assert.ok(!(await client.callTool({ name: 'tilfoej_til_note', arguments: { id, indhold: 'sidst', placering: 'bund' } })).isError);
+  assert.equal(db.read(`users/${UID}/notes/${id}`).html, '<h1>Log</h1><ul><li>ny</li></ul><p>første</p><p>sidst</p>');
+
+  const laest = json(await client.callTool({ name: 'laes_note', arguments: { id } }));
+  assert.equal(laest.tekst, 'Log\n- ny\nførste\nsidst');
+
+  const fejl = await client.callTool({ name: 'tilfoej_til_note', arguments: { id: 'findes-ikke', indhold: 'x' } });
+  assert.equal(fejl.isError, true);
+  assert.match(fejl.content[0].text, /vis_noter/);
+  await client.close();
+});
+
 test('nøgle i headeren og adressen med /ninemcp/ foran virker også', async () => {
   for (const [path, headers] of [['/mcp', { authorization: `Bearer ${KEY}` }], [`/ninemcp/${KEY}/mcp`, {}], [`/${KEY}`, {}]]) {
     const client = await connect(path, headers);
-    assert.equal((await client.listTools()).tools.length, 5);
+    assert.equal((await client.listTools()).tools.length, 7);
     await client.close();
   }
 });

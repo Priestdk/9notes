@@ -1,5 +1,6 @@
 /* En lille Firestore i hukommelsen med de dele af firebase-admin, broen bruger:
- * collection/doc/collection, get, where('felt', '==', '<=' eller '>', værdi), set, create, update og delete.
+ * collection/doc/collection, get, where('felt', '==', '<=' eller '>', værdi), set, create, update, delete
+ * og runTransaction med get og update.
  * api.test.js tjekker, at de samme metoder findes i den rigtige firebase-admin. */
 
 class DocSnap {
@@ -47,9 +48,27 @@ class CollectionRef extends Query {
   }
 }
 
+/* En transaktion læser først og skriver til sidst, som i Firestore. Testene kan se,
+ * hvor mange transaktioner der er kørt, og hvilke felter der blev skrevet. */
+class Transaction {
+  constructor() { this.writes = []; }
+  async get(ref) {
+    if (this.writes.length) throw new Error('En transaktion skal læse, før den skriver');
+    return ref.get();
+  }
+  update(ref, changes) { this.writes.push([ref, changes]); return this; }
+}
+
 export class FakeFirestore {
-  constructor() { this.store = new Map(); }
+  constructor() { this.store = new Map(); this.transactions = []; }
   collection(name) { return new CollectionRef(this.store, name); }
+  async runTransaction(fn) {
+    const tx = new Transaction();
+    const result = await fn(tx);
+    for (const [ref, changes] of tx.writes) await ref.update(changes);
+    this.transactions.push(tx.writes.map(([ref, changes]) => [ref.path, Object.keys(changes).sort()]));
+    return result;
+  }
   // Hjælpere til testene
   put(path, data) { this.store.set(path, structuredClone(data)); }
   read(path) { return this.store.has(path) ? structuredClone(this.store.get(path)) : undefined; }

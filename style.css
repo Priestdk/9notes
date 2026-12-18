@@ -269,7 +269,11 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .task-list li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .task-list input[type=checkbox] { width: 17px; height: 17px; margin-top: 6px; flex: none; accent-color: var(--secondary-brown); }
 .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.task-list input[type=text] { border: 0; font: inherit; color: inherit; padding: var(--space-1); outline: none; background: none; }
+/* Opgavens tekst ombrydes over så mange linjer, som den kræver, så intet skjules. */
+.task-list .task-text {
+  field-sizing: content; resize: none; overflow: hidden; overflow-wrap: anywhere;
+  border: 0; font: inherit; line-height: 22px; color: inherit; padding: var(--space-1); outline: none; background: none;
+}
 /* Detaljer: vokser med indholdet; linjeskift bevares. */
 .task-list .details {
   field-sizing: content; min-height: 1.5em; resize: none;
@@ -279,7 +283,7 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .task-list .task-action { border: 0; background: none; color: var(--secondary-grey); font-size: 16px; padding: 2px var(--space-1); }
 /* Kun på skærme med mus: på touch bliver :hover hængende efter et tryk */
 @media (hover: hover) { .task-list .task-action:hover { color: var(--ink); } }
-#doneTasks input[type=text] { text-decoration: line-through; color: var(--ink-muted); }
+#doneTasks .task-text { text-decoration: line-through; color: var(--ink-muted); }
 #doneSection { padding: var(--space-4) 0 0; }
 #doneSection summary { padding: 0 var(--space-4) 6px; color: var(--ink-muted); cursor: pointer; }
 #doneSection summary { display: flex; align-items: center; justify-content: space-between; list-style: none; max-width: 672px; }

@@ -1327,6 +1327,18 @@ function renderTasks() {
   renderLists();
 }
 
+/* Felterne til opgavens tekst og detaljer vokser med indholdet. Browsere uden
+ * field-sizing: content (fx ældre Safari) får højden sat her i stedet. */
+const FIELD_SIZING = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
+function fitTextarea(el) {
+  if (FIELD_SIZING || el.hidden) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
+function fitTaskFields(ul) {
+  if (!FIELD_SIZING) requestAnimationFrame(() => ul.querySelectorAll('textarea').forEach(fitTextarea));
+}
+
 function fillTaskList(ul, items) {
   ul.innerHTML = '';
   for (const t of items) {
@@ -1335,8 +1347,10 @@ function fillTaskList(ul, items) {
     const cb = document.createElement('input');
     cb.type = 'checkbox'; cb.checked = t.done;
     const body = document.createElement('div'); body.className = 'task-body';
-    const text = document.createElement('input');
-    text.type = 'text'; text.value = t.text;
+    // Opgavens tekst ombrydes og vokser, så hele opgaven altid kan ses (Enter afslutter stadig).
+    const text = document.createElement('textarea');
+    text.className = 'task-text'; text.rows = 1; text.value = t.text;
+    text.setAttribute('enterkeyhint', 'done');
     // Detaljer: fri tekst under opgaven. Tomme detaljer vises kun, mens opgaven har fokus.
     const details = document.createElement('textarea');
     details.className = 'details'; details.placeholder = txt('detaljer'); details.rows = 1;
@@ -1365,6 +1379,7 @@ function fillTaskList(ul, items) {
     li.append(cb, body, link, remind, move);
     ul.append(li);
   }
+  fitTaskFields(ul);
 }
 
 function updateTaskLink(button, text, details) {
@@ -1995,12 +2010,16 @@ function wireEvents() {
   });
 
   $('clearDone').addEventListener('click', clearDone);
+  if (!FIELD_SIZING) {
+    $('doneSection').addEventListener('toggle', () => fitTaskFields($('doneTasks')));
+    addEventListener('resize', () => { fitTaskFields($('openTasks')); fitTaskFields($('doneTasks')); });
+  }
   const taskPane = $('tasksPane');
   taskPane.addEventListener('change', (e) => {
     const id = e.target.closest('li')?.dataset.id;
     if (!id) return;
     if (e.target.type === 'checkbox') updateTask(id, { done: e.target.checked });
-    else if (e.target.type === 'text') {
+    else if (e.target.classList.contains('task-text')) {
       const text = e.target.value.trim();
       // En tom tekst sletter ikke opgaven; den gamle tekst sættes tilbage.
       // Ingen ny tegning af listen, så fokus kan gå videre til detaljerne.
@@ -2014,10 +2033,17 @@ function wireEvents() {
   taskPane.addEventListener('input', (e) => {
     const li = e.target.closest('.task-list li');
     const b = li?.querySelector('.link');
-    if (b) updateTaskLink(b, li.querySelector('input[type=text]').value, li.querySelector('.details').value);
+    // En opgave er én linje: linjeskift, fx fra en indsat tekst, bliver til mellemrum.
+    if (e.target.classList?.contains('task-text') && /[\r\n]/.test(e.target.value)) {
+      const at = e.target.selectionStart;
+      e.target.value = e.target.value.replace(/\r?\n/g, ' ');
+      e.target.setSelectionRange(at, at);
+    }
+    if (e.target.tagName === 'TEXTAREA') fitTextarea(e.target);
+    if (b) updateTaskLink(b, li.querySelector('.task-text').value, li.querySelector('.details').value);
   });
   taskPane.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.type === 'text' && e.target.closest('.task-list')) e.target.blur();
+    if (e.key === 'Enter' && e.target.classList.contains('task-text')) { e.preventDefault(); e.target.blur(); }
   });
   taskPane.addEventListener('click', (e) => {
     const li = e.target.closest('li');
@@ -2033,9 +2059,9 @@ function wireEvents() {
   });
   // Et tryk på opgavens tekst viser feltet til detaljer lige under.
   taskPane.addEventListener('focusin', (e) => {
-    if (e.target.type !== 'text' || !e.target.closest('.task-list')) return;
+    if (!e.target.classList.contains('task-text')) return;
     const d = e.target.closest('li').querySelector('.details');
-    if (d) d.hidden = false;
+    if (d) { d.hidden = false; fitTextarea(d); }
   });
   // Tomme detaljer skjules igen, når fokus forlader opgaven (ikke når det går fra tekst til detaljer).
   taskPane.addEventListener('focusout', (e) => {

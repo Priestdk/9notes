@@ -80,3 +80,23 @@ test('noter øverst undgår navnene på mapper og CLAUDE.md og AGENTS.md', () =>
     f: 'Arbejde/Arbejde.md', g: 'Arbejde/CLAUDE.md',
   });
 });
+test('ny titel i en undermappe til en sektion bliver i undermappen', () => {
+  const sections = [{ id: 's1', name: 'Arbejde' }];
+  const notes = [note('a', 'C', { sectionId: 's1' }), note('b', 'Plan', { sectionId: 's1' }), note('c', 'Plan', { sectionId: 's1' })];
+  assert.deepStrictEqual(paths(notes, { sections, current: [['a', 'Arbejde/Kunder/B.md'], ['b', 'Arbejde/Kunder/Plan.md'], ['c', 'Arbejde/Kunder/Gammel.md']] }),
+    { a: 'Arbejde/Kunder/C.md', b: 'Arbejde/Kunder/Plan.md', c: 'Arbejde/Kunder/Plan 2.md' });
+});
+test('ny titel i en undermappe til arkivet bliver i undermappen', () => {
+  assert.deepStrictEqual(paths([note('a', 'D', { archivedAt: 1 })], { current: [['a', 'Arkiv/2025/C.md']] }), { a: 'Arkiv/2025/D.md' });
+});
+test('en omdøbt sektionsmappe tager undermapperne med', () => {
+  const sections = [{ id: 's1', name: 'Job' }];
+  const notes = [
+    note('a', 'B', { sectionId: 's1' }), note('b', 'Ny', { sectionId: 's1' }), note('c', 'C', { sectionId: 's1' }),
+    note('d', 'D', { sectionId: 's1', archivedAt: 1 }), note('e', 'E', { sectionId: 's1', archivedAt: 1 }),
+  ];
+  const current = [['a', 'Arbejde/Kunder/B.md'], ['b', 'arbejde/Kunder/2025/Gammel.md'], ['c', 'Arbejde/C.md'],
+    ['d', 'Arkiv/2025/D.md'], ['e', 'Arbejde/Kunder/E.md']];
+  assert.deepStrictEqual(paths(notes, { sections, current, sectionFolders: { s1: 'Arbejde' } }),
+    { a: 'Job/Kunder/B.md', b: 'Job/Kunder/2025/Ny.md', c: 'Job/C.md', d: 'Arkiv/2025/D.md', e: 'Arkiv/E.md' });
+});

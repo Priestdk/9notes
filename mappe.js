@@ -89,27 +89,34 @@
         continue;
       }
       const folder = note.archivedAt ? settings.archive : sectionId ? folders.get(sectionId) : '';
-      wanted.push({ id: note.id, folder, base: safeName(title, fallback) });
+      // Sektionsmappens gamle navn, hvis sektionen har en mappe nu, men måske havde en anden før.
+      const before = !note.archivedAt && sectionId ? settings.sectionFolders?.[sectionId] : null;
+      wanted.push({ id: note.id, folder, before, base: safeName(title, fallback) });
     }
 
-    // Først beholder noterne de stier, der stadig passer. Arkivet og sektionerne må have
-    // undermapper; en note uden sektion ligger helt øverst.
-    const rest = wanted.filter(({ id, folder, base }) => {
-      const path = current.get(id);
+    // Først beholder noterne de navne, der stadig passer. Arkivet og sektionerne må have
+    // undermapper, og dér bliver noten, også når den får nyt navn, eller sektionsmappen gør.
+    // En note uden sektion ligger helt øverst.
+    const rest = wanted.filter((w) => {
+      w.dir = w.folder;
+      const path = current.get(w.id);
       if (!path) return true;
       const parts = path.split('/');
       const file = parts.pop();
-      const inFolder = folder ? parts.length > 0 && nameKey(parts[0]) === nameKey(folder) : !parts.length;
-      const taken = takenIn(parts.join('/'));
-      if (!inFolder || !/\.md$/i.test(file) || !fits(file.slice(0, -3), base) || taken.has(nameKey(file))) return true;
+      const top = parts.length ? nameKey(parts[0]) : '';
+      if (w.folder && top === nameKey(w.folder)) w.dir = parts.join('/');
+      else if (w.before && top === nameKey(w.before)) w.dir = [w.folder, ...parts.slice(1)].join('/');
+      else if (w.folder || parts.length) return true;
+      const taken = takenIn(w.dir);
+      if (!/\.md$/i.test(file) || !fits(file.slice(0, -3), w.base) || taken.has(nameKey(file))) return true;
       taken.add(nameKey(file));
-      result.set(id, path);
+      result.set(w.id, w.dir ? `${w.dir}/${file}` : file);
       return false;
     });
 
-    for (const { id, folder, base } of rest) {
-      const name = uniqueName(base, '.md', takenIn(folder));
-      result.set(id, folder ? `${folder}/${name}` : name);
+    for (const { id, dir, base } of rest) {
+      const name = uniqueName(base, '.md', takenIn(dir));
+      result.set(id, dir ? `${dir}/${name}` : name);
     }
     return result;
   }

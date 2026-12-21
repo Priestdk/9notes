@@ -212,3 +212,18 @@ test('løse lister med afsnit i punkterne bliver ved med at være én liste', ()
     '<ul><li>a<br></li><li>b<br><br></li></ul><p>c</p>', '<ul><li>a<ul><li>b</li></ul><br>c</li></ul>', '<ul><li>a</li></ul><p>&nbsp; &nbsp; b</p>'])
     assert.strictEqual(Md.normalize(Md.toHtml(Md.toMd(html))), Md.normalize(html), html);
 });
+
+test('kode, citater og html inde i et punkt skrives tilbage tegn for tegn', () => {
+  for (const md of [
+    '1. a\n\n   ~~~\n   x = _a_ + __b__\n   ~~~\n',
+    '- a\n\n  ~~~\n  _x_\n  ~~~\n',
+    '- a\n\n      kode _x_ her\n',
+    '- a\n\n      y = 1\n',
+    '1. a\n\n   ```\n   x = _a_\n\n       y\n   ```\n',
+    '- a\n\n  > citat _x_\n',
+    '- a\n  ```\n  - ikke et punkt *x*\n  ```\n- b\n',
+    '- a\n\n  <div>\n  *x*\n  </div>\n\n- b\n',
+    '- a\n\n  | x | _y_ |\n  | --- | --- |\n',
+    '1. **Trin**\n\n   ```sh\n   npm i\n   ```\n\n2. Færdig\n',
+  ]) assert.strictEqual(Md.toMd(Md.toHtml(md)), md, md);
+});

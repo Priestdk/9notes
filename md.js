@@ -495,10 +495,21 @@
   // liste, der starter med fx 2024. eller 5., står som tekst.
   const startsAtOne = (marker) => !/\d/.test(marker) || /^0*1[.)]$/.test(marker);
 
-  // En liste med indrykkede underlister. Et punkt er en række dele: linjer og underlister.
-  // Tomme linjer inde i listen (en "løs" liste) hører til det inderste punkt.
+  // Hvordan en linje i et punkt læses: som tekst eller ordret (kode, citat, html, tabel,
+  // overskrift). rawEnd: en kodeblok går til den lukkende ```, html og tabeller til en tom linje.
+  function itemLine(text, next) {
+    const kind = lineKind([text, next], 0, true);
+    if (kind === 'text' || kind === 'list' || kind === 'task') return { line: { raw: false, text: text.replace(/^ +/, '') } };
+    const fence = kind === 'fence' && FENCE_RE.exec(text)[1];
+    const rawEnd = fence ? new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`) : kind === 'html' || kind === 'table' ? 'blank' : null;
+    return { line: { raw: true, text }, rawEnd };
+  }
+
+  // En liste med indrykkede underlister. Et punkt er en række dele: linjer ({ raw, text }) og
+  // underlister. Tomme linjer inde i listen (en "løs" liste) hører til det inderste punkt.
+  // Kode o.l. i et punkt står ordret med den indrykning, der er ud over punktets tekst.
   function readList(lines, start) {
-    const levels = []; // { list, item, content, mark }: content er kolonnen, punktets tekst starter i
+    const levels = []; // { list, item, content, mark, rawEnd }: content er kolonnen, punktets tekst starter i
     const place = (line) => {
       const indent = /^ */.exec(line)[0].length;
       let k = levels.length - 1;
@@ -522,11 +533,21 @@
     let i = start;
     for (; i < lines.length; i++) {
       const line = expandTabs(lines[i]);
+      const top = levels[levels.length - 1];
+      if (top?.rawEnd && !BLANK_RE.test(line) && /^ */.exec(line)[0].length >= top.content) {
+        // Inde i en kodeblok o.l. i punktet.
+        const text = line.slice(top.content);
+        addLines(levels.length - 1, [{ raw: true, text }]);
+        if (top.rawEnd instanceof RegExp && top.rawEnd.test(text)) top.rawEnd = null;
+        continue;
+      }
       if (BLANK_RE.test(line)) {
         let j = i;
         while (j < lines.length && BLANK_RE.test(lines[j])) j++;
         if (j >= lines.length || !continues(expandTabs(lines[j]))) break;
-        addLines(levels.length - 1, Array(j - i).fill(''));
+        const raw = top.rawEnd instanceof RegExp; // tomme linjer i en kodeblok
+        if (!raw) top.rawEnd = null;
+        addLines(levels.length - 1, Array.from({ length: j - i }, () => ({ raw, text: '' })));
         i = j - 1;
         continue;
       }
@@ -553,7 +574,9 @@
           }
         }
         if (level) {
-          level.item = { parts: item[4] ? [[item[4]]] : [] };
+          const first = item[4] ? itemLine(item[4], '') : { rawEnd: null };
+          level.rawEnd = first.rawEnd;
+          level.item = { parts: first.line ? [[first.line]] : [] };
           level.list.items.push(level.item);
           level.content = indent + item[2].length + space;
           continue;
@@ -563,15 +586,35 @@
         // Uindrykket tekst hører med til punktet, som i markdown, men en overskrift o.l. gør ikke.
         if (lineKind(lines, i, true) !== 'text') break;
         k = levels.length - 1;
+        levels.length = k + 1;
+        addLines(k, [{ raw: false, text: line.slice(indent) }]);
+        continue;
       }
       levels.length = k + 1;
-      addLines(k, [line.slice(indent)]);
+      const content = levels[k].content;
+      const next = i + 1 < lines.length ? expandTabs(lines[i + 1]).slice(content) : '';
+      const { line: l, rawEnd } = itemLine(line.slice(content), next);
+      levels[k].rawEnd = rawEnd;
+      addLines(k, [l]);
     }
     return { html: listHtml(levels[0].list), next: i };
   }
 
+  // Linjer ({ raw, text }) i et afsnit eller et punkt. Tekstlinjer i træk læses samlet, fordi
+  // formatering kan gå hen over et linjeskift.
+  function partHtml(lines) {
+    const parts = [];
+    let run = [];
+    const flushRun = () => { if (run.length) parts.push(linesHtml(run)); run = []; };
+    for (const l of lines) {
+      if (l.raw) { flushRun(); parts.push(rawHtml(l.text)); } else run.push(l.text);
+    }
+    flushRun();
+    return parts.join('<br>');
+  }
+
   function listHtml(list) {
-    const part = (p) => (Array.isArray(p) ? linesHtml(p) || '<br>' : listHtml(p));
+    const part = (p) => (Array.isArray(p) ? partHtml(p) || '<br>' : listHtml(p));
     return `<${list.tag}>${list.items.map((item) => element('li', item.parts.map(part).join(''))).join('')}</${list.tag}>`;
   }
 
@@ -581,15 +624,7 @@
     let html = '';
     let para = []; // afsnittets linjer: { raw, text }
     const flush = () => {
-      // Formatering kan gå hen over et linjeskift, så tekstlinjer i træk læses samlet.
-      const parts = [];
-      let run = [];
-      const flushRun = () => { if (run.length) parts.push(linesHtml(run)); run = []; };
-      for (const l of para) {
-        if (l.raw) { flushRun(); parts.push(rawHtml(l.text)); } else run.push(l.text);
-      }
-      flushRun();
-      if (para.length) html += element('p', parts.join('<br>'));
+      if (para.length) html += element('p', partHtml(para));
       para = [];
     };
     const raw = (text) => para.push({ raw: true, text });
@@ -675,6 +710,8 @@
     const marks = [];
     const asTag = (n) => n.tag === 'u' || style.html === true || style.html.has(n);
     const text = (s) => {
+      // rawText: hårde mellemrum fra ordrette linjer (se rawHtml) skrives som almindelige.
+      if (style.rawText) s = s.split(RAW_TAB).join('\t').replace(/\u00a0/g, ' ');
       const t = style.esc ? escapeText(s, style.esc, style.cell) : s;
       return style.cell ? t.replace(/\|/g, '\\|') : t;
     };
@@ -787,6 +824,11 @@
     if (block.rows && boldFirstRow(block.rows)) variants = [{ header: true }, { header: false }];
     if (block.items) variants = [{ alt: false }, { alt: true }];
     for (const variant of variants) {
+      if (block.items) {
+        // Kode o.l. i et punkt står ordret, med almindelige mellemrum.
+        md = blockMd(block, { ...variant, esc: 0, html: NONE, rawText: true });
+        if (ok(md)) return md;
+      }
       md = blockMd(block, { ...variant, esc: 0, html: NONE });
       if (ok(md)) return md;
       const flags = new Set();

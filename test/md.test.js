@@ -81,3 +81,107 @@ test('titel er første tekstlinje', () => {
 test('CRLF og BOM fjernes ved læsning', () => {
   assert.strictEqual(Md.fileToNote('\uFEFF# A\r\n\r\nB\r\n').html, '<h1>A</h1><p>B</p>');
 });
+
+test('indrykkede lister begge veje', () => {
+  const md = '- a\n    - b\n1. c\n2. d\n';
+  const html = '<ul><li>a<ul><li>b</li></ul></li></ul><ol><li>c</li><li>d</li></ol>';
+  assert.strictEqual(Md.toHtml(md), html);
+  assert.strictEqual(Md.toHtml(Md.toMd(html)), html);
+  assert.strictEqual(Md.toHtml('* a\n+ b\n'), '<ul><li>a</li><li>b</li></ul>');
+});
+
+test('tabel med fed første række', () => {
+  const html = '<table><tbody><tr><td><b>Navn</b></td><td><b>Antal</b></td></tr><tr><td>Æg</td><td>6<br>store</td></tr></tbody></table>';
+  assert.strictEqual(Md.toMd(html), '| Navn | Antal |\n| --- | --- |\n| Æg | 6<br>store |\n');
+  assert.strictEqual(Md.toHtml(Md.toMd(html)), html);
+});
+
+test('tabel uden fed første række får tom overskrift, som fjernes igen', () => {
+  const html = '<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>';
+  assert.strictEqual(Md.toHtml(Md.toMd(html)), html);
+});
+
+test('kodeblok, citat, links og overskrift 5 står som tekst og skrives tilbage tegn for tegn', () => {
+  const md = '```js\nconst a = **1**;\n\nx\n```\n\n> citat\n> linje 2\n\nSe [[Om mig]] og [tekst](https://x.dk/a_b_c).\n\n##### Lille\n';
+  assert.strictEqual(Md.toMd(Md.toHtml(md)), md);
+});
+
+test('almindelig tekst med md-tegn overlever', () => {
+  for (const html of ['<p>- ikke en liste</p>', '<p>2 * 3 * 4</p>', '<p># ikke overskrift</p>', '<p>a | b</p>',
+    '<p>&lt;u&gt;ikke understreget&lt;/u&gt;</p>', '<p>C:\\mappe\\*</p>', '<p>a<br><br>b</p>', '<p>_x_</p>'])
+    assert.strictEqual(Md.normalize(Md.toHtml(Md.toMd(html))), Md.normalize(html), html);
+});
+
+// Al indlejring af fed, kursiv og understreget op til en vis størrelse prøves igennem.
+function formatted(maxSize, atoms, tags) {
+  const trees = [[]];
+  const forests = [['']];
+  for (let n = 1; n <= maxSize; n++) {
+    trees[n] = n === 1 ? atoms : tags.flatMap((t) => forests[n - 1].map((f) => `<${t}>${f}</${t}>`));
+    forests[n] = [];
+    for (let k = 1; k <= n; k++) for (const a of trees[k]) for (const b of forests[n - k]) forests[n].push(a + b);
+  }
+  return forests.slice(1).flat();
+}
+
+test('alt, hvad editoren kan lave, kommer uændret tilbage (fed, kursiv og understreget i alle kombinationer)', () => {
+  const roundTrip = (html) => Md.normalize(Md.toHtml(Md.toMd(html)));
+  const failures = [];
+  const check = (html) => { if (roundTrip(html) !== Md.normalize(html)) failures.push(html); };
+  for (const f of formatted(4, ['a', ' ', '.', '*', '_'], ['b', 'i', 'u'])) check(`<p>${f}</p>`);
+  for (const f of formatted(5, ['a', ' ', '*'], ['b', 'i', 'u'])) check(`<p>${f}</p>`);
+  for (const f of formatted(6, ['a', '*'], ['b', 'i'])) check(`<p>${f}</p>`);
+  for (const f of formatted(4, ['a', ' ', '*', '<br>'], ['b', 'i', 'u'])) check(`<p>${f}</p>`);
+  for (const f of formatted(3, ['a', ' ', '.', '*', '_', '#', '-', '|', '\\', '&lt;u&gt;'], ['b', 'i'])) {
+    check(`<h2>${f}</h2>`);
+    check(`<ul><li>${f}<ul><li>${f}</li></ul></li></ul>`);
+    check(`<table><tbody><tr><td>${f}</td></tr><tr><td>${f}</td></tr></tbody></table>`);
+  }
+  assert.deepStrictEqual(failures.slice(0, 10), [], `${failures.length} fejl`);
+});
+
+test('lister: tomme punkter, linjeskift, tekst efter en underliste og lister i træk', () => {
+  for (const html of [
+    '<ul><li><br></li><li>a<br>b</li><li>a<br></li></ul>',
+    '<ul><li>a<ul><li>b</li></ul>c</li></ul>',
+    '<ul><li><ul><li>b</li></ul></li></ul>',
+    '<ul><li>a</li></ul><ul><li>b</li></ul><ol><li>c</li></ol><ol><li>d</li></ol>',
+    '<ol><li>a<ol><li>b<ul><li>c</li></ul></li></ol></li><li>d</li></ol>',
+    '<ul><li>- a</li><li>[ ] b</li><li>1. c</li></ul>',
+  ]) assert.strictEqual(Md.toHtml(Md.toMd(html)), html, html);
+});
+
+test('tabeller: tomme celler, | i teksten og rækker af forskellig længde', () => {
+  for (const html of [
+    '<table><tbody><tr><td><br></td><td><br></td></tr><tr><td><br></td><td><br></td></tr></tbody></table>',
+    '<table><tbody><tr><td><b>a</b></td><td><br></td></tr><tr><td>x | y</td><td>`a|b`</td></tr></tbody></table>',
+    '<table><tbody><tr><td>a</td></tr><tr><td>b</td><td>c</td></tr></tbody></table>',
+  ]) assert.strictEqual(Md.toHtml(Md.toMd(html)), html, html);
+});
+
+test('md, 9Notes ikke kan vise, skrives tilbage tegn for tegn', () => {
+  for (const md of [
+    '---\n\na\n',
+    '---\na: 1\n',
+    '- [ ] opgave\n- [x] færdig\n    detaljer\n',
+    '<div>\n**ikke fed**\n</div>\n',
+    'Tekst\n```\nkode  med   mellemrum\n    indrykket\n```\nmere\n',
+    '```go\nfunc f() {\n\treturn\t1 \t\n}\n```\n',
+    '```\nikke lukket\n\n*x*\n',
+    '`<br>` og `**` og ~~slettet~~ og ![billede](a_b_.png)\n',
+    '###### Seks\n\n> **citat**\n',
+  ]) assert.strictEqual(Md.toMd(Md.toHtml(md)), md, md);
+});
+
+test('en note, der starter med ---, bliver ikke til frontmatter', () => {
+  const html = '<p>---</p><p>a</p><p>---</p>';
+  const file = Md.noteToFile({ html, frontmatter: null });
+  assert.strictEqual(Md.normalize(Md.fileToNote(file).html), html);
+});
+
+test('normalize ensretter kun det, der ser ens ud', () => {
+  assert.strictEqual(Md.normalize('a<div>b</div>'), '<p>a</p><p>b</p>');
+  assert.strictEqual(Md.normalize('<p><b>a </b><b></b><i>  b</i></p>'), '<p><b>a</b> <i>b</i></p>');
+  assert.notStrictEqual(Md.normalize('<p>a*</p>'), Md.normalize('<p>a</p>'));
+  assert.notStrictEqual(Md.normalize('<p><u>a </u>b</p>'), Md.normalize('<p><u>a</u> b</p>'));
+});

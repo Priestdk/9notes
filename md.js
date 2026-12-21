@@ -3,7 +3,14 @@
  * Der bruges ingen DOM, så modulet også kører i Node (se testene).
  *
  * Tomme linjer: blokke skilles af en tom linje i md. En tom linje, der hører til selve
- * noten (et tomt afsnit eller Shift+Enter to gange), skrives som en linje med "<br>". */
+ * noten (et tomt afsnit eller Shift+Enter to gange), skrives som en linje med "<br>".
+ *
+ * Md, som editoren ikke kan vise (kodeblokke, citater, ---, html, overskrift 5–6, lister med
+ * [ ], links og kode), står som almindelig tekst i noten og skrives tilbage tegn for tegn.
+ *
+ * toMd skriver hver blok på den pæneste måde, der kommer uændret tilbage gennem toHtml:
+ * først ordret, så med \ foran de md-tegn, der skal stå som tekst, og til sidst med fed og
+ * kursiv som <b> og <i>, hvor ** og * ikke kan bruges. */
 (function (root) {
   /* ---------- Html ---------- */
 
@@ -43,16 +50,6 @@
     return top.kids;
   }
 
-  function normalize(html) {
-    const write = (n) => {
-      if (typeof n === 'string') return escape(n);
-      const inner = n.kids.map(write).join('');
-      if (/^(span|font|a)$/.test(n.tag)) return inner;
-      return VOID_TAGS.test(n.tag) ? `<${n.tag}>` : `<${n.tag}>${inner}</${n.tag}>`;
-    };
-    return parse(String(html || '')).map(write).join('');
-  }
-
   // Samme linjedeling som textLines() i app.js.
   function title(html) {
     const read = (n) => {
@@ -66,50 +63,294 @@
     return parse(String(html || '')).map(read).join('').split('\n').map((s) => s.trim()).find(Boolean) || '';
   }
 
+  /* ---------- Ensretning ----------
+   * Html, der ser ens ud i editoren, får samme form, både før toMd skriver, og i normalize:
+   * blokkene er p, h1–h4, ul, ol og table, og inde i dem kun tekst, br, b, i og u.
+   * Mellemrum, som browseren ikke viser, fjernes. Mellemrum og linjeskift i kanten af fed og
+   * kursiv flyttes udenfor. Tomme og dobbelte b, i og u fjernes, og ens naboer samles. */
+
+  const BR = { tag: 'br', kids: [] };
+  const MARK_TAGS = /^(b|i|u)$/;
+  const LIST_TAGS = /^(ul|ol)$/;
+  const BLOCK_TAGS = /^(p|div|h[1-6]|ul|ol|li|table|thead|tbody|tfoot|tr|td|th|blockquote|pre|section|article|header|footer)$/;
+  const isBlock = (n) => typeof n !== 'string' && BLOCK_TAGS.test(n.tag);
+  const isSoleBreak = (kids) => kids.length === 1 && kids[0].tag === 'br';
+
+  // Kun tekst, br, b, i og u bliver tilbage. Andre tags pakkes ud.
+  function flattenInline(nodes) {
+    return nodes.flatMap((n) => {
+      if (typeof n === 'string') return [n.replace(/\r\n?|\n/g, ' ')];
+      if (n.tag === 'br') return [BR];
+      const kids = flattenInline(n.kids);
+      return MARK_TAGS.test(n.tag) ? [{ tag: n.tag, kids }] : kids;
+    });
+  }
+
+  // Som browseren: flere mellemrum i træk bliver til ét, og mellemrum og tabulatorer i starten
+  // og slutningen af en linje vises ikke. Hårde mellemrum (&nbsp;) bliver stående.
+  function collapseSpaces(nodes) {
+    const texts = []; // tekststeder i rækkefølge; null er et linjeskift
+    const walk = (list) => list.forEach((n, i) => {
+      if (typeof n === 'string') texts.push({ list, i });
+      else if (n.tag === 'br') texts.push(null);
+      else walk(n.kids);
+    });
+    walk(nodes);
+    let afterSpace = true;
+    let lineStart = true;
+    for (const t of texts) {
+      if (!t) { afterSpace = lineStart = true; continue; }
+      let s = '';
+      for (const c of t.list[t.i]) {
+        if ((c === ' ' && afterSpace) || (c === '\t' && lineStart)) continue;
+        s += c;
+        afterSpace = c === ' ';
+        lineStart = false;
+      }
+      t.list[t.i] = s;
+    }
+    let atLineEnd = true;
+    for (let k = texts.length - 1; k >= 0; k--) {
+      const t = texts[k];
+      if (!t) { atLineEnd = true; continue; }
+      if (!atLineEnd) continue;
+      t.list[t.i] = t.list[t.i].replace(/[ \t]+$/, '');
+      if (t.list[t.i]) atLineEnd = false;
+    }
+  }
+
+  function tidy(nodes, active = new Set()) {
+    const out = [];
+    const push = (n) => {
+      const prev = out[out.length - 1];
+      if (typeof n === 'string') {
+        if (!n) return;
+        if (typeof prev === 'string') out[out.length - 1] = prev + n;
+        else out.push(n);
+      } else if (n.tag !== 'br' && prev?.tag === n.tag) {
+        // <b>a</b><b>b</b> må ikke blive til **a****b**.
+        out[out.length - 1] = { tag: n.tag, kids: tidy([...prev.kids, ...n.kids], new Set(active).add(n.tag)) };
+      } else out.push(n);
+    };
+    for (const n of nodes) {
+      if (typeof n === 'string' || n.tag === 'br') { push(n); continue; }
+      if (active.has(n.tag)) { tidy(n.kids, active).forEach(push); continue; }
+      const kids = tidy(n.kids, new Set(active).add(n.tag));
+      if (n.tag === 'u') { if (kids.length) push({ tag: 'u', kids }); continue; }
+      // Mellemrum og linjeskift i kanten af fed og kursiv flyttes udenfor, ellers læses ** som tekst.
+      const before = [];
+      const after = [];
+      while (kids.length && (kids[0].tag === 'br' || /^\s/.test(kids[0]))) {
+        const [, space, rest] = kids[0].tag === 'br' ? [, BR, ''] : /^(\s+)([\s\S]*)$/.exec(kids[0]);
+        before.push(space);
+        if (rest) kids[0] = rest; else kids.shift();
+      }
+      while (kids.length && (kids[kids.length - 1].tag === 'br' || /\s$/.test(kids[kids.length - 1]))) {
+        const last = kids[kids.length - 1];
+        const [, rest, space] = last.tag === 'br' ? [, '', BR] : /^([\s\S]*?)(\s+)$/.exec(last);
+        after.unshift(space);
+        if (rest) kids[kids.length - 1] = rest; else kids.pop();
+      }
+      before.forEach(push);
+      if (kids.length) push({ tag: n.tag, kids });
+      after.forEach(push);
+    }
+    return out;
+  }
+
+  function inlineKids(nodes) {
+    const kids = flattenInline(nodes);
+    collapseSpaces(kids);
+    return tidy(kids);
+  }
+
+  // Blokkene øverst. Løs tekst samles i afsnit, og div og lignende pakkes ud.
+  function canonBlocks(nodes) {
+    const out = [];
+    let run = [];
+    const flush = () => {
+      const kids = inlineKids(run);
+      if (kids.length) out.push({ tag: 'p', kids });
+      run = [];
+    };
+    for (const n of nodes) {
+      if (!isBlock(n)) { run.push(n); continue; }
+      flush();
+      const simple = !n.kids.some(isBlock);
+      if (LIST_TAGS.test(n.tag) || n.tag === 'li') {
+        const list = canonList(n.tag === 'li' ? { tag: 'ul', kids: [n] } : n);
+        if (list) out.push(list);
+      } else if (n.tag === 'table') {
+        const table = canonTable(n);
+        if (table) out.push(table);
+      } else if (simple && /^(p|h[1-6])$/.test(n.tag)) {
+        const kids = inlineKids(n.kids);
+        if (kids.length) out.push({ tag: /^h[56]$/.test(n.tag) ? 'h4' : n.tag, kids });
+      } else out.push(...canonBlocks(n.kids));
+    }
+    flush();
+    return out;
+  }
+
+  // Ens lister lige efter hinanden i et punkt samles til én.
+  function addList(parts, list) {
+    if (!list) return;
+    const last = parts[parts.length - 1];
+    if (last?.tag === list.tag) last.items.push(...list.items);
+    else parts.push(list);
+  }
+
+  // Et punkt er en række dele: tekst ({ kids }) og underlister ({ tag, items }).
+  function canonItem(nodes) {
+    const parts = [];
+    let run = [];
+    const flush = () => {
+      const kids = inlineKids(run);
+      if (kids.length) parts.push({ kids });
+      run = [];
+    };
+    for (const n of nodes) {
+      if (typeof n !== 'string' && LIST_TAGS.test(n.tag)) { flush(); addList(parts, canonList(n)); }
+      else if (isBlock(n)) { if (run.length) run.push(BR); run.push(...n.kids); }
+      else run.push(n);
+    }
+    flush();
+    return parts.length ? parts : [{ kids: [BR] }];
+  }
+
+  function canonList(n) {
+    const items = [];
+    for (const k of n.kids) {
+      if (typeof k === 'string' && /^[ \t\r\n]*$/.test(k)) continue;
+      if (k.tag === 'li') items.push(canonItem(k.kids));
+      else if (LIST_TAGS.test(k.tag)) {
+        // En liste direkte i en liste hører til punktet før.
+        if (!items.length) items.push([]);
+        addList(items[items.length - 1], canonList(k));
+      } else items.push(canonItem([k]));
+    }
+    return items.length ? { tag: n.tag, items } : null;
+  }
+
+  function canonTable(n) {
+    const rows = [];
+    const walk = (nodes) => nodes.forEach((k) => {
+      if (typeof k === 'string') return;
+      if (/^(thead|tbody|tfoot)$/.test(k.tag)) walk(k.kids);
+      else if (k.tag === 'tr') {
+        const cells = k.kids.filter((c) => c.tag === 'td' || c.tag === 'th').map((c) => {
+          const kids = inlineKids(c.kids);
+          return kids.length ? kids : [BR];
+        });
+        if (cells.length) rows.push(cells);
+      }
+    });
+    walk(n.kids);
+    return rows.length ? { tag: 'table', rows } : null;
+  }
+
+  const inlineHtml = (nodes) => nodes.map((n) => {
+    if (typeof n === 'string') return escape(n);
+    return n.tag === 'br' ? '<br>' : `<${n.tag}>${inlineHtml(n.kids)}</${n.tag}>`;
+  }).join('');
+
+  function blockHtml(b) {
+    if (b.items) {
+      const item = (parts) => `<li>${parts.map((p) => (p.items ? blockHtml(p) : inlineHtml(p.kids))).join('')}</li>`;
+      return `<${b.tag}>${b.items.map(item).join('')}</${b.tag}>`;
+    }
+    if (b.rows) {
+      const row = (cells) => `<tr>${cells.map((c) => `<td>${inlineHtml(c)}</td>`).join('')}</tr>`;
+      return `<table><tbody>${b.rows.map(row).join('')}</tbody></table>`;
+    }
+    return `<${b.tag}>${inlineHtml(b.kids)}</${b.tag}>`;
+  }
+
+  function normalize(html) {
+    return canonBlocks(parse(String(html || ''))).map(blockHtml).join('');
+  }
+
   /* ---------- Md til html ---------- */
 
-  const HEADING_RE = /^(#{1,4})(?:[ \t](.*))?$/;
-  const INLINE_RE = /<\/?u>|<br>|\*+|_+/g;
+  const BLANK_RE = /^[ \t]*$/;
+  const HEADING_RE = /^ {0,3}(#{1,4})(?:[ \t](.*))?$/;
+  const SMALL_HEADING_RE = /^ {0,3}#{5,6}(?:[ \t]|$)/;
+  const ITEM_RE = /^( *)([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$/;
+  const TASK_RE = /^\[[ xX]\](?:[ \t]|$)/;
+  const FENCE_RE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+  const QUOTE_RE = /^ {0,3}>/;
+  const BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+  const HTML_RE = /^ {0,3}<(?!\/?(?:u|b|i|br)>)[a-zA-Z!?\/]/;
+  const INDENT_RE = /^ {4}/;
+  const DELIMITER_RE = /^:?-+:?$/;
   const PUNCT_RE = /[\p{P}\p{S}]/u;
+  const TOKEN_RE = /\\[!-\/:-@\[-`{-~]|`+|\[|<\/?[ubi]>|<br>|\*+|_+/g;
+  const LINK_RE = /\[\[[^\]\n]*\]\]|\[[^\]\n]*\]\([^)\s]*\)/y;
 
-  // Teksten deles i { text } og formateringstegn { mark }.
+  const expandTabs = (line) => line.replace(/^[ \t]+/, (s) => s.replace(/\t/g, '    '));
+
+  // Kode (`x`) og links ([x](y) og [[x]]) står som tekst: tegnene inden i betyder intet.
+  // Giver slutningen, hvis der begynder kode eller et link ved i, ellers -1.
+  function opaqueEnd(s, i) {
+    if (s[i] === '`') {
+      const n = /^`+/.exec(s.slice(i))[0].length;
+      const re = /`+/g;
+      re.lastIndex = i + n;
+      for (let m; (m = re.exec(s));) if (m[0].length === n) return m.index + n;
+      return -1;
+    }
+    LINK_RE.lastIndex = i;
+    const m = LINK_RE.exec(s);
+    return m ? i + m[0].length : -1;
+  }
+
+  // Teksten deles i { text }, html-tags { tag } og formateringstegn (se delimiter).
   function tokenize(md) {
     const tokens = [];
+    const re = new RegExp(TOKEN_RE);
     let pos = 0;
-    for (const m of md.matchAll(INLINE_RE)) {
+    for (let m; (m = re.exec(md));) {
+      const s = m[0];
       if (m.index > pos) tokens.push({ text: md.slice(pos, m.index) });
-      pos = m.index + m[0].length;
-      if (m[0] === '<br>') tokens.push({ text: '\n' });
-      else if (m[0][0] === '<') tokens.push({ mark: m[0], text: m[0] });
-      else tokens.push(delimiter(m[0], md[m.index - 1] || ' ', md[pos] || ' '));
+      pos = m.index + s.length;
+      if (s[0] === '\\') tokens.push({ text: s[1] });
+      else if (s[0] === '`' || s === '[') {
+        const end = opaqueEnd(md, m.index);
+        if (end > 0) pos = end;
+        tokens.push({ text: md.slice(m.index, pos) });
+      } else if (s === '<br>') tokens.push({ text: '\n' });
+      else if (s[0] === '<') tokens.push({ tag: s.replace(/[<\/>]/g, ''), close: s[1] === '/', text: s });
+      else tokens.push(delimiter(s, md[m.index - 1] || ' ', md[pos] || ' ', m.index));
+      re.lastIndex = pos;
     }
     if (pos < md.length) tokens.push({ text: md.slice(pos) });
     return tokens;
   }
 
   // Markdowns regler for, om * og _ kan åbne eller lukke: "2 * 3" og "fil_navn" er tekst.
-  function delimiter(run, before, after) {
+  function delimiter(run, before, after, at) {
     const space = (c) => /\s/.test(c);
     const left = !space(after) && (!PUNCT_RE.test(after) || space(before) || PUNCT_RE.test(before));
     const right = !space(before) && (!PUNCT_RE.test(before) || space(after) || PUNCT_RE.test(after));
     const under = run[0] === '_';
     return {
-      mark: run[0], count: run.length, size: run.length, open: '', close: '',
+      mark: run[0], count: run.length, size: run.length, at, open: '', close: '',
       canOpen: left && (!under || !right || PUNCT_RE.test(before)),
       canClose: right && (!under || !left || PUNCT_RE.test(after)),
     };
   }
 
-  // Finder sammenhørende <u> og </u>. Tags uden makker bliver stående som tekst.
-  function pairUnderline(tokens) {
+  // Finder sammenhørende <u>…</u>, <b>…</b> og <i>…</i>. Tags uden makker står som tekst.
+  function pairTags(tokens) {
     const open = [];
     for (const t of tokens) {
-      if (t.mark === '<u>') open.push(t);
-      else if (t.mark === '</u>' && open.length) {
-        const start = open.pop();
-        start.pair = 'open';
-        t.pair = 'close';
-      }
+      if (!t.tag) continue;
+      if (!t.close) { open.push(t); continue; }
+      const i = open.map((o) => o.tag).lastIndexOf(t.tag);
+      if (i < 0) continue;
+      open[i].pair = 'open';
+      t.pair = 'close';
+      open.length = i;
     }
   }
 
@@ -122,10 +363,10 @@
 
   function inline(md) {
     const tokens = tokenize(md);
-    pairUnderline(tokens);
+    pairTags(tokens);
     const openers = [];
     for (const t of tokens) {
-      // Fed og kursiv må ikke gå på tværs af <u>: <u> spærrer, indtil </u> kommer.
+      // Fed og kursiv må ikke gå på tværs af html-tags: <u> spærrer, indtil </u> kommer.
       if (t.pair === 'open') { openers.push(t); continue; }
       if (t.pair === 'close') {
         openers.length = openers.map((o) => o.pair).lastIndexOf('open');
@@ -149,29 +390,184 @@
       if (t.canOpen && t.count) openers.push(t);
     }
     return tokens.map((t) => {
-      if (t.pair) return t.mark;
+      if (t.pair) return t.pair === 'open' ? `<${t.tag}>` : `</${t.tag}>`;
       if (t.count !== undefined) return t.close + t.mark.repeat(t.count) + t.open;
       return escape(t.text).replace(/\n/g, '<br>');
     }).join('');
   }
 
+  // Linjer, der læses samlet som tekst med formatering. En linje med "<br>" er en tom linje.
+  const linesHtml = (lines) => inline(lines.map((l) => (l === '<br>' ? '' : l)).join('\n'));
+
+  // En linje, der står som tekst præcis som i filen. Mellemrum, som browseren ellers ville
+  // skjule, bliver hårde, så fx indrykning i kode kan ses. En tabulator i kanten står mellem to
+  // hårde mellemrum (RAW_TAB), så den kan skrives tilbage som tabulator.
+  const RAW_TAB = '\u00a0\t\u00a0';
+  const rawHtml = (line) => escape(line).replace(/^[ \t]+|[ \t]+$| {2,}/g,
+    (s) => s.replace(/ /g, '\u00a0').replace(/\t/g, RAW_TAB));
+
   const element = (tag, content) => `<${tag}>${content || '<br>'}</${tag}>`;
 
-  function toHtml(body) {
+  // Deler en tabelrække ved | uden \ foran. Giver null, hvis der ikke er nogen.
+  function splitRow(line) {
+    const s = line.replace(/^[ \t]+|[ \t]+$/g, '');
+    const cells = [];
+    let cell = '';
+    let pipes = 0;
+    let lastPipe = -1;
+    for (let k = 0; k < s.length; k++) {
+      if (s[k] === '\\' && k + 1 < s.length) { cell += s[k] + s[k + 1]; k++; }
+      else if (s[k] === '|') { cells.push(cell); cell = ''; pipes++; lastPipe = k; }
+      else cell += s[k];
+    }
+    cells.push(cell);
+    if (!pipes) return null;
+    if (s[0] === '|') cells.shift();
+    if (lastPipe === s.length - 1 && s.length > 1) cells.pop();
+    return cells.map((c) => c.replace(/^[ \t]+|[ \t]+$/g, ''));
+  }
+
+  function tableAt(lines, i) {
+    if (i + 1 >= lines.length) return false;
+    const head = splitRow(lines[i]);
+    const delimiter = splitRow(lines[i + 1]);
+    return !!head && !!delimiter && head.length === delimiter.length && delimiter.every((c) => DELIMITER_RE.test(c));
+  }
+
+  function readTable(lines, i) {
+    const head = splitRow(lines[i]);
+    const rows = [];
+    let k = i + 2;
+    for (; k < lines.length && !BLANK_RE.test(lines[k]); k++) {
+      const row = splitRow(lines[k]);
+      if (!row) break;
+      rows.push(row);
+    }
+    const cell = (c) => inline(c.replace(/\\\|/g, '|'));
+    const tr = (cells) => `<tr>${cells.map((c) => element('td', c)).join('')}</tr>`;
+    // Første række er fed. En tom første række er kun md's krav om en overskrift og fjernes.
     let html = '';
-    let para = [];
+    if (head.some(Boolean) || !rows.length) html += tr(head.map((c) => (c ? `<b>${cell(c)}</b>` : '')));
+    html += rows.map((r) => tr(r.map(cell))).join('');
+    return { html: `<table><tbody>${html}</tbody></table>`, next: k };
+  }
+
+  // Hvad en linje er. inPara: linjen står lige efter tekst i et afsnit.
+  function lineKind(lines, i, inPara) {
+    const line = lines[i];
+    if (BLANK_RE.test(line)) return 'blank';
+    if (HEADING_RE.test(line)) return 'heading';
+    if (tableAt(lines, i)) return 'table';
+    if (BREAK_RE.test(line)) return 'raw';
+    const item = ITEM_RE.exec(expandTabs(line));
+    if (item && item[1].length < 4) {
+      if (TASK_RE.test(item[4] || '')) return 'task';
+      // Som i markdown kan kun et punkt med tekst, og i nummererede lister kun 1., afbryde et afsnit.
+      if (!inPara || (item[4] && (!/\d/.test(item[2]) || /^0*1[.)]$/.test(item[2])))) return 'list';
+    }
+    if (FENCE_RE.test(line)) return 'fence';
+    if (HTML_RE.test(line)) return 'html';
+    if (QUOTE_RE.test(line) || SMALL_HEADING_RE.test(line) || INDENT_RE.test(line)) return 'raw';
+    return 'text';
+  }
+
+  // En liste med indrykkede underlister. Et punkt er en række dele: linjer og underlister.
+  function readList(lines, start) {
+    const levels = []; // { list, item, content }: content er kolonnen, punktets tekst starter i
+    let i = start;
+    for (; i < lines.length; i++) {
+      const line = expandTabs(lines[i]);
+      if (BLANK_RE.test(line)) break;
+      const indent = /^ */.exec(line)[0].length;
+      let k = levels.length - 1;
+      while (k >= 0 && indent < levels[k].content) k--;
+      const item = !BREAK_RE.test(line) && ITEM_RE.exec(line);
+      if (item) {
+        const tag = /\d/.test(item[2]) ? 'ol' : 'ul';
+        const space = item[3] && item[3].length <= 4 ? item[3].length : 1;
+        let level;
+        if (k < 0) {
+          if (levels.length && levels[0].list.tag !== tag) break; // en ny liste
+          levels.length = Math.min(levels.length, 1);
+          level = levels[0] || (levels[0] = { list: { tag, items: [] } });
+        } else {
+          levels.length = Math.min(levels.length, k + 2);
+          level = levels[k + 1];
+          if (!level || level.list.tag !== tag) {
+            levels.length = k + 1;
+            level = { list: { tag, items: [] } };
+            levels[k].item.parts.push(level.list);
+            levels.push(level);
+          }
+        }
+        level.item = { parts: item[4] ? [[item[4]]] : [] };
+        level.list.items.push(level.item);
+        level.content = indent + item[2].length + space;
+        continue;
+      }
+      if (k < 0) {
+        // Uindrykket tekst hører med til punktet, som i markdown, men en overskrift o.l. gør ikke.
+        if (lineKind(lines, i, true) !== 'text') break;
+        k = levels.length - 1;
+      }
+      levels.length = k + 1;
+      const parts = levels[k].item.parts;
+      const text = line.slice(indent);
+      if (Array.isArray(parts[parts.length - 1])) parts[parts.length - 1].push(text);
+      else parts.push([text]);
+    }
+    return { html: listHtml(levels[0].list), next: i };
+  }
+
+  function listHtml(list) {
+    const part = (p) => (Array.isArray(p) ? linesHtml(p) || '<br>' : listHtml(p));
+    return `<${list.tag}>${list.items.map((item) => element('li', item.parts.map(part).join(''))).join('')}</${list.tag}>`;
+  }
+
+  function toHtml(body) {
+    const lines = String(body || '').split('\n');
+    while (lines.length && BLANK_RE.test(lines[lines.length - 1])) lines.pop();
+    let html = '';
+    let para = []; // afsnittets linjer: { raw, text }
     const flush = () => {
-      // Formatering kan gå hen over et linjeskift, så afsnittets linjer læses samlet.
-      if (para.length) html += element('p', inline(para.map((l) => (l === '<br>' ? '' : l)).join('\n')));
+      // Formatering kan gå hen over et linjeskift, så tekstlinjer i træk læses samlet.
+      const parts = [];
+      let run = [];
+      const flushRun = () => { if (run.length) parts.push(linesHtml(run)); run = []; };
+      for (const l of para) {
+        if (l.raw) { flushRun(); parts.push(rawHtml(l.text)); } else run.push(l.text);
+      }
+      flushRun();
+      if (para.length) html += element('p', parts.join('<br>'));
       para = [];
     };
-    for (const line of String(body || '').split('\n')) {
-      const heading = HEADING_RE.exec(line);
-      if (heading) {
+    const raw = (text) => para.push({ raw: true, text });
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      const kind = lineKind(lines, i, para.length > 0);
+      if (kind === 'blank') { flush(); i++; }
+      else if (kind === 'heading') {
         flush();
-        html += element('h' + heading[1].length, inline(heading[2] || ''));
-      } else if (/^[ \t]*$/.test(line)) flush();
-      else para.push(line);
+        const m = HEADING_RE.exec(line);
+        html += element('h' + m[1].length, inline(m[2] || ''));
+        i++;
+      } else if (kind === 'table') { flush(); const t = readTable(lines, i); html += t.html; i = t.next; }
+      else if (kind === 'list') { flush(); const l = readList(lines, i); html += l.html; i = l.next; }
+      else if (kind === 'fence') {
+        // Kodeblokken går til den lukkende ``` eller til slutningen, også hen over tomme linjer.
+        const mark = FENCE_RE.exec(line)[1];
+        const close = new RegExp(`^ {0,3}${mark[0]}{${mark.length},}[ \\t]*$`);
+        raw(line);
+        i++;
+        while (i < lines.length) {
+          raw(lines[i]);
+          if (close.test(lines[i++])) break;
+        }
+      } else if (kind === 'html' || kind === 'task') {
+        while (i < lines.length && !BLANK_RE.test(lines[i])) raw(lines[i++]);
+      } else if (kind === 'raw') { raw(line); i++; }
+      else { para.push({ raw: false, text: line }); i++; }
     }
     flush();
     return html;
@@ -179,69 +575,169 @@
 
   /* ---------- Html til md ---------- */
 
-  const MARKS = { b: '**', i: '*', u: '' };
+  // Tegn, der kan betyde noget i md, og som skal have \ foran for at stå som tekst.
+  const ESCAPE_RE = /[*_`[|]|\\(?=[!-\/:-@[-`{-~]|$)|<(?=\/?(?:u|b|i|br)>)/g;
+  const CELL_ESCAPE_RE = /[*_`[]|\\(?=[!-\/:-@[-`{-~]|$)|<(?=\/?(?:u|b|i|br)>)/g;
+  const LINE_ESCAPE_RE = /^(?:#{1,6}(?=[ \t]|$)|[-+*](?=[ \t]|$)|>|~{3}|<(?!\/?(?:u|b|i|br)>)[a-zA-Z!?\/]|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
+  const NONE = new Set();
 
-  // Naboer med samme formatering samles: <b>a</b><b>b</b> må ikke blive til **a****b**.
-  function merge(nodes) {
-    const out = [];
-    for (const n of nodes) {
-      const prev = out[out.length - 1];
-      if (n.tag in MARKS && prev?.tag === n.tag) out[out.length - 1] = { tag: n.tag, kids: [...prev.kids, ...n.kids] };
-      else out.push(n);
+  // level 1: kode og links i teksten bliver stående. level 2: alt escapes.
+  function escapeText(s, level, cell) {
+    const re = cell ? CELL_ESCAPE_RE : ESCAPE_RE;
+    const esc = (part) => part.replace(re, '\\$&');
+    if (level >= 2) return esc(s);
+    let out = '';
+    let pos = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== '`' && s[i] !== '[') continue;
+      const end = opaqueEnd(s, i);
+      if (end < 0) { if (s[i] === '`') while (s[i + 1] === '`') i++; continue; }
+      out += esc(s.slice(pos, i)) + s.slice(i, end);
+      pos = end;
+      i = end - 1;
     }
+    return out + esc(s.slice(pos));
+  }
+
+  // En linje, der ellers ville blive læst som overskrift, punkt, citat osv.
+  function escapeLine(line) {
+    const number = /^\d{1,9}(?=[.)](?:[ \t]|$))/.exec(line);
+    if (number) return number[0] + '\\' + line.slice(number[0].length);
+    return LINE_ESCAPE_RE.test(line) ? '\\' + line : line;
+  }
+
+  // Fed og kursiv, hvis ** og * ikke bliver læst, som de skal (se writeBlock).
+  function flagMarks(md, marks, flags) {
+    const runs = tokenize(md).filter((t) => t.size);
+    for (const r of marks) {
+      const t = runs.find((d) => d.at <= r.at && r.at < d.at + d.size);
+      const ok = t && t.at === r.at && t.size === r.len && (r.open ? t.canOpen : t.canClose);
+      if (!ok) flags.add(r.node);
+    }
+  }
+
+  /* Indholdet i en blok som md. Linjeskift (<br>) står som "\n".
+   * style: esc (0, 1 eller 2, se escapeText), html (de b og i, der skrives som tags, eller true
+   * for alle), cell (inde i en tabelcelle) og flags (samler fed og kursiv, der ikke holder). */
+  function inlineMd(nodes, style) {
+    let out = '';
+    const marks = [];
+    const asTag = (n) => n.tag === 'u' || style.html === true || style.html.has(n);
+    const text = (s) => {
+      const t = style.esc ? escapeText(s, style.esc, style.cell) : s;
+      return style.cell ? t.replace(/\|/g, '\\|') : t;
+    };
+    const walk = (list) => list.forEach((n) => {
+      if (typeof n === 'string') { out += text(n); return; }
+      if (n.tag === 'br') { out += '\n'; return; }
+      if (asTag(n)) { out += `<${n.tag}>`; walk(n.kids); out += `</${n.tag}>`; return; }
+      // Kursiv, der starter eller slutter med fed, skrives _**x**_, så tegnene ikke løber sammen.
+      const bold = (k) => k?.tag === 'b' && !asTag(k);
+      const mark = n.tag === 'b' ? '**' : bold(n.kids[0]) || bold(n.kids[n.kids.length - 1]) ? '_' : '*';
+      marks.push({ node: n, at: out.length, len: mark.length, open: true });
+      out += mark;
+      walk(n.kids);
+      marks.push({ node: n, at: out.length, len: mark.length, open: false });
+      out += mark;
+    });
+    walk(nodes);
+    if (style.flags) flagMarks(out, marks, style.flags);
     return out;
   }
 
-  // Indholdet i en blok som md. Linjeskift (<br>) står som "\n".
-  function inlineMd(nodes, active = new Set()) {
-    return merge(nodes).map((n) => {
-      if (typeof n === 'string') return n.replace(/\r?\n/g, ' ');
-      if (n.tag === 'br') return '\n';
-      if (!(n.tag in MARKS) || active.has(n.tag)) return inlineMd(n.kids, active);
-      const inner = inlineMd(n.kids, new Set(active).add(n.tag));
-      if (n.tag === 'u') return inner && `<u>${inner}</u>`;
-      // Mellemrum og linjeskift i kanten flyttes udenfor, ellers læses tegnene som tekst.
-      const [, before, core, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner);
-      if (!core) return inner;
-      // Kursiv uden om fed skrives _**x**_, så den ikke forveksles med fed uden om kursiv.
-      const mark = n.tag === 'i' && n.kids.length === 1 && n.kids[0].tag === 'b' ? '_' : MARKS[n.tag];
-      return before + mark + core + mark + after;
-    }).join('');
+  function linesMd(kids, style) {
+    if (isSoleBreak(kids)) return ['<br>'];
+    return inlineMd(kids, style).split('\n').map((l) => (l ? (style.esc ? escapeLine(l) : l) : '<br>'));
   }
 
-  const isSoleBreak = (kids) => kids.length === 1 && kids[0].tag === 'br';
-
-  const headingMd = (level) => (kids) => {
-    const text = isSoleBreak(kids) ? '' : inlineMd(kids).replace(/\n/g, '<br>');
-    return '#'.repeat(level) + (text && ' ' + text);
-  };
-
-  function paragraphMd(kids) {
-    if (isSoleBreak(kids)) return '<br>';
-    return inlineMd(kids).split('\n').map((l) => l || '<br>').join('\n');
+  function listMd(list, indent, style) {
+    return list.items.map((parts, n) => {
+      const marker = list.tag === 'ol' ? `${n + 1}.` : '-';
+      const pad = ' '.repeat(indent);
+      const more = ' '.repeat(indent + marker.length + 1); // følgende linjer i punktet
+      const sub = indent + Math.max(4, marker.length + 1); // underlister
+      if (parts.length === 1 && parts[0].kids && isSoleBreak(parts[0].kids)) return pad + marker;
+      const out = [];
+      for (const part of parts) {
+        if (part.items) {
+          if (!out.length) out.push(pad + marker);
+          out.push(listMd(part, sub, style));
+          continue;
+        }
+        for (const l of linesMd(part.kids, style)) {
+          if (out.length) { out.push(more + l); continue; }
+          // "- --" ville blive læst som en vandret streg.
+          const line = `${pad}${marker} ${l}`;
+          out.push(style.esc && BREAK_RE.test(line) ? `${pad}${marker} \\${l}` : line);
+        }
+      }
+      return out.join('\n');
+    }).join('\n');
   }
 
-  // En funktion pr. slags blok: (børnene) => md.
-  const BLOCKS = {
-    p: paragraphMd, div: paragraphMd,
-    h1: headingMd(1), h2: headingMd(2), h3: headingMd(3), h4: headingMd(4),
-  };
+  // En første række, hvor alle celler er fede eller tomme, bliver tabellens overskrift.
+  const boldFirstRow = (rows) => rows[0].some((c) => !isSoleBreak(c)) &&
+    rows[0].every((c) => isSoleBreak(c) || (c.length === 1 && c[0].tag === 'b'));
+
+  function tableMd(rows, style) {
+    const cellStyle = { ...style, cell: true };
+    const cell = (kids) => (isSoleBreak(kids) ? '' : inlineMd(kids, cellStyle).replace(/\n/g, '<br>'));
+    const row = (cells) => `| ${cells.join(' | ')} |`;
+    const head = style.header
+      ? rows[0].map((c) => (isSoleBreak(c) ? '' : cell(c[0].kids)))
+      : Array(Math.max(...rows.map((r) => r.length))).fill('');
+    const body = style.header ? rows.slice(1) : rows;
+    return [row(head), row(head.map(() => '---')), ...body.map((r) => row(r.map(cell)))].join('\n');
+  }
+
+  function blockMd(b, style) {
+    if (b.items) return listMd(b, 0, style);
+    if (b.rows) return tableMd(b.rows, style);
+    if (b.tag === 'p') return linesMd(b.kids, style).join('\n');
+    const text = isSoleBreak(b.kids) ? '' : inlineMd(b.kids, style).replace(/\n/g, '<br>');
+    return '#'.repeat(Number(b.tag[1])) + (text && ' ' + text);
+  }
+
+  // Hver blok skrives på den pæneste måde, der kommer uændret tilbage gennem toHtml. Et "X"
+  // bagefter afslører, hvis blokken ville sluge den næste (fx en kodeblok uden slutning).
+  // last: blokken er den sidste. noDashes: den må ikke starte med en linje "---" (se toMd).
+  function writeBlock(block, last, noDashes) {
+    const after = last ? '' : '\n\nX';
+    const expected = blockHtml(block) + (last ? '' : '<p>X</p>');
+    const ok = (md) => !(noDashes && /^---(\n|$)/.test(md)) && normalize(toHtml(md + after)) === expected;
+    if (block.tag === 'p' && block.kids.every((n) => typeof n === 'string' || n.tag === 'br')) {
+      // Ordret, så fx en kodeblok bliver ved med at være en kodeblok.
+      const raw = block.kids.map((n) => (typeof n === 'string' ? n.split(RAW_TAB).join('\t').replace(/\u00a0/g, ' ') : '\n')).join('');
+      if (ok(raw)) return raw;
+    }
+    let md;
+    for (const header of block.rows && boldFirstRow(block.rows) ? [true, false] : [false]) {
+      md = blockMd(block, { header, esc: 0, html: NONE });
+      if (ok(md)) return md;
+      const flags = new Set();
+      md = blockMd(block, { header, esc: 1, html: NONE, flags });
+      if (ok(md)) return md;
+      // Kun den fed og kursiv, hvis tegn ikke bliver læst rigtigt, skrives som <b> og <i>.
+      for (let round = 0; round < 3 && flags.size; round++) {
+        const html = new Set(flags);
+        md = blockMd(block, { header, esc: 1, html, flags });
+        if (ok(md)) return md;
+        if (flags.size === html.size) break;
+      }
+      md = blockMd(block, { header, esc: 1, html: true });
+      if (ok(md)) return md;
+      md = blockMd(block, { header, esc: 2, html: true });
+      if (ok(md)) return md;
+    }
+    return md;
+  }
 
   function toMd(html) {
-    const blocks = [];
-    let loose = []; // tekst uden for en blok samles til et afsnit
-    const flush = () => {
-      if (loose.length) blocks.push(paragraphMd(loose));
-      loose = [];
-    };
-    for (const n of parse(String(html || ''))) {
-      const write = BLOCKS[n.tag];
-      if (!write) { loose.push(n); continue; }
-      flush();
-      if (n.kids.length) blocks.push(write(n.kids));
-    }
-    flush();
-    return blocks.join('\n\n') + '\n';
+    const blocks = canonBlocks(parse(String(html || '')));
+    const out = blocks.map((b, k) => writeBlock(b, k === blocks.length - 1, false));
+    // En note, der starter med "---" og senere har en linje "---", må ikke blive læst som frontmatter.
+    if (FRONTMATTER_RE.test(out.join('\n\n') + '\n')) out[0] = writeBlock(blocks[0], blocks.length === 1, true);
+    return out.join('\n\n') + '\n';
   }
 
   /* ---------- Filer ---------- */

@@ -284,14 +284,17 @@
   const INDENT_RE = /^ {4}/;
   const DELIMITER_RE = /^:?-+:?$/;
   const PUNCT_RE = /[\p{P}\p{S}]/u;
-  const TOKEN_RE = /\\[!-\/:-@\[-`{-~]|`+|\[|<\/?[ubi]>|<br>|\*+|_+/g;
-  const LINK_RE = /\[\[[^\]\n]*\]\]|\[[^\]\n]*\]\([^)\s]*\)/y;
+  const URL_START = '\\b(?:[hH][tT][tT][pP][sS]?:\\/\\/|[wW][wW][wW]\\.)';
+  const TOKEN_RE = new RegExp(`\\\\[!-\\/:-@\\[-\`{-~]|\`+|\\[|<\\/?[ubi]>|<br>|<[a-zA-Z][a-zA-Z0-9+.-]*:|${URL_START}|\\*+|_+`, 'g');
+  const LINK_RE = /\[\[[^\]\n]*\]\]|\[[^\]\n]*\]\([^)\s]*\)|<[a-zA-Z][a-zA-Z0-9+.-]*:[^\s<>]*>/y;
+  const URL_RE = /(?:https?:\/\/|www\.)[^\s<>"\\]+/iy;
 
   const expandTabs = (line) => line.replace(/^[ \t]+/, (s) => s.replace(/\t/g, '    '));
 
-  // Kode (`x`) og links ([x](y) og [[x]]) står som tekst: tegnene inden i betyder intet.
-  // Giver slutningen, hvis der begynder kode eller et link ved i, ellers -1.
+  // Kode (`x`), links ([x](y), [[x]] og <https://x>) og webadresser står som tekst: tegnene inden
+  // i betyder intet. Giver slutningen, hvis der begynder kode eller et link ved i, ellers -1.
   function opaqueEnd(s, i) {
+    if (/[hHwW]/.test(s[i])) return urlEnd(s, i);
     if (s[i] === '`') {
       const n = /^`+/.exec(s.slice(i))[0].length;
       const re = /`+/g;
@@ -304,6 +307,23 @@
     return m ? i + m[0].length : -1;
   }
 
+  // En webadresse slutter som i links.js: tegnsætning og ")" uden "(" hører til sætningen.
+  // Det gør * og _ også, så **https://x.dk** stadig er fed.
+  function urlEnd(s, i) {
+    if (i > 0 && /\w/.test(s[i - 1])) return -1;
+    URL_RE.lastIndex = i;
+    const m = URL_RE.exec(s);
+    if (!m) return -1;
+    let url = m[0];
+    for (;;) {
+      const last = url.slice(-1);
+      if (/[.,;:!?'»*_]/.test(last)) url = url.slice(0, -1);
+      else if (last === ')' && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length) url = url.slice(0, -1);
+      else break;
+    }
+    return /^(?:https?:\/\/|www\.)[^\s.\/]+\.[^\s]+/i.test(url) ? i + url.length : -1;
+  }
+
   // Teksten deles i { text }, html-tags { tag } og formateringstegn (se delimiter).
   function tokenize(md) {
     const tokens = [];
@@ -314,7 +334,7 @@
       if (m.index > pos) tokens.push({ text: md.slice(pos, m.index) });
       pos = m.index + s.length;
       if (s[0] === '\\') tokens.push({ text: s[1] });
-      else if (s[0] === '`' || s === '[') {
+      else if (s[0] === '`' || s === '[' || /^(<[a-zA-Z].*:|[hHwW])/.test(s)) {
         const end = opaqueEnd(md, m.index);
         if (end > 0) pos = end;
         tokens.push({ text: md.slice(m.index, pos) });
@@ -462,8 +482,8 @@
     const item = ITEM_RE.exec(expandTabs(line));
     if (item && item[1].length < 4) {
       if (TASK_RE.test(item[4] || '')) return 'task';
-      // Som i markdown kan kun et punkt med tekst, og i nummererede lister kun 1., afbryde et afsnit.
-      if (!inPara || (item[4] && (!/\d/.test(item[2]) || /^0*1[.)]$/.test(item[2])))) return 'list';
+      // Som i markdown kan kun et punkt med tekst afbryde et afsnit.
+      if (startsAtOne(item[2]) && (!inPara || item[4])) return 'list';
     }
     if (FENCE_RE.test(line)) return 'fence';
     if (HTML_RE.test(line)) return 'html';
@@ -471,39 +491,73 @@
     return 'text';
   }
 
+  // Et nummer, en liste kan starte med. Editoren kan ikke vise et andet startnummer, så en
+  // liste, der starter med fx 2024. eller 5., står som tekst.
+  const startsAtOne = (marker) => !/\d/.test(marker) || /^0*1[.)]$/.test(marker);
+
   // En liste med indrykkede underlister. Et punkt er en række dele: linjer og underlister.
+  // Tomme linjer inde i listen (en "løs" liste) hører til det inderste punkt.
   function readList(lines, start) {
-    const levels = []; // { list, item, content }: content er kolonnen, punktets tekst starter i
-    let i = start;
-    for (; i < lines.length; i++) {
-      const line = expandTabs(lines[i]);
-      if (BLANK_RE.test(line)) break;
+    const levels = []; // { list, item, content, mark }: content er kolonnen, punktets tekst starter i
+    const place = (line) => {
       const indent = /^ */.exec(line)[0].length;
       let k = levels.length - 1;
       while (k >= 0 && indent < levels[k].content) k--;
       const item = !BREAK_RE.test(line) && ITEM_RE.exec(line);
+      const tag = item && (/\d/.test(item[2]) ? 'ol' : 'ul');
+      return { indent, k, item, tag, mark: item && item[2].slice(-1) };
+    };
+    // Efter tomme linjer fortsætter listen kun med et punkt af samme slags og med samme tegn
+    // eller med tekst, der er rykket ind til et punkts tekst.
+    const continues = (line) => {
+      const p = place(line);
+      if (p.k >= 0) return true;
+      return !!p.item && p.tag === levels[0].list.tag && p.mark === levels[0].mark;
+    };
+    const addLines = (k, texts) => {
+      const parts = levels[k].item.parts;
+      if (Array.isArray(parts[parts.length - 1])) parts[parts.length - 1].push(...texts);
+      else parts.push(texts);
+    };
+    let i = start;
+    for (; i < lines.length; i++) {
+      const line = expandTabs(lines[i]);
+      if (BLANK_RE.test(line)) {
+        let j = i;
+        while (j < lines.length && BLANK_RE.test(lines[j])) j++;
+        if (j >= lines.length || !continues(expandTabs(lines[j]))) break;
+        addLines(levels.length - 1, Array(j - i).fill(''));
+        i = j - 1;
+        continue;
+      }
+      const { indent, k: found, item, tag, mark } = place(line);
+      let k = found;
       if (item) {
-        const tag = /\d/.test(item[2]) ? 'ol' : 'ul';
         const space = item[3] && item[3].length <= 4 ? item[3].length : 1;
         let level;
         if (k < 0) {
           if (levels.length && levels[0].list.tag !== tag) break; // en ny liste
           levels.length = Math.min(levels.length, 1);
-          level = levels[0] || (levels[0] = { list: { tag, items: [] } });
+          level = levels[0] || (levels[0] = { list: { tag, items: [] }, mark });
         } else {
-          levels.length = Math.min(levels.length, k + 2);
           level = levels[k + 1];
-          if (!level || level.list.tag !== tag) {
+          if (!level || level.list.tag !== tag) level = null;
+          // En underliste, der starter med et andet nummer end 1, er tekst i punktet.
+          if (level || startsAtOne(item[2])) {
             levels.length = k + 1;
-            level = { list: { tag, items: [] } };
-            levels[k].item.parts.push(level.list);
+            if (!level) {
+              level = { list: { tag, items: [] }, mark };
+              levels[k].item.parts.push(level.list);
+            }
             levels.push(level);
           }
         }
-        level.item = { parts: item[4] ? [[item[4]]] : [] };
-        level.list.items.push(level.item);
-        level.content = indent + item[2].length + space;
-        continue;
+        if (level) {
+          level.item = { parts: item[4] ? [[item[4]]] : [] };
+          level.list.items.push(level.item);
+          level.content = indent + item[2].length + space;
+          continue;
+        }
       }
       if (k < 0) {
         // Uindrykket tekst hører med til punktet, som i markdown, men en overskrift o.l. gør ikke.
@@ -511,10 +565,7 @@
         k = levels.length - 1;
       }
       levels.length = k + 1;
-      const parts = levels[k].item.parts;
-      const text = line.slice(indent);
-      if (Array.isArray(parts[parts.length - 1])) parts[parts.length - 1].push(text);
-      else parts.push([text]);
+      addLines(k, [line.slice(indent)]);
     }
     return { html: listHtml(levels[0].list), next: i };
   }
@@ -589,7 +640,7 @@
     let out = '';
     let pos = 0;
     for (let i = 0; i < s.length; i++) {
-      if (s[i] !== '`' && s[i] !== '[') continue;
+      if (!/[`[<hHwW]/.test(s[i])) continue;
       const end = opaqueEnd(s, i);
       if (end < 0) { if (s[i] === '`') while (s[i + 1] === '`') i++; continue; }
       out += esc(s.slice(pos, i)) + s.slice(i, end);
@@ -650,29 +701,47 @@
     return inlineMd(kids, style).split('\n').map((l) => (l ? (style.esc ? escapeLine(l) : l) : '<br>'));
   }
 
-  function listMd(list, indent, style) {
-    return list.items.map((parts, n) => {
-      const marker = list.tag === 'ol' ? `${n + 1}.` : '-';
+  // Listens linjer. En tom linje i et punkt er { blank } og bliver en rigtig tom linje, hvis der
+  // kommer mere i listen bagefter (se readList), ellers "<br>".
+  function listLines(list, indent, style) {
+    return list.items.flatMap((parts, n) => {
+      // To lister af samme slags lige efter hinanden skilles ad med et andet tegn (style.alt).
+      const alt = style.alt && indent === 0;
+      const marker = list.tag === 'ol' ? `${n + 1}${alt ? ')' : '.'}` : alt ? '*' : '-';
       const pad = ' '.repeat(indent);
       const more = ' '.repeat(indent + marker.length + 1); // følgende linjer i punktet
       const sub = indent + Math.max(4, marker.length + 1); // underlister
-      if (parts.length === 1 && parts[0].kids && isSoleBreak(parts[0].kids)) return pad + marker;
+      if (parts.length === 1 && parts[0].kids && isSoleBreak(parts[0].kids)) return [pad + marker];
       const out = [];
       for (const part of parts) {
         if (part.items) {
           if (!out.length) out.push(pad + marker);
-          out.push(listMd(part, sub, style));
+          out.push(...listLines(part, sub, style));
           continue;
         }
-        for (const l of linesMd(part.kids, style)) {
-          if (out.length) { out.push(more + l); continue; }
+        const lines = isSoleBreak(part.kids) ? ['<br>'] : inlineMd(part.kids, style).split('\n')
+          .map((l) => (l ? (style.esc ? escapeLine(l) : l) : null));
+        // En tom linje lige efter en underliste ville høre til underlistens sidste punkt.
+        if (out.length && lines[0] === null) lines[0] = '<br>';
+        for (const l of lines) {
+          if (out.length) { out.push(l === null ? { blank: more } : more + l); continue; }
           // "- --" ville blive læst som en vandret streg.
-          const line = `${pad}${marker} ${l}`;
+          const line = `${pad}${marker} ${l ?? '<br>'}`;
           out.push(style.esc && BREAK_RE.test(line) ? `${pad}${marker} \\${l}` : line);
         }
       }
-      return out.join('\n');
-    }).join('\n');
+      return out;
+    });
+  }
+
+  function listMd(list, style) {
+    const lines = listLines(list, 0, style);
+    let rest = false; // kommer der tekst efter linjen?
+    for (let k = lines.length - 1; k >= 0; k--) {
+      if (typeof lines[k] === 'string') rest = true;
+      else lines[k] = rest ? '' : lines[k].blank + '<br>';
+    }
+    return lines.join('\n');
   }
 
   // En første række, hvor alle celler er fede eller tomme, bliver tabellens overskrift.
@@ -691,7 +760,7 @@
   }
 
   function blockMd(b, style) {
-    if (b.items) return listMd(b, 0, style);
+    if (b.items) return listMd(b, style);
     if (b.rows) return tableMd(b.rows, style);
     if (b.tag === 'p') return linesMd(b.kids, style).join('\n');
     const text = isSoleBreak(b.kids) ? '' : inlineMd(b.kids, style).replace(/\n/g, '<br>');
@@ -699,34 +768,40 @@
   }
 
   // Hver blok skrives på den pæneste måde, der kommer uændret tilbage gennem toHtml. Et "X"
-  // bagefter afslører, hvis blokken ville sluge den næste (fx en kodeblok uden slutning).
+  // bagefter afslører, hvis blokken ville sluge den næste (fx en kodeblok uden slutning), og
+  // blokken før (prev: { md, html }) afslører, hvis blokken ville blive slugt af den (fx to
+  // lister i træk eller indrykket tekst efter en liste).
   // last: blokken er den sidste. noDashes: den må ikke starte med en linje "---" (se toMd).
-  function writeBlock(block, last, noDashes) {
+  function writeBlock(block, last, noDashes, prev) {
+    const before = prev ? prev.md + '\n\n' : '';
     const after = last ? '' : '\n\nX';
-    const expected = blockHtml(block) + (last ? '' : '<p>X</p>');
-    const ok = (md) => !(noDashes && /^---(\n|$)/.test(md)) && normalize(toHtml(md + after)) === expected;
+    const expected = (prev ? prev.html : '') + blockHtml(block) + (last ? '' : '<p>X</p>');
+    const ok = (md) => !(noDashes && /^---(\n|$)/.test(md)) && normalize(toHtml(before + md + after)) === expected;
     if (block.tag === 'p' && block.kids.every((n) => typeof n === 'string' || n.tag === 'br')) {
       // Ordret, så fx en kodeblok bliver ved med at være en kodeblok.
       const raw = block.kids.map((n) => (typeof n === 'string' ? n.split(RAW_TAB).join('\t').replace(/\u00a0/g, ' ') : '\n')).join('');
       if (ok(raw)) return raw;
     }
     let md;
-    for (const header of block.rows && boldFirstRow(block.rows) ? [true, false] : [false]) {
-      md = blockMd(block, { header, esc: 0, html: NONE });
+    let variants = [{}];
+    if (block.rows && boldFirstRow(block.rows)) variants = [{ header: true }, { header: false }];
+    if (block.items) variants = [{ alt: false }, { alt: true }];
+    for (const variant of variants) {
+      md = blockMd(block, { ...variant, esc: 0, html: NONE });
       if (ok(md)) return md;
       const flags = new Set();
-      md = blockMd(block, { header, esc: 1, html: NONE, flags });
+      md = blockMd(block, { ...variant, esc: 1, html: NONE, flags });
       if (ok(md)) return md;
       // Kun den fed og kursiv, hvis tegn ikke bliver læst rigtigt, skrives som <b> og <i>.
       for (let round = 0; round < 3 && flags.size; round++) {
         const html = new Set(flags);
-        md = blockMd(block, { header, esc: 1, html, flags });
+        md = blockMd(block, { ...variant, esc: 1, html, flags });
         if (ok(md)) return md;
         if (flags.size === html.size) break;
       }
-      md = blockMd(block, { header, esc: 1, html: true });
+      md = blockMd(block, { ...variant, esc: 1, html: true });
       if (ok(md)) return md;
-      md = blockMd(block, { header, esc: 2, html: true });
+      md = blockMd(block, { ...variant, esc: 2, html: true });
       if (ok(md)) return md;
     }
     return md;
@@ -734,9 +809,13 @@
 
   function toMd(html) {
     const blocks = canonBlocks(parse(String(html || '')));
-    const out = blocks.map((b, k) => writeBlock(b, k === blocks.length - 1, false));
+    const out = [];
+    blocks.forEach((b, k) => {
+      const prev = k ? { md: out[k - 1], html: blockHtml(blocks[k - 1]) } : null;
+      out.push(writeBlock(b, k === blocks.length - 1, false, prev));
+    });
     // En note, der starter med "---" og senere har en linje "---", må ikke blive læst som frontmatter.
-    if (FRONTMATTER_RE.test(out.join('\n\n') + '\n')) out[0] = writeBlock(blocks[0], blocks.length === 1, true);
+    if (FRONTMATTER_RE.test(out.join('\n\n') + '\n')) out[0] = writeBlock(blocks[0], blocks.length === 1, true, null);
     return out.join('\n\n') + '\n';
   }
 

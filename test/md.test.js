@@ -185,3 +185,30 @@ test('normalize ensretter kun det, der ser ens ud', () => {
   assert.notStrictEqual(Md.normalize('<p>a*</p>'), Md.normalize('<p>a</p>'));
   assert.notStrictEqual(Md.normalize('<p><u>a </u>b</p>'), Md.normalize('<p><u>a</u> b</p>'));
 });
+
+test('webadresser og <links> står som tekst, også med _ og *', () => {
+  for (const md of [
+    'Se <https://x.dk/_a_/b>\n',
+    'https://x.sharepoint.com/_layouts/15/Doc.aspx?sourcedoc=_x_&file=a\n',
+    '**https://x.dk/a_b** og www.x.dk/_a_. og <mailto:a_b_@x.dk>\n',
+  ]) assert.strictEqual(Md.toMd(Md.toHtml(md)), md, md);
+});
+
+test('nummererede lister, der ikke starter med 1, står som tekst', () => {
+  for (const md of ['2024. tekst\n', '5. a\n6. b\n'])
+    assert.strictEqual(Md.toMd(Md.toHtml(md)), md, md);
+  assert.strictEqual(Md.toHtml('5. a\n'), '<p>5. a</p>');
+});
+
+test('løse lister med afsnit i punkterne bliver ved med at være én liste', () => {
+  const md = '1. **Første skridt**\n\n   Forklaring her.\n\n2. **Andet skridt**\n\n   Mere forklaring.\n';
+  assert.strictEqual(Md.toHtml(md),
+    '<ol><li><b>Første skridt</b><br><br>Forklaring her.<br></li><li><b>Andet skridt</b><br><br>Mere forklaring.</li></ol>');
+  assert.strictEqual(Md.toMd(Md.toHtml(md)), md);
+  for (const m of ['- a\n\n- b\n', '- a\n    - b\n\n  mere\n- c\n', '- a\n\n\n- b\n'])
+    assert.strictEqual(Md.toMd(Md.toHtml(m)), m, m);
+  // To lister i træk skilles ad med et andet tegn.
+  for (const html of ['<ul><li>a</li></ul><ul><li>b</li></ul>', '<ol><li>a</li></ol><ol><li>b</li></ol>',
+    '<ul><li>a<br></li><li>b<br><br></li></ul><p>c</p>', '<ul><li>a<ul><li>b</li></ul><br>c</li></ul>', '<ul><li>a</li></ul><p>&nbsp; &nbsp; b</p>'])
+    assert.strictEqual(Md.normalize(Md.toHtml(Md.toMd(html))), Md.normalize(html), html);
+});

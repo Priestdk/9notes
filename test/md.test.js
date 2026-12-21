@@ -254,10 +254,11 @@ test('lister med kode og tekst, der skal escapes, i tilfældige blandinger', () 
   let seed = 7;
   const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
   const pick = (a) => a[rnd(a.length)];
-  // w er et ord, der kun står ét sted, så det kan få formatering i html'en.
+  // w er et ord, der kun står ét sted, så det kan få formatering i html'en. I en kodeblok kan
+  // formateringen også ramme den første eller den lukkende linje (se fence).
   const raw = [
     (p, w) => [`${p}~~~`, `${p}x = _a_ + __b__ * 2 ${w}`, `${p}~~~`],
-    (p, w) => [`${p}\`\`\`make`, `${p}all: ${w}`, '', `${p}\tgcc *.c # _x_`, `${p}\`\`\``],
+    (p, w) => [`${p}\`\`\`make`, `${p}all: ${w}`, '', `${p}\tgcc *.c # _x_ ${w}`, `${p}\`\`\``],
     (p, w) => [`${p}    kode _x_ *y* ${w}`],
     (p, w) => [`${p}> citat _x_ \\* ${w}`],
     (p, w) => [`${p}<div>`, `${p}*x* ${w}`, `${p}</div>`],
@@ -265,12 +266,22 @@ test('lister med kode og tekst, der skal escapes, i tilfældige blandinger', () 
   ];
   const text = ['a', '**b**', '\\*stjerne\\*', 'x \\_y\\_ z', 'c <u>d</u>'];
   for (let k = 0; k < 1500; k++) {
-    const segments = []; // ordrette dele: [ord, linjer]
+    const segments = []; // ordrette dele: [ord, linjer, rettelser i html'en]
     const block = (p) => {
       if (!rnd(4)) return [p + pick(text)];
       const w = `q${segments.length}z`;
       const lines = pick(raw)(p, w);
-      segments.push([w, lines.join('\n') + '\n']);
+      const t = pick(['b', 'i', 'u']);
+      const tag = (s) => `<${t}>${s}</${t}>`;
+      const edits = [[w, tag(w)]];
+      const fence = /^ *(~~~|```)/.exec(lines[0])?.[1];
+      if (fence) {
+        const open = lines[0].trim();
+        const second = lines[1].trim(); // indeholder w, så rettelsen rammer denne kodeblok
+        edits.push([`${open}<br>${second}`, `${tag(open)}<br>${second}`],
+          [`${w}<br>${fence}`, `${w}<br>${tag(fence)}`], [`${w}<br>${fence}`, tag(`${w}<br>${fence}`)]);
+      }
+      segments.push([w, lines.join('\n') + '\n', edits]);
       return lines;
     };
     const out = [];
@@ -290,9 +301,10 @@ test('lister med kode og tekst, der skal escapes, i tilfældige blandinger', () 
     const html = Md.toHtml(md);
     assert.strictEqual(Md.toMd(html), md, JSON.stringify(md));
     if (!segments.length) continue;
-    const [w] = pick(segments);
-    const tag = pick(['b', 'i', 'u']);
-    const edited = html.replace(w, `<${tag}>${w}</${tag}>`);
+    const [w, , edits] = pick(segments);
+    const [from, to] = pick(edits);
+    const edited = html.replace(from, to);
+    assert.notStrictEqual(edited, html, from);
     const written = Md.toMd(edited);
     const msg = JSON.stringify({ md, edited, written });
     assert.strictEqual(Md.normalize(Md.toHtml(written)), Md.normalize(edited), msg);
@@ -312,6 +324,9 @@ test('fed og kursiv på én ordret linje ændrer ikke anden ordret tekst', () =>
     [`## Hoved\n\n${code('')}`, 'Hoved', '<i>Hoved</i>', code('')],
     [`~~~\ny = 1\n~~~\n\n${code('')}`, 'y = 1', '<b>y</b> = 1', code('')],
     [`~~~\ny = 1\n~~~\n${code('')}`, 'y = 1', '<b>y</b> = 1', code('')],
+    // Fed på den lukkende linje i en kodeblok, med en urørt kodeblok lige efter.
+    [`- a\n\n  ~~~\n  y = 1\n  ~~~\n\n${code('  ')}`, 'y = 1<br>~~~', 'y = 1<br><b>~~~</b>', code('  ')],
+    [`~~~\ny = 1\n~~~\n${code('')}`, 'y = 1<br>~~~', 'y = 1<br><b>~~~</b>', code('')],
   ]) {
     const edited = Md.toHtml(md).replace(from, to);
     assert.notStrictEqual(edited, Md.toHtml(md), md);

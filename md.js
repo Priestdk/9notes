@@ -765,38 +765,40 @@
    * skrives ordret og escapes aldrig, uanset hvordan resten af blokken skal skrives.
    * kind(linje, næste, nr) giver { raw, rawEnd } for en linje uden for en ordret blok.
    * En ordret blok (fx en kodeblok) skrives kun ordret, hvis alle dens linjer kan. Ellers escapes
-   * dens første linje, og resten af linjerne vurderes hver for sig.
+   * dens første linje og, for en kodeblok, den lukkende linje, og linjerne imellem vurderes hver
+   * for sig. Blokkens grænser findes ud fra den synlige tekst, også på linjer med formatering.
    * style.noRaw: de ordrette blokke, der alligevel skal escapes (se writeBlock), som
    * Map(kids → Set(linjenr.)). style.runs samler starten på de ordrette blokke: [kids, nr.]. */
   function mdLines(kids, style, kind) {
     const md = inlineMd(kids, style).split('\n');
     const info = plainLines(kids);
+    const seen = info.map((l) => rawLine(l.text)); // linjen, som den ser ud
     // noDashes: første linje må ikke stå ordret, hvis den er "---" (se toMd).
-    const file = info.map((l, idx) => (l.plain && !(style.noDashes && idx === 0) ? rawLine(l.text) : null));
+    const file = seen.map((r, idx) => (info[idx].plain && !(style.noDashes && idx === 0) ? r : null));
     const off = style.noRaw?.get(kids);
     const out = md.map((l) => ({ text: l && style.esc ? escapeLine(l) : l, raw: false }));
-    const noStart = new Set(); // slutlinjer fra kodeblokke, der ikke kunne stå ordret
+    const noStart = new Set(); // lukkende linjer fra kodeblokke, der ikke kunne stå ordret
     for (let idx = 0; idx < md.length; idx++) {
-      const r = file[idx];
+      const r = seen[idx];
       if (r === null || r === '' || off?.has(idx) || noStart.has(idx)) continue;
-      const { raw, rawEnd } = kind(r, file[idx + 1] ?? '', idx);
+      const { raw, rawEnd } = kind(r, seen[idx + 1] ?? '', idx);
       if (!raw) continue;
       // Den ordrette blok går til rawEnd: en linje, der lukker kodeblokken, eller en tom linje
       // (som ikke selv står ordret). Uden rawEnd er den kun denne linje.
+      let formatted = file[idx] === null;
       let end = idx;
       let last = idx; // sidste ordrette linje
       if (rawEnd) {
-        let formatted = false;
         for (end = idx + 1; end < md.length; end++) {
           if (file[end] === null) formatted = true;
-          else if (rawEnd instanceof RegExp ? rawEnd.test(file[end]) : file[end] === '') break;
-        }
-        if (formatted) {
-          // Den lukkende linje escapes også, så den ikke starter en ny kodeblok.
-          if (rawEnd instanceof RegExp) noStart.add(end);
-          continue;
+          if (seen[end] !== null && (rawEnd instanceof RegExp ? rawEnd.test(seen[end]) : seen[end] === '')) break;
         }
         last = rawEnd === 'blank' || end === md.length ? end - 1 : end;
+      }
+      if (formatted) {
+        // Den lukkende linje escapes også, så den ikke starter en ny kodeblok.
+        if (rawEnd instanceof RegExp) noStart.add(end);
+        continue;
       }
       style.runs?.push([kids, idx]);
       for (let j = idx; j <= last; j++) out[j] = { text: file[j], raw: true };

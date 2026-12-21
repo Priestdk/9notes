@@ -23,6 +23,14 @@ test('indlejret formatering går begge veje', () => {
   ]) assert.strictEqual(Md.toHtml(Md.toMd(html)), html, html);
 });
 
+test('en * midt i et ord deler ikke et ** (markdowns 3-regel)', () => {
+  for (const html of ['<p><b>a<i>b</i></b></p>', '<p><i>a<b>b</b></i></p>', '<p><i>a<b>b</b>c</i></p>'])
+    assert.strictEqual(Md.toHtml(Md.toMd(html)), html, html);
+  // Naboerne samles, før der skrives.
+  assert.strictEqual(Md.toHtml(Md.toMd('<p><b>a</b><b><i>b</i></b></p>')), '<p><b>a<i>b</i></b></p>');
+  assert.strictEqual(Md.toHtml('*foo**bar**baz*'), '<p><i>foo<b>bar</b>baz</i></p>');
+});
+
 test('stjerner og understreger, der ikke er formatering, står som tekst', () => {
   assert.strictEqual(Md.toHtml('2 * 3 * 4 og fil_navn_her **halv'), '<p>2 * 3 * 4 og fil_navn_her **halv</p>');
   assert.strictEqual(Md.toHtml('<u>uden slut **a**'), '<p>&lt;u&gt;uden slut <b>a</b></p>');

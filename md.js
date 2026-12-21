@@ -113,6 +113,13 @@
     }
   }
 
+  // Markdowns 3-regel: kan et af tegnene både åbne og lukke, passer de ikke sammen, hvis
+  // længderne tilsammen går op i 3, men ikke hver for sig. Så deler "*" i "**a*b***" ikke "**".
+  function ruleOfThree(o, c) {
+    const both = (d) => d.canOpen && d.canClose;
+    return (both(o) || both(c)) && (o.size + c.size) % 3 === 0 && !(o.size % 3 === 0 && c.size % 3 === 0);
+  }
+
   function inline(md) {
     const tokens = tokenize(md);
     pairUnderline(tokens);
@@ -127,7 +134,7 @@
       if (t.count === undefined) continue;
       while (t.canClose && t.count) {
         let i = openers.length - 1;
-        while (i >= 0 && !openers[i].pair && openers[i].mark !== t.mark) i--;
+        while (i >= 0 && !openers[i].pair && (openers[i].mark !== t.mark || ruleOfThree(openers[i], t))) i--;
         const o = openers[i];
         if (!o || o.pair) break;
         // *** om det samme ord giver <b><i>: kursiv tages først og havner inderst.

@@ -227,3 +227,49 @@ test('kode, citater og html inde i et punkt skrives tilbage tegn for tegn', () =
     '1. **Trin**\n\n   ```sh\n   npm i\n   ```\n\n2. Færdig\n',
   ]) assert.strictEqual(Md.toMd(Md.toHtml(md)), md, md);
 });
+
+test('ordret indhold i et punkt escapes aldrig, heller ikke når teksten omkring skal', () => {
+  const fence = '  ~~~\n  x = _a_ + __b__\n  ~~~\n';
+  const indented = '      _x_ *y*\n';
+  for (const md of [`- \\*stjerne\\*\n\n${fence}`, `- \\*stjerne\\*\n\n${indented}`])
+    assert.strictEqual(Md.toMd(Md.toHtml(md)), md, md);
+  // Efter en rettelse i 9Notes, hvor punktets tekst får stjerner, står koden stadig ordret.
+  for (const [md, code] of [[`- a\n\n${fence}`, fence], [`- a\n\n${indented}`, indented], [`a\n~~~\n_x_\n~~~\n`, '~~~\n_x_\n~~~\n']]) {
+    const edited = Md.toHtml(md).replace('a', 'a *nyt*');
+    const out = Md.toMd(edited);
+    assert.ok(out.includes(code), out);
+    assert.strictEqual(Md.normalize(Md.toHtml(out)), Md.normalize(edited));
+  }
+});
+
+test('tabulatorer i kode i et punkt bevares', () => {
+  for (const md of ['- a\n\n  ```make\n  all:\n  \tgcc x\n  ```\n', '- a\n\n  ~~~\n  \tx\n  ~~~\n'])
+    assert.strictEqual(Md.toMd(Md.toHtml(md)), md, JSON.stringify(md));
+});
+
+test('lister med kode og tekst, der skal escapes, i tilfældige blandinger', () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  const pick = (a) => a[rnd(a.length)];
+  const raw = [
+    (p) => [`${p}~~~`, `${p}x = _a_ + __b__ * 2`, `${p}~~~`],
+    (p) => [`${p}\`\`\`make`, `${p}all:`, '', `${p}\tgcc *.c # _x_`, `${p}\`\`\``],
+    (p) => [`${p}    kode _x_ *y*`],
+    (p) => [`${p}> citat _x_ \\*`],
+    (p) => [`${p}<div>`, `${p}*x*`, `${p}</div>`],
+  ];
+  const text = ['a', '**b**', '\\*stjerne\\*', 'x \\_y\\_ z', 'c <u>d</u>'];
+  for (let k = 0; k < 1500; k++) {
+    const ol = rnd(2);
+    const out = [];
+    for (let n = 1, items = 1 + rnd(3); n <= items; n++) {
+      const marker = ol ? `${n}.` : '-';
+      const pad = ' '.repeat(marker.length + 1);
+      out.push(`${marker} ${pick(text)}`);
+      for (let b = 0, nb = rnd(3); b < nb; b++) out.push('', ...(rnd(4) ? pick(raw)(pad) : [pad + pick(text)]));
+      if (n < items && rnd(2)) out.push('');
+    }
+    const md = out.join('\n') + '\n';
+    assert.strictEqual(Md.toMd(Md.toHtml(md)), md, JSON.stringify(md));
+  }
+});

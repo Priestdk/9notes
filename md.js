@@ -291,6 +291,17 @@
 
   const expandTabs = (line) => line.replace(/^[ \t]+/, (s) => s.replace(/\t/g, '    '));
 
+  // Linjen fra kolonne col (en tabulator i indrykningen tæller 4), med de oprindelige tegn.
+  function fromColumn(line, col) {
+    let k = 0;
+    let at = 0;
+    while (k < line.length && at < col && (line[k] === ' ' || line[k] === '\t')) at += line[k++] === '\t' ? 4 : 1;
+    return ' '.repeat(at - Math.min(at, col)) + line.slice(k);
+  }
+
+  // Linjen, der lukker en kodeblok, som starter med fence (fx ``` eller ~~~~).
+  const fenceClose = (fence) => new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`);
+
   // Kode (`x`), links ([x](y), [[x]] og <https://x>) og webadresser står som tekst: tegnene inden
   // i betyder intet. Giver slutningen, hvis der begynder kode eller et link ved i, ellers -1.
   function opaqueEnd(s, i) {
@@ -500,8 +511,7 @@
   function itemLine(text, next) {
     const kind = lineKind([text, next], 0, true);
     if (kind === 'text' || kind === 'list' || kind === 'task') return { line: { raw: false, text: text.replace(/^ +/, '') } };
-    const fence = kind === 'fence' && FENCE_RE.exec(text)[1];
-    const rawEnd = fence ? new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`) : kind === 'html' || kind === 'table' ? 'blank' : null;
+    const rawEnd = kind === 'fence' ? fenceClose(FENCE_RE.exec(text)[1]) : kind === 'html' || kind === 'table' ? 'blank' : null;
     return { line: { raw: true, text }, rawEnd };
   }
 
@@ -536,7 +546,7 @@
       const top = levels[levels.length - 1];
       if (top?.rawEnd && !BLANK_RE.test(line) && /^ */.exec(line)[0].length >= top.content) {
         // Inde i en kodeblok o.l. i punktet.
-        const text = line.slice(top.content);
+        const text = fromColumn(lines[i], top.content);
         addLines(levels.length - 1, [{ raw: true, text }]);
         if (top.rawEnd instanceof RegExp && top.rawEnd.test(text)) top.rawEnd = null;
         continue;
@@ -592,8 +602,8 @@
       }
       levels.length = k + 1;
       const content = levels[k].content;
-      const next = i + 1 < lines.length ? expandTabs(lines[i + 1]).slice(content) : '';
-      const { line: l, rawEnd } = itemLine(line.slice(content), next);
+      const next = i + 1 < lines.length ? fromColumn(lines[i + 1], content) : '';
+      const { line: l, rawEnd } = itemLine(fromColumn(lines[i], content), next);
       levels[k].rawEnd = rawEnd;
       addLines(k, [l]);
     }
@@ -642,8 +652,7 @@
       else if (kind === 'list') { flush(); const l = readList(lines, i); html += l.html; i = l.next; }
       else if (kind === 'fence') {
         // Kodeblokken går til den lukkende ``` eller til slutningen, også hen over tomme linjer.
-        const mark = FENCE_RE.exec(line)[1];
-        const close = new RegExp(`^ {0,3}${mark[0]}{${mark.length},}[ \\t]*$`);
+        const close = fenceClose(FENCE_RE.exec(line)[1]);
         raw(line);
         i++;
         while (i < lines.length) {
@@ -710,8 +719,6 @@
     const marks = [];
     const asTag = (n) => n.tag === 'u' || style.html === true || style.html.has(n);
     const text = (s) => {
-      // rawText: hårde mellemrum fra ordrette linjer (se rawHtml) skrives som almindelige.
-      if (style.rawText) s = s.split(RAW_TAB).join('\t').replace(/\u00a0/g, ' ');
       const t = style.esc ? escapeText(s, style.esc, style.cell) : s;
       return style.cell ? t.replace(/\|/g, '\\|') : t;
     };
@@ -733,9 +740,71 @@
     return out;
   }
 
+  // Teksten i hver linje (adskilt af br), og om linjen er helt uden formatering.
+  function plainLines(kids) {
+    const lines = [{ text: '', plain: true }];
+    const walk = (list, formatted) => list.forEach((n) => {
+      const line = lines[lines.length - 1];
+      if (typeof n === 'string') line.text += n;
+      else if (n.tag === 'br') lines.push({ text: '', plain: !formatted });
+      else { line.plain = false; walk(n.kids, true); }
+      if (formatted) lines[lines.length - 1].plain = false;
+    });
+    walk(kids, false);
+    return lines;
+  }
+
+  // Den linje i filen, som rawHtml viser som text, eller null, hvis der ikke er nogen.
+  function rawLine(text) {
+    const line = text.split(RAW_TAB).join('\t')
+      .replace(/^[\u00a0\t]+|[\u00a0\t]+$|\u00a0{2,}/g, (m) => m.replace(/\u00a0/g, ' '));
+    return rawHtml(line) === escape(text) ? line : null;
+  }
+
+  /* Blokkens linjer: { text, raw }. En linje, som læseren vil læse ordret (kode, citat, html …),
+   * skrives ordret og escapes aldrig, uanset hvordan resten af blokken skal skrives.
+   * kind(linje, næste, nr) giver { raw, rawEnd } for en linje uden for en ordret blok. */
+  function mdLines(kids, style, kind) {
+    const md = inlineMd(kids, style).split('\n');
+    const info = plainLines(kids);
+    let rawEnd = null;
+    return md.map((l, idx) => {
+      const text = () => ({ text: l && style.esc ? escapeLine(l) : l, raw: false });
+      // noDashes: første linje må ikke stå ordret, hvis den er "---" (se toMd).
+      const r = info[idx].plain && !style.noRaw && !(style.noDashes && idx === 0) ? rawLine(info[idx].text) : null;
+      if (r === null) return text();
+      if (rawEnd) {
+        if (rawEnd instanceof RegExp ? rawEnd.test(r) : r === '') {
+          const end = rawEnd;
+          rawEnd = null;
+          if (end === 'blank') return text();
+        }
+        return { text: r, raw: true };
+      }
+      if (r === '') return text();
+      const next = info[idx + 1]?.plain ? rawLine(info[idx + 1].text) ?? '' : '';
+      const k = kind(r, next, idx);
+      if (!k.raw) return text();
+      rawEnd = k.rawEnd;
+      return { text: r, raw: true };
+    });
+  }
+
+  function paragraphKind(text, next, idx) {
+    const kind = lineKind([text, next], 0, idx > 0);
+    if (!/^(fence|html|task|raw)$/.test(kind)) return { raw: false };
+    return { raw: true, rawEnd: kind === 'fence' ? fenceClose(FENCE_RE.exec(text)[1]) : kind === 'raw' ? null : 'blank' };
+  }
+
+  function itemKind(text, next) {
+    const { line, rawEnd } = itemLine(text, next);
+    return { raw: line.raw, rawEnd };
+  }
+
   function linesMd(kids, style) {
     if (isSoleBreak(kids)) return ['<br>'];
-    return inlineMd(kids, style).split('\n').map((l) => (l ? (style.esc ? escapeLine(l) : l) : '<br>'));
+    // En tom linje inde i en kodeblok er en rigtig tom linje, ellers "<br>".
+    return mdLines(kids, style, paragraphKind).map((l) => l.text || (l.raw ? '' : '<br>'));
   }
 
   // Listens linjer. En tom linje i et punkt er { blank } og bliver en rigtig tom linje, hvis der
@@ -756,8 +825,7 @@
           out.push(...listLines(part, sub, style));
           continue;
         }
-        const lines = isSoleBreak(part.kids) ? ['<br>'] : inlineMd(part.kids, style).split('\n')
-          .map((l) => (l ? (style.esc ? escapeLine(l) : l) : null));
+        const lines = isSoleBreak(part.kids) ? ['<br>'] : mdLines(part.kids, style, itemKind).map((l) => l.text || null);
         // En tom linje lige efter en underliste ville høre til underlistens sidste punkt.
         if (out.length && lines[0] === null) lines[0] = '<br>';
         for (const l of lines) {
@@ -796,7 +864,7 @@
     return [row(head), row(head.map(() => '---')), ...body.map((r) => row(r.map(cell)))].join('\n');
   }
 
-  function blockMd(b, style) {
+  function writeMd(b, style) {
     if (b.items) return listMd(b, style);
     if (b.rows) return tableMd(b.rows, style);
     if (b.tag === 'p') return linesMd(b.kids, style).join('\n');
@@ -814,6 +882,8 @@
     const after = last ? '' : '\n\nX';
     const expected = (prev ? prev.html : '') + blockHtml(block) + (last ? '' : '<p>X</p>');
     const ok = (md) => !(noDashes && /^---(\n|$)/.test(md)) && normalize(toHtml(before + md + after)) === expected;
+    let noRaw = false;
+    const blockMd = (b, style) => writeMd(b, { ...style, noDashes, noRaw });
     if (block.tag === 'p' && block.kids.every((n) => typeof n === 'string' || n.tag === 'br')) {
       // Ordret, så fx en kodeblok bliver ved med at være en kodeblok.
       const raw = block.kids.map((n) => (typeof n === 'string' ? n.split(RAW_TAB).join('\t').replace(/\u00a0/g, ' ') : '\n')).join('');
@@ -823,12 +893,9 @@
     let variants = [{}];
     if (block.rows && boldFirstRow(block.rows)) variants = [{ header: true }, { header: false }];
     if (block.items) variants = [{ alt: false }, { alt: true }];
-    for (const variant of variants) {
-      if (block.items) {
-        // Kode o.l. i et punkt står ordret, med almindelige mellemrum.
-        md = blockMd(block, { ...variant, esc: 0, html: NONE, rawText: true });
-        if (ok(md)) return md;
-      }
+    // Ordrette linjer escapes ikke (se mdLines). Kun hvis blokken ikke kan skrives sådan (fx en
+    // kodeblok uden slutning midt i noten), escapes de som anden tekst.
+    for (noRaw of [false, true]) for (const variant of variants) {
       md = blockMd(block, { ...variant, esc: 0, html: NONE });
       if (ok(md)) return md;
       const flags = new Set();

@@ -247,29 +247,76 @@ test('tabulatorer i kode i et punkt bevares', () => {
     assert.strictEqual(Md.toMd(Md.toHtml(md)), md, JSON.stringify(md));
 });
 
+// Tilfældige lister og afsnit, der blander ordret indhold (kode, citater, html, overskrift 5)
+// med tekst, der skal escapes. Uændret skal de komme tilbage byte for byte. Efter fed, kursiv
+// eller understregning på et ord i én ordret linje skal alle andre ordrette dele stå ordret.
 test('lister med kode og tekst, der skal escapes, i tilfældige blandinger', () => {
   let seed = 7;
   const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
   const pick = (a) => a[rnd(a.length)];
+  // w er et ord, der kun står ét sted, så det kan få formatering i html'en.
   const raw = [
-    (p) => [`${p}~~~`, `${p}x = _a_ + __b__ * 2`, `${p}~~~`],
-    (p) => [`${p}\`\`\`make`, `${p}all:`, '', `${p}\tgcc *.c # _x_`, `${p}\`\`\``],
-    (p) => [`${p}    kode _x_ *y*`],
-    (p) => [`${p}> citat _x_ \\*`],
-    (p) => [`${p}<div>`, `${p}*x*`, `${p}</div>`],
+    (p, w) => [`${p}~~~`, `${p}x = _a_ + __b__ * 2 ${w}`, `${p}~~~`],
+    (p, w) => [`${p}\`\`\`make`, `${p}all: ${w}`, '', `${p}\tgcc *.c # _x_`, `${p}\`\`\``],
+    (p, w) => [`${p}    kode _x_ *y* ${w}`],
+    (p, w) => [`${p}> citat _x_ \\* ${w}`],
+    (p, w) => [`${p}<div>`, `${p}*x* ${w}`, `${p}</div>`],
+    (p, w) => [`${p}##### Lille _x_ ${w}`],
   ];
   const text = ['a', '**b**', '\\*stjerne\\*', 'x \\_y\\_ z', 'c <u>d</u>'];
   for (let k = 0; k < 1500; k++) {
-    const ol = rnd(2);
+    const segments = []; // ordrette dele: [ord, linjer]
+    const block = (p) => {
+      if (!rnd(4)) return [p + pick(text)];
+      const w = `q${segments.length}z`;
+      const lines = pick(raw)(p, w);
+      segments.push([w, lines.join('\n') + '\n']);
+      return lines;
+    };
     const out = [];
-    for (let n = 1, items = 1 + rnd(3); n <= items; n++) {
-      const marker = ol ? `${n}.` : '-';
-      const pad = ' '.repeat(marker.length + 1);
-      out.push(`${marker} ${pick(text)}`);
-      for (let b = 0, nb = rnd(3); b < nb; b++) out.push('', ...(rnd(4) ? pick(raw)(pad) : [pad + pick(text)]));
-      if (n < items && rnd(2)) out.push('');
+    if (rnd(4)) {
+      const ol = rnd(2);
+      for (let n = 1, items = 1 + rnd(3); n <= items; n++) {
+        const marker = ol ? `${n}.` : '-';
+        const pad = ' '.repeat(marker.length + 1);
+        out.push(`${marker} ${pick(text)}`);
+        for (let b = 0, nb = rnd(3); b < nb; b++) out.push('', ...block(pad));
+        if (n < items && rnd(2)) out.push('');
+      }
+    } else {
+      for (let b = 0, nb = 1 + rnd(4); b < nb; b++) out.push(...(b ? [''] : []), ...block(''));
     }
     const md = out.join('\n') + '\n';
-    assert.strictEqual(Md.toMd(Md.toHtml(md)), md, JSON.stringify(md));
+    const html = Md.toHtml(md);
+    assert.strictEqual(Md.toMd(html), md, JSON.stringify(md));
+    if (!segments.length) continue;
+    const [w] = pick(segments);
+    const tag = pick(['b', 'i', 'u']);
+    const edited = html.replace(w, `<${tag}>${w}</${tag}>`);
+    const written = Md.toMd(edited);
+    const msg = JSON.stringify({ md, edited, written });
+    assert.strictEqual(Md.normalize(Md.toHtml(written)), Md.normalize(edited), msg);
+    for (const [v, lines] of segments) if (v !== w) assert.ok(written.includes(lines), msg);
+  }
+});
+
+// Formatering på én ordret linje (fx fed i et citat eller i en kodeblok) må ikke få andre,
+// urørte ordrette linjer til at blive escapet, hverken i samme liste eller øverst i noten.
+test('fed og kursiv på én ordret linje ændrer ikke anden ordret tekst', () => {
+  const code = (p) => `${p}~~~\n${p}x = _a_ + __b__\n${p}~~~\n`;
+  for (const [md, from, to, untouched] of [
+    [`- a\n\n  > hej\n- b\n\n${code('  ')}`, 'hej', '<b>hej</b>', code('  ')],
+    [`- a\n\n  ## Hoved\n- b\n\n${code('  ')}`, 'Hoved', '<i>Hoved</i>', code('  ')],
+    [`- a\n\n  ~~~\n  y = 1\n  ~~~\n- b\n\n${code('  ')}`, 'y = 1', '<b>y</b> = 1', code('  ')],
+    [`> hej\n\n${code('')}`, 'hej', '<b>hej</b>', code('')],
+    [`## Hoved\n\n${code('')}`, 'Hoved', '<i>Hoved</i>', code('')],
+    [`~~~\ny = 1\n~~~\n\n${code('')}`, 'y = 1', '<b>y</b> = 1', code('')],
+    [`~~~\ny = 1\n~~~\n${code('')}`, 'y = 1', '<b>y</b> = 1', code('')],
+  ]) {
+    const edited = Md.toHtml(md).replace(from, to);
+    assert.notStrictEqual(edited, Md.toHtml(md), md);
+    const out = Md.toMd(edited);
+    assert.ok(out.includes(untouched), JSON.stringify(out));
+    assert.strictEqual(Md.normalize(Md.toHtml(out)), Md.normalize(edited), JSON.stringify(out));
   }
 });

@@ -763,31 +763,46 @@
 
   /* Blokkens linjer: { text, raw }. En linje, som læseren vil læse ordret (kode, citat, html …),
    * skrives ordret og escapes aldrig, uanset hvordan resten af blokken skal skrives.
-   * kind(linje, næste, nr) giver { raw, rawEnd } for en linje uden for en ordret blok. */
+   * kind(linje, næste, nr) giver { raw, rawEnd } for en linje uden for en ordret blok.
+   * En ordret blok (fx en kodeblok) skrives kun ordret, hvis alle dens linjer kan. Ellers escapes
+   * dens første linje, og resten af linjerne vurderes hver for sig.
+   * style.noRaw: de ordrette blokke, der alligevel skal escapes (se writeBlock), som
+   * Map(kids → Set(linjenr.)). style.runs samler starten på de ordrette blokke: [kids, nr.]. */
   function mdLines(kids, style, kind) {
     const md = inlineMd(kids, style).split('\n');
     const info = plainLines(kids);
-    let rawEnd = null;
-    return md.map((l, idx) => {
-      const text = () => ({ text: l && style.esc ? escapeLine(l) : l, raw: false });
-      // noDashes: første linje må ikke stå ordret, hvis den er "---" (se toMd).
-      const r = info[idx].plain && !style.noRaw && !(style.noDashes && idx === 0) ? rawLine(info[idx].text) : null;
-      if (r === null) return text();
+    // noDashes: første linje må ikke stå ordret, hvis den er "---" (se toMd).
+    const file = info.map((l, idx) => (l.plain && !(style.noDashes && idx === 0) ? rawLine(l.text) : null));
+    const off = style.noRaw?.get(kids);
+    const out = md.map((l) => ({ text: l && style.esc ? escapeLine(l) : l, raw: false }));
+    const noStart = new Set(); // slutlinjer fra kodeblokke, der ikke kunne stå ordret
+    for (let idx = 0; idx < md.length; idx++) {
+      const r = file[idx];
+      if (r === null || r === '' || off?.has(idx) || noStart.has(idx)) continue;
+      const { raw, rawEnd } = kind(r, file[idx + 1] ?? '', idx);
+      if (!raw) continue;
+      // Den ordrette blok går til rawEnd: en linje, der lukker kodeblokken, eller en tom linje
+      // (som ikke selv står ordret). Uden rawEnd er den kun denne linje.
+      let end = idx;
+      let last = idx; // sidste ordrette linje
       if (rawEnd) {
-        if (rawEnd instanceof RegExp ? rawEnd.test(r) : r === '') {
-          const end = rawEnd;
-          rawEnd = null;
-          if (end === 'blank') return text();
+        let formatted = false;
+        for (end = idx + 1; end < md.length; end++) {
+          if (file[end] === null) formatted = true;
+          else if (rawEnd instanceof RegExp ? rawEnd.test(file[end]) : file[end] === '') break;
         }
-        return { text: r, raw: true };
+        if (formatted) {
+          // Den lukkende linje escapes også, så den ikke starter en ny kodeblok.
+          if (rawEnd instanceof RegExp) noStart.add(end);
+          continue;
+        }
+        last = rawEnd === 'blank' || end === md.length ? end - 1 : end;
       }
-      if (r === '') return text();
-      const next = info[idx + 1]?.plain ? rawLine(info[idx + 1].text) ?? '' : '';
-      const k = kind(r, next, idx);
-      if (!k.raw) return text();
-      rawEnd = k.rawEnd;
-      return { text: r, raw: true };
-    });
+      style.runs?.push([kids, idx]);
+      for (let j = idx; j <= last; j++) out[j] = { text: file[j], raw: true };
+      idx = end;
+    }
+    return out;
   }
 
   function paragraphKind(text, next, idx) {
@@ -882,38 +897,56 @@
     const after = last ? '' : '\n\nX';
     const expected = (prev ? prev.html : '') + blockHtml(block) + (last ? '' : '<p>X</p>');
     const ok = (md) => !(noDashes && /^---(\n|$)/.test(md)) && normalize(toHtml(before + md + after)) === expected;
-    let noRaw = false;
-    const blockMd = (b, style) => writeMd(b, { ...style, noDashes, noRaw });
     if (block.tag === 'p' && block.kids.every((n) => typeof n === 'string' || n.tag === 'br')) {
       // Ordret, så fx en kodeblok bliver ved med at være en kodeblok.
       const raw = block.kids.map((n) => (typeof n === 'string' ? n.split(RAW_TAB).join('\t').replace(/\u00a0/g, ' ') : '\n')).join('');
       if (ok(raw)) return raw;
     }
-    let md;
     let variants = [{}];
     if (block.rows && boldFirstRow(block.rows)) variants = [{ header: true }, { header: false }];
     if (block.items) variants = [{ alt: false }, { alt: true }];
-    // Ordrette linjer escapes ikke (se mdLines). Kun hvis blokken ikke kan skrives sådan (fx en
-    // kodeblok uden slutning midt i noten), escapes de som anden tekst.
-    for (noRaw of [false, true]) for (const variant of variants) {
-      md = blockMd(block, { ...variant, esc: 0, html: NONE });
-      if (ok(md)) return md;
-      const flags = new Set();
-      md = blockMd(block, { ...variant, esc: 1, html: NONE, flags });
-      if (ok(md)) return md;
-      // Kun den fed og kursiv, hvis tegn ikke bliver læst rigtigt, skrives som <b> og <i>.
-      for (let round = 0; round < 3 && flags.size; round++) {
-        const html = new Set(flags);
-        md = blockMd(block, { ...variant, esc: 1, html, flags });
-        if (ok(md)) return md;
-        if (flags.size === html.size) break;
+    // Alle måder at skrive blokken på, med de ordrette blokke i noRaw escapet (se mdLines).
+    // runs samler starten på de ordrette blokke, der står ordret.
+    const attempt = (noRaw, runs) => {
+      const blockMd = (b, style) => writeMd(b, { ...style, noDashes, noRaw, runs });
+      let md;
+      for (const variant of variants) {
+        md = blockMd(block, { ...variant, esc: 0, html: NONE });
+        if (ok(md)) return { md, ok: true };
+        const flags = new Set();
+        md = blockMd(block, { ...variant, esc: 1, html: NONE, flags });
+        if (ok(md)) return { md, ok: true };
+        // Kun den fed og kursiv, hvis tegn ikke bliver læst rigtigt, skrives som <b> og <i>.
+        for (let round = 0; round < 3 && flags.size; round++) {
+          const html = new Set(flags);
+          md = blockMd(block, { ...variant, esc: 1, html, flags });
+          if (ok(md)) return { md, ok: true };
+          if (flags.size === html.size) break;
+        }
+        md = blockMd(block, { ...variant, esc: 1, html: true });
+        if (ok(md)) return { md, ok: true };
+        md = blockMd(block, { ...variant, esc: 2, html: true });
+        if (ok(md)) return { md, ok: true };
       }
-      md = blockMd(block, { ...variant, esc: 1, html: true });
-      if (ok(md)) return md;
-      md = blockMd(block, { ...variant, esc: 2, html: true });
-      if (ok(md)) return md;
+      return { md, ok: false };
+    };
+    const escaping = (noRaw, [kids, idx]) => new Map(noRaw).set(kids, new Set(noRaw.get(kids)).add(idx));
+    // Ordrette linjer escapes ikke. Kan blokken ikke skrives sådan (fx en kodeblok uden slutning
+    // midt i noten), escapes én ordret blok ad gangen, så resten bliver stående ordret: først
+    // den ene, der er nok, og ellers den sidste, hvorefter der prøves igen.
+    let noRaw = new Map();
+    for (;;) {
+      const runs = [];
+      const res = attempt(noRaw, runs);
+      if (res.ok) return res.md;
+      const starts = runs.filter((r, n) => runs.findIndex((q) => q[0] === r[0] && q[1] === r[1]) === n);
+      if (!starts.length) return res.md;
+      for (const run of starts) {
+        const one = attempt(escaping(noRaw, run));
+        if (one.ok) return one.md;
+      }
+      noRaw = escaping(noRaw, starts[starts.length - 1]);
     }
-    return md;
   }
 
   function toMd(html) {

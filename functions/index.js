@@ -10,10 +10,12 @@ import { onSchedule } from 'firebase-functions/scheduler';
 import { defineSecret } from 'firebase-functions/params';
 import { createHandler } from './src/server.js';
 import { sendDueReminders } from './src/paamindelser.js';
+import { meldBroen } from './src/lager.js';
 
 // Begge ligger i Secret Manager, aldrig i repoet (det er offentligt).
 const NINE_MCP_KEY = defineSecret('NINE_MCP_KEY'); // den hemmelige nøgle til connectoren
 const NINE_UID = defineSecret('NINE_UID');         // Dennis' bruger-id i Firebase Authentication
+const NINE_BRIDGE_KEY = defineSecret('NINE_BRIDGE_KEY'); // broens private nøgle til låste noter (se README.md)
 
 initializeApp();
 const db = getFirestore();
@@ -21,7 +23,7 @@ const db = getFirestore();
 export const ninemcp = onRequest(
   {
     region: 'europe-west1',
-    secrets: [NINE_MCP_KEY, NINE_UID],
+    secrets: [NINE_MCP_KEY, NINE_UID, NINE_BRIDGE_KEY],
     invoker: 'public',  // nøglen styrer adgangen, ikke Google-login
     timeoutSeconds: 30,
     maxInstances: 2,    // loft over forbruget, hvis nogen hamrer løs på adressen
@@ -30,8 +32,11 @@ export const ninemcp = onRequest(
     db: () => db,
     uid: () => NINE_UID.value().trim(),
     key: () => NINE_MCP_KEY.value().trim(),
+    privateKey: () => NINE_BRIDGE_KEY.value().trim(),
   }),
 );
+
+let meldt = false; // broens offentlige nøgle er skrevet til appen (én gang pr. instans)
 
 // Påmindelser på opgaver: sendes som push til de enheder, der har sagt ja.
 export const paamindelser = onSchedule(
@@ -39,12 +44,17 @@ export const paamindelser = onSchedule(
     schedule: 'every 1 minutes',
     timeZone: 'Europe/Copenhagen',
     region: 'europe-west1',
-    secrets: [NINE_UID],
+    secrets: [NINE_UID, NINE_BRIDGE_KEY],
     maxInstances: 1,
     timeoutSeconds: 60,
   },
   async () => {
-    const res = await sendDueReminders({ db, messaging: getMessaging(), uid: NINE_UID.value().trim(), now: Date.now() });
+    const uid = NINE_UID.value().trim();
+    if (!meldt) {
+      // Fejler det, skal påmindelserne sendes alligevel; så prøves der igen om et minut.
+      try { await meldBroen({ db, uid, privateKey: NINE_BRIDGE_KEY.value().trim() }); meldt = true; } catch (e) { console.warn('Broen kunne ikke meldes til appen', e?.name); }
+    }
+    const res = await sendDueReminders({ db, messaging: getMessaging(), uid, now: Date.now() });
     if (res.sent || res.skipped) console.log('Påmindelser', res);
   },
 );

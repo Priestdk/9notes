@@ -1,6 +1,6 @@
 # 9Notes-broen (MCP)
 
-Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. Selve appen er uændret. `sync.js` henter de nye opgaver og noter som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
+Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. `sync.js` henter de nye opgaver og noter som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
 
 ## Værktøjer
 
@@ -14,9 +14,27 @@ Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud F
 
 Broen kan ikke slette noget. Det eneste, den ændrer i det, der findes i forvejen, er at markere opgaver som færdige og at tilføje tekst til en note. Den kan ikke rette eller fjerne tekst i en note, og den rører ikke arkiverede noter, noter i papirkurven eller sektioner. Broen kender ikke til påmindelser: den viser også opgaver, der venter på en påmindelse.
 
+## Låste noter
+
+Når en konto er skiftet til låste noter (se `docs/superpowers/specs/2026-12-22-kryptering-design.md`), kan broen kun læse og skrive, hvis brugeren har sat fluebenet "Claude må læse og ændre mine noter" under ⋯ → Fortrolighed. Så ligger kontoens nøgle i `users/{uid}/bridge/key`, låst til broens offentlige nøgle. Broen henter den ved hvert kald og gemmer hverken nøgle eller læsbar tekst bagefter. Fjernes fluebenet, svarer alle værktøjer, at adgangen skal slås til. Er kontoen ikke skiftet, virker broen som før.
+
+- `src/lager.js` er det eneste sted, der læser og skriver poster, læsbart eller låst.
+- `src/krypto.cjs` er en kopi af `krypto.js` i roden, fordi kun mappen `functions` sendes op. En test fejler, hvis de ikke er ens. Ret originalen, og kør `cp ../krypto.js src/krypto.cjs`.
+
+### Broens nøgle (én gang)
+
+```sh
+cd functions
+node scripts/lav-bronoegle.mjs "$TMPDIR/bronoegle"
+firebase functions:secrets:set NINE_BRIDGE_KEY --data-file "$TMPDIR/bronoegle"
+rm "$TMPDIR/bronoegle"
+```
+
+Scriptet viser den offentlige nøgle, som sættes som `bridgeKey` i `firebase-config.js`. Den private må aldrig ind i repoet. Skiftes nøglen, skal fluebenet i appen sættes igen.
+
 ## Påmindelser
 
-Funktionen `paamindelser` kører hvert kvarter. Den finder opgaver, hvis påmindelse (`remindAt`, kl. 8 på den valgte dato) er nået, og sender en notifikation til alle enheder i `users/{uid}/devices`. Hver afsendelse noteres i `users/{uid}/sent/{opgave-id}_{remindAt}`, så den kun sendes én gang. Opgaverne selv ændres ikke. Færdige opgaver, opgaver i papirkurven og opgaver i en liste i papirkurven springes over. Påmindelser, der er mere end et døgn gamle, noteres uden at blive sendt.
+Funktionen `paamindelser` kører hvert minut. Den finder opgaver, hvis påmindelse (`remindAt`) er nået, og sender en notifikation til alle enheder i `users/{uid}/devices`. Hver afsendelse noteres i `users/{uid}/sent/{opgave-id}_{remindAt}`, så den kun sendes én gang. Opgaverne selv ændres ikke. Færdige opgaver, opgaver i papirkurven og opgaver i en liste i papirkurven springes over. Påmindelser, der er mere end en time gamle, sendes ikke. Er noterne låst, ligger påmindelserne i `users/{uid}/reminders`: tidspunktet er læsbart, og teksten sendes låst videre og låses op på enheden.
 
 Opsætning ud over nedenstående:
 
@@ -39,7 +57,7 @@ Opsætning ud over nedenstående:
    firebase functions:secrets:set NINE_MCP_KEY   # indsæt nøglen
    firebase functions:secrets:set NINE_UID       # indsæt dit bruger-id
    ```
-5. **Deploy** fra repoets rod. Kun functions bliver deployet; Firestore-reglerne bliver ikke rørt.
+5. **Deploy** fra repoets rod. Kun functions bliver deployet; Firestore-reglerne bliver ikke rørt. Hemmeligheden `NINE_BRIDGE_KEY` skal findes først (se Låste noter).
    ```sh
    firebase deploy --only functions
    ```

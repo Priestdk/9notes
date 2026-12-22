@@ -13,3 +13,8 @@ export const firebaseConfig = {
 // Laves i Firebase-konsollen → Project settings → Cloud Messaging → Web Push certificates.
 // Står den som null, sendes der ingen push, men påmindelser virker ellers.
 export const vapidKey = 'BPfe4kLNxFfOIDcPs4oXXTdyG8OYrdD6Nr9Nid8wnu-NQiqIOiehv0FdK3ewDd7NS6Y4LAjRo22DOob3HwNeVDs';
+
+// Broens offentlige nøgle til låste noter. Ikke hemmelig; den private ligger i Googles Secret Manager.
+// Den står her, så appen ikke kan narres til at give nøglen til andre end den rigtige bro.
+// Står den som null, vises valget "Claude må læse og ændre mine noter" ikke.
+export const bridgeKey = null;

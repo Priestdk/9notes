@@ -1,11 +1,70 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Hver bruger kan kun læse og skrive sine egne noter, sektioner, lister og opgaver
-    // og sine enheders push-adresser (devices). 'sent' skrives kun af serveren.
-    match /users/{uid}/{store}/{id} {
-      allow read, write: if request.auth != null && request.auth.uid == uid
-        && store in ['notes', 'tasks', 'lists', 'sections', 'devices'];
+    // Hver bruger kan kun læse og skrive sine egne data. 'sent' og bridge/info skrives kun af serveren.
+    match /users/{uid} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function account() { return /databases/$(database)/documents/users/$(uid)/keys/account; }
+      function next() { return request.resource.data; }
+      // En låst værdi: 96 bit iv og låste bytes. Ingen andre felter må være med, så læsbar tekst ikke kan slippe ind.
+      function sealed(v) { return v.iv is bytes && v.iv.size() == 12 && v.data is bytes; }
+      function lockedWith(fields) {
+        return next().keys().hasOnly(fields) && next().v is int && next().updatedAt is number && sealed(next())
+          && next().kid == get(account()).data.kid;
+      }
+
+      // Læsbare noter fra før skiftet: når kontoen er låst, kan de kun læses og slettes.
+      match /{store}/{id} {
+        allow read, delete: if owner() && store in ['notes', 'tasks', 'lists', 'sections'];
+        allow create, update: if owner() && store in ['notes', 'tasks', 'lists', 'sections'] && !exists(account());
+      }
+      // Enhedernes push-adresser.
+      match /devices/{id} {
+        allow read, write: if owner();
+      }
+
+      match /e_notes/{id} {
+        allow read, delete: if owner();
+        allow create, update: if owner() && next().id == id
+          && lockedWith(['v', 'id', 'updatedAt', 'kid', 'iv', 'data', 'headIv', 'head'])
+          && next().headIv is bytes && next().head is bytes;
+      }
+      match /{store}/{id} {
+        allow read, delete: if owner() && store in ['e_tasks', 'e_lists', 'e_sections'];
+        allow create, update: if owner() && store in ['e_tasks', 'e_lists', 'e_sections'] && next().id == id
+          && lockedWith(['v', 'id', 'updatedAt', 'kid', 'iv', 'data']);
+      }
+      match /reminders/{id} {
+        allow read, delete: if owner();
+        allow create, update: if owner() && next().remindAt is number
+          && lockedWith(['v', 'remindAt', 'updatedAt', 'kid', 'iv', 'data']);
+      }
+
+      // Kan ikke slettes af en enhed: så ville de gamle samlinger blive åbnet for læsbar tekst igen.
+      match /keys/account {
+        allow read: if owner();
+        allow create, update: if owner()
+          && next().keys().hasOnly(['v', 'state', 'kid', 'recovery', 'code', 'previous'])
+          && next().v is int && next().kid is string && next().state in ['moving', 'active']
+          && next().recovery.keys().hasOnly(['iv', 'data']) && sealed(next().recovery)
+          && next().code.keys().hasOnly(['iv', 'data']) && sealed(next().code)
+          && (!('previous' in next()) || (next().previous.keys().hasOnly(['iv', 'data']) && sealed(next().previous)));
+      }
+      // Nøglen til en ny enhed, låst med tilføj-koden. Efter 10 minutter kan den kun slettes.
+      match /pairing/{id} {
+        allow get: if owner() && (resource == null || resource.data.expiresAt > request.time.toMillis());
+        allow delete: if owner();
+        allow create: if owner() && next().keys().hasOnly(['v', 'iv', 'data', 'expiresAt']) && sealed(next())
+          && next().expiresAt is number && next().expiresAt < request.time.toMillis() + 15 * 60 * 1000;
+      }
+      match /bridge/info {
+        allow read: if owner();
+      }
+      match /bridge/key {
+        allow read, delete: if owner();
+        allow create, update: if owner() && next().keys().hasOnly(['v', 'kid', 'epk', 'iv', 'data']) && sealed(next())
+          && next().epk is string && next().kid == get(account()).data.kid;
+      }
     }
   }
 }

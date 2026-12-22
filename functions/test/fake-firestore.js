@@ -1,6 +1,6 @@
 /* En lille Firestore i hukommelsen med de dele af firebase-admin, broen bruger:
  * collection/doc/collection, get, where('felt', '==', '<=' eller '>', værdi), set, create, update, delete
- * og runTransaction med get og update.
+ * select, og runTransaction med get, create, set, update og delete.
  * api.test.js tjekker, at de samme metoder findes i den rigtige firebase-admin. */
 
 class DocSnap {
@@ -31,12 +31,13 @@ class Query {
     if (!['==', '<=', '>'].includes(op)) throw new Error(`Den falske Firestore kan kun '==', '<=' og '>', ikke '${op}'`);
     return new Query(this.store, this.path, [...this.filters, [field, op, value]]);
   }
+  select(...fields) { const q = new Query(this.store, this.path, this.filters); q.fields = fields; return q; }
   async get() {
     const prefix = `${this.path}/`;
     const docs = [...this.store]
       .filter(([p]) => p.startsWith(prefix) && !p.slice(prefix.length).includes('/'))
       .filter(([, d]) => this.filters.every(([f, op, v]) => (op === '==' ? d[f] === v : d[f] != null && (op === '<=' ? d[f] <= v : d[f] > v))))
-      .map(([p, d]) => new DocSnap(p.slice(prefix.length), d));
+      .map(([p, d]) => new DocSnap(p.slice(prefix.length), this.fields ? Object.fromEntries(this.fields.filter((f) => f in d).map((f) => [f, d[f]])) : d));
     return { docs, empty: docs.length === 0, size: docs.length };
   }
 }
@@ -56,7 +57,10 @@ class Transaction {
     if (this.writes.length) throw new Error('En transaktion skal læse, før den skriver');
     return ref.get();
   }
-  update(ref, changes) { this.writes.push([ref, changes]); return this; }
+  update(ref, changes) { this.writes.push([ref, changes, 'update']); return this; }
+  create(ref, data) { this.writes.push([ref, data, 'create']); return this; }
+  set(ref, data) { this.writes.push([ref, data, 'set']); return this; }
+  delete(ref) { this.writes.push([ref, {}, 'delete']); return this; }
 }
 
 export class FakeFirestore {
@@ -65,7 +69,7 @@ export class FakeFirestore {
   async runTransaction(fn) {
     const tx = new Transaction();
     const result = await fn(tx);
-    for (const [ref, changes] of tx.writes) await ref.update(changes);
+    for (const [ref, changes, how] of tx.writes) await ref[how](changes);
     this.transactions.push(tx.writes.map(([ref, changes]) => [ref.path, Object.keys(changes).sort()]));
     return result;
   }

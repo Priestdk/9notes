@@ -15,6 +15,7 @@ test('broen bruger kun metoder, som firebase-admin har', () => {
   const tasks = db.collection('users').doc('u1').collection('tasks');
   assert.equal(typeof tasks.get, 'function');
   assert.equal(typeof tasks.where('done', '==', false).get, 'function');
+  assert.equal(typeof tasks.select('id').get, 'function');
   const ref = tasks.doc('x');
   for (const m of ['get', 'create', 'update']) assert.equal(typeof ref[m], 'function', m);
   assert.equal(typeof Object.getOwnPropertyDescriptor(DocumentSnapshot.prototype, 'exists').get, 'function');
@@ -22,7 +23,7 @@ test('broen bruger kun metoder, som firebase-admin har', () => {
   assert.equal(typeof Object.getOwnPropertyDescriptor(QuerySnapshot.prototype, 'docs').get, 'function');
   // tilfoej_til_note skriver i en transaktion.
   assert.equal(typeof Firestore.prototype.runTransaction, 'function');
-  for (const m of ['get', 'update']) assert.equal(typeof Transaction.prototype[m], 'function', m);
+  for (const m of ['get', 'update', 'create', 'set', 'delete']) assert.equal(typeof Transaction.prototype[m], 'function', m);
 });
 
 test('index.js: region, hemmeligheder og offentlig adgang er sat op', async () => {
@@ -34,7 +35,7 @@ test('index.js: region, hemmeligheder og offentlig adgang er sat op', async () =
 
   const ep = ninemcp.__endpoint;
   assert.deepEqual(ep.region, ['europe-west1']);
-  assert.deepEqual(ep.secretEnvironmentVariables.map((s) => s.key).sort(), ['NINE_MCP_KEY', 'NINE_UID']);
+  assert.deepEqual(ep.secretEnvironmentVariables.map((s) => s.key).sort(), ['NINE_BRIDGE_KEY', 'NINE_MCP_KEY', 'NINE_UID']);
   assert.deepEqual(ep.httpsTrigger.invoker, ['public']);
   assert.equal(ep.timeoutSeconds, 30);
   assert.equal(ep.maxInstances, 2);
@@ -73,6 +74,6 @@ test('index.js: påmindelser kører hvert minut i europe-west1', async () => {
   assert.deepEqual(ep.region, ['europe-west1']);
   assert.equal(ep.scheduleTrigger.schedule, 'every 1 minutes');
   assert.equal(ep.scheduleTrigger.timeZone, 'Europe/Copenhagen');
-  assert.deepEqual(ep.secretEnvironmentVariables.map((s) => s.key), ['NINE_UID']);
+  assert.deepEqual(ep.secretEnvironmentVariables.map((s) => s.key).sort(), ['NINE_BRIDGE_KEY', 'NINE_UID']);
   assert.equal(ep.maxInstances, 1);
 });

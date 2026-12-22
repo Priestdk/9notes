@@ -5,7 +5,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { opretOpgave, visOpgaver, markerFaerdig, OpgaveFejl } from './opgaver.js';
+import { aabnLager, OpgaveFejl } from './lager.js';
+import { opretOpgave, visOpgaver, markerFaerdig } from './opgaver.js';
 import { opretNote, visNoter, laesNote, tilfoejTilNote } from './noter.js';
 
 const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver.
@@ -17,7 +18,9 @@ En note har intet titelfelt: appen viser notens første linje som titel. Brug vi
 Brug laes_note for at læse en hel note. Brug tilfoej_til_note for at skrive videre i en eksisterende note, fx en logbog eller en indkøbsliste, i stedet for at oprette en ny. Den tilføjer kun: det, der står i noten i forvejen, ændres ikke. Som standard kommer det nye lige under titlen; med placering "bund" kommer det sidst.
 Broen kan ikke rette eller slette tekst i en note. Arkiverede noter og noter i papirkurven kan hverken læses eller ændres.`;
 
-export function buildServer(db, uid) {
+// aabn() åbner lageret forfra ved hvert kald, så en fjernet adgang virker med det samme.
+export function buildServer(aabn) {
+  const kald = (fn) => (args) => svar(async () => fn(await aabn(), args));
   const server = new McpServer({ name: '9notes', version: '1.0.0' }, { instructions: INSTRUKTIONER });
 
   server.registerTool('opret_opgave', {
@@ -30,7 +33,7 @@ export function buildServer(db, uid) {
       liste: z.string().max(200).optional().describe('Navnet på listen. Udelades den, havner opgaven i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen. Svaret fortæller, hvilken liste det blev.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, (args) => svar(() => opretOpgave(db, uid, args)));
+  }, kald(opretOpgave));
 
   server.registerTool('vis_opgaver', {
     title: 'Vis opgaver i 9Notes',
@@ -40,7 +43,7 @@ export function buildServer(db, uid) {
       liste: z.string().max(200).optional().describe('Vis kun denne liste.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, (args) => svar(() => visOpgaver(db, uid, args)));
+  }, kald(visOpgaver));
 
   server.registerTool('marker_faerdig', {
     title: 'Markér opgave som færdig',
@@ -49,7 +52,7 @@ export function buildServer(db, uid) {
       id: z.string().max(128).describe('Opgavens id fra vis_opgaver.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, (args) => svar(() => markerFaerdig(db, uid, args)));
+  }, kald(markerFaerdig));
 
   server.registerTool('opret_note', {
     title: 'Opret note i 9Notes',
@@ -60,7 +63,7 @@ export function buildServer(db, uid) {
       indhold: z.string().max(20000).describe('Notens tekst. Hver linje bliver et afsnit; linjer, der starter med "- ", bliver punkter.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, (args) => svar(() => opretNote(db, uid, args)));
+  }, kald(opretNote));
 
   server.registerTool('vis_noter', {
     title: 'Vis noter i 9Notes',
@@ -71,7 +74,7 @@ export function buildServer(db, uid) {
       antal: z.number().int().min(1).max(50).optional().describe('Hvor mange noter der vises (standard 10).'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, (args) => svar(() => visNoter(db, uid, args)));
+  }, kald(visNoter));
 
   server.registerTool('laes_note', {
     title: 'Læs note i 9Notes',
@@ -81,7 +84,7 @@ export function buildServer(db, uid) {
       id: z.string().max(128).describe('Notens id fra vis_noter.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, (args) => svar(() => laesNote(db, uid, args)));
+  }, kald(laesNote));
 
   server.registerTool('tilfoej_til_note', {
     title: 'Tilføj til note i 9Notes',
@@ -94,10 +97,13 @@ export function buildServer(db, uid) {
       placering: z.enum(['top', 'bund']).optional().describe('"top" (standard) lige under titlen eller "bund" sidst i noten.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, (args) => svar(() => tilfoejTilNote(db, uid, args)));
+  }, kald(tilfoejTilNote));
 
   return server;
 }
+
+// Kun fejlens art og sted, aldrig dens tekst: den kunne rumme noget fra en note.
+const fejlType = (e) => ({ navn: e?.name, kode: e?.code, sted: String(e?.stack ?? '').split('\n').filter((l) => /^\s+at /.test(l)).slice(0, 4) });
 
 // Resultatet sendes som JSON-tekst. En OpgaveFejl vises for Claude; andre fejl logges.
 async function svar(fn) {
@@ -105,7 +111,7 @@ async function svar(fn) {
     return { content: [{ type: 'text', text: JSON.stringify(await fn(), null, 2) }] };
   } catch (e) {
     if (e instanceof OpgaveFejl) return { content: [{ type: 'text', text: e.message }], isError: true };
-    console.error('9Notes-broen fejlede', e);
+    console.error('9Notes-broen fejlede', fejlType(e));
     return { content: [{ type: 'text', text: 'Der skete en fejl i 9Notes-broen. Prøv igen om lidt.' }], isError: true };
   }
 }
@@ -131,7 +137,7 @@ export function keysFromRequest(req) {
   return keys;
 }
 
-export function createHandler({ db, uid, key }) {
+export function createHandler({ db, uid, key, privateKey = () => null }) {
   return async (req, res) => {
     const expected = key();
     // Uden den rigtige nøgle afslører serveren ikke, at den findes.
@@ -144,14 +150,14 @@ export function createHandler({ db, uid, key }) {
         .json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null });
       return;
     }
-    const server = buildServer(db(), uid());
+    const server = buildServer(() => aabnLager({ db: db(), uid: uid(), privateKey: privateKey() }));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { transport.close(); server.close(); });
     try {
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (e) {
-      console.error('9Notes-broen: forespørgslen fejlede', e);
+      console.error('9Notes-broen: forespørgslen fejlede', fejlType(e));
       if (!res.headersSent) {
         res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: null });
       }

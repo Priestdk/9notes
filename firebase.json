@@ -10,6 +10,7 @@
         "firebase-debug.*.log",
         "*.local",
         "test",
+        "scripts",
         "README.md"
       ]
     }

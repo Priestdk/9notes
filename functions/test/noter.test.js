@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { FakeFirestore } from './fake-firestore.js';
-import { opretNote, visNoter, laesNote, tilfoejTilNote, tekstTilHtml, htmlTilLinjer, MAKS_NOTE_BYTES } from '../src/noter.js';
+import { laesbartLager, MAKS_NOTE_BYTES } from '../src/lager.js';
+import { opretNote, visNoter, laesNote, tilfoejTilNote, tekstTilHtml, htmlTilLinjer } from '../src/noter.js';
 import { OpgaveFejl } from '../src/opgaver.js';
 
 const UID = 'u1';
@@ -21,7 +22,7 @@ function newRecord() {
 test('ny note har præcis de felter, appen selv giver en note', async () => {
   const db = new FakeFirestore();
   const before = Date.now();
-  const r = await opretNote(db, UID, { titel: ' Indkøb ', indhold: 'mælk\n\n- brød\n* ost\nslut' });
+  const r = await opretNote(laesbartLager(db, UID), { titel: ' Indkøb ', indhold: 'mælk\n\n- brød\n* ost\nslut' });
   const note = db.read(N(r.id));
   assert.deepEqual(Object.keys(note).sort(), Object.keys(newRecord()({ html: '' })).sort());
   assert.equal(note.html, '<h1>Indkøb</h1><p>mælk</p><ul><li>brød</li><li>ost</li></ul><p>slut</p>');
@@ -33,10 +34,10 @@ test('ny note har præcis de felter, appen selv giver en note', async () => {
 
 test('uden titel er første linje titlen; HTML i teksten bliver ikke til tags', async () => {
   const db = new FakeFirestore();
-  const r = await opretNote(db, UID, { indhold: 'Idé: <b>fed</b> & mere\nlinje 2' });
+  const r = await opretNote(laesbartLager(db, UID), { indhold: 'Idé: <b>fed</b> & mere\nlinje 2' });
   assert.equal(db.read(N(r.id)).html, '<p>Idé: &lt;b&gt;fed&lt;/b&gt; &amp; mere</p><p>linje 2</p>');
   assert.equal(r.titel, 'Idé: <b>fed</b> & mere');
-  await assert.rejects(opretNote(db, UID, { titel: 'kun titel', indhold: '\n  \n' }), OpgaveFejl);
+  await assert.rejects(opretNote(laesbartLager(db, UID), { titel: 'kun titel', indhold: '\n  \n' }), OpgaveFejl);
 });
 
 test('vis_noter: nyeste først, kun levende og ikke-arkiverede noter, med uddrag og antal', async () => {
@@ -49,12 +50,12 @@ test('vis_noter: nyeste først, kun levende og ikke-arkiverede noter, med uddrag
   db.put(N('f'), { id: 'f', createdAt: 6, updatedAt: 60, deleted: false, html: '<p>Arkiveret</p>', archivedAt: 60 });
   db.put(`users/andre/notes/z`, { id: 'z', createdAt: 1, updatedAt: 99, deleted: false, html: '<p>Fremmed</p>' });
 
-  const r = await visNoter(db, UID);
+  const r = await visNoter(laesbartLager(db, UID));
   assert.deepEqual(r.noter.map((n) => n.id), ['e', 'b', 'a']);
   assert.equal(r.i_alt, 3);
   assert.equal(r.noter[0].uddrag.length, 160);
   assert.deepEqual(r.noter[1], { id: 'b', titel: 'Liste', uddrag: 'under', aendret: new Date(20).toISOString(), fastgjort: true });
-  assert.equal((await visNoter(db, UID, { antal: 1 })).noter.length, 1);
+  assert.equal((await visNoter(laesbartLager(db, UID), { antal: 1 })).noter.length, 1);
 });
 
 test('tekst og HTML omsættes som i editoren', () => {
@@ -77,7 +78,7 @@ const note = (id, html, ekstra = {}) => ({ id, createdAt: 1, updatedAt: 10, dele
 test('laes_note: id, titel og hele teksten med punkter', async () => {
   const db = new FakeFirestore();
   db.put(N('a'), note('a', '<h1>Indkøb</h1><p>Husk:</p><ul><li>mælk</li><li>brød</li></ul>'));
-  assert.deepEqual(await laesNote(db, UID, { id: 'a' }), {
+  assert.deepEqual(await laesNote(laesbartLager(db, UID), { id: 'a' }), {
     id: 'a', titel: 'Indkøb', tekst: 'Indkøb\nHusk:\n- mælk\n- brød', aendret: new Date(10).toISOString(),
   });
 });
@@ -89,7 +90,7 @@ test('laes_note: fejl for ukendt, arkiveret, slettet og ugyldigt id', async () =
   db.put(N('slet'), note('slet', '<p>x</p>', { deleted: true }));
   db.put('users/andre/notes/fremmed', note('fremmed', '<p>x</p>'));
   for (const id of ['findes-ikke', 'ark', 'kurv', 'slet', 'fremmed', '../tasks/x', '']) {
-    await assert.rejects(laesNote(db, UID, { id }), OpgaveFejl, id);
+    await assert.rejects(laesNote(laesbartLager(db, UID), { id }), OpgaveFejl, id);
   }
 });
 
@@ -97,7 +98,7 @@ test('tilfoej_til_note: top er lige under titlen, og den gamle html bevares', as
   const db = new FakeFirestore();
   db.put(N('a'), note('a', RIG, { order: 7, pinned: true }));
   const before = Date.now();
-  const r = await tilfoejTilNote(db, UID, { id: 'a', indhold: 'Ny linje\n- punkt' });
+  const r = await tilfoejTilNote(laesbartLager(db, UID), { id: 'a', indhold: 'Ny linje\n- punkt' });
   const efter = db.read(N('a'));
   const tilfoejet = '<p>Ny linje</p><ul><li>punkt</li></ul>';
   assert.equal(efter.html, `<h1>Møde</h1>${tilfoejet}${RIG.slice('<h1>Møde</h1>'.length)}`);
@@ -112,7 +113,7 @@ test('tilfoej_til_note: top er lige under titlen, og den gamle html bevares', as
 test('tilfoej_til_note: bund lægger indholdet sidst', async () => {
   const db = new FakeFirestore();
   db.put(N('a'), note('a', RIG));
-  await tilfoejTilNote(db, UID, { id: 'a', indhold: 'Sidst', placering: 'bund' });
+  await tilfoejTilNote(laesbartLager(db, UID), { id: 'a', indhold: 'Sidst', placering: 'bund' });
   assert.equal(db.read(N('a')).html, `${RIG}<p>Sidst</p>`);
 });
 
@@ -129,7 +130,7 @@ test('tilfoej_til_note: titlen er første linje med tekst, uanset hvilket elemen
   for (const [html, forventet] of cases) {
     const db = new FakeFirestore();
     db.put(N('a'), note('a', html));
-    await tilfoejTilNote(db, UID, { id: 'a', indhold: 'NY' });
+    await tilfoejTilNote(laesbartLager(db, UID), { id: 'a', indhold: 'NY' });
     assert.equal(db.read(N('a')).html, forventet, html);
   }
 });
@@ -141,10 +142,10 @@ test('tilfoej_til_note: fejl for ukendt, arkiveret og slettet note, tomt indhold
   db.put(N('slet'), note('slet', '<p>x</p>', { deleted: true }));
   db.put(N('ok'), note('ok', '<p>x</p>'));
   for (const id of ['findes-ikke', 'ark', 'kurv', 'slet', 'a/b']) {
-    await assert.rejects(tilfoejTilNote(db, UID, { id, indhold: 'x' }), OpgaveFejl, id);
+    await assert.rejects(tilfoejTilNote(laesbartLager(db, UID), { id, indhold: 'x' }), OpgaveFejl, id);
   }
-  await assert.rejects(tilfoejTilNote(db, UID, { id: 'ok', indhold: ' \n ' }), OpgaveFejl);
-  await assert.rejects(tilfoejTilNote(db, UID, { id: 'ok', indhold: 'x', placering: 'midt' }), OpgaveFejl);
+  await assert.rejects(tilfoejTilNote(laesbartLager(db, UID), { id: 'ok', indhold: ' \n ' }), OpgaveFejl);
+  await assert.rejects(tilfoejTilNote(laesbartLager(db, UID), { id: 'ok', indhold: 'x', placering: 'midt' }), OpgaveFejl);
   assert.equal(db.read(N('ok')).html, '<p>x</p>');
   assert.equal(db.read(N('ark')).html, '<p>x</p>');
 });
@@ -154,10 +155,10 @@ test('tilfoej_til_note: en note, der bliver større end 1 MiB, afvises uændret'
   const db = new FakeFirestore();
   const stor = `<h1>Stor</h1><p>${'æ'.repeat(520000)}</p>`; // ca. 1.040.000 byte i UTF-8
   db.put(N('a'), note('a', stor));
-  await assert.rejects(tilfoejTilNote(db, UID, { id: 'a', indhold: 'x'.repeat(10000) }), (e) =>
+  await assert.rejects(tilfoejTilNote(laesbartLager(db, UID), { id: 'a', indhold: 'x'.repeat(10000) }), (e) =>
     e instanceof OpgaveFejl && /for stor/.test(e.message) && /1\.024 KiB/.test(e.message));
   assert.equal(db.read(N('a')).html, stor);
   assert.deepEqual(db.transactions, []); // intet skrevet
   // Lidt mindre går fint.
-  await tilfoejTilNote(db, UID, { id: 'a', indhold: 'x'.repeat(1000) });
+  await tilfoejTilNote(laesbartLager(db, UID), { id: 'a', indhold: 'x'.repeat(1000) });
 });

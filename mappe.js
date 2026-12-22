@@ -1,5 +1,6 @@
-/* Mappe: noterne som md-filer i en mappe, brugeren vælger. Her findes filnavne og de stier,
- * noterne skal have. Rene funktioner; bruges af app.js og testene (require). Kræver md.js. */
+/* Mappe: noterne som md-filer i en mappe, brugeren vælger. Her findes filnavne, de stier,
+ * noterne skal have, og planen for, hvad en afstemning skal gøre. Rene funktioner; bruges af
+ * app.js og testene (require). Kræver md.js. */
 (function (root) {
   const Md = typeof module !== 'undefined' && module.exports ? require('./md.js') : root.Md;
 
@@ -121,7 +122,404 @@
     return result;
   }
 
-  const Mappe = { nameKey, safeName, uniqueName, sectionFolders, desiredPaths };
+  /* ---------- Planen: hvad skal der ske ---------- */
+
+  // Filer over denne størrelse læses ikke ind.
+  const MAX_SIZE = 400000;
+  // Forsvinder flere filer end dette (eller mere end en fjerdedel af de kendte), spørges brugeren.
+  const MAX_REMOVALS = 10;
+
+  const dirOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+  const topOf = (path) => (path.includes('/') ? path.slice(0, path.indexOf('/')) : null);
+  const join = (dir, name) => (dir ? `${dir}/${name}` : name);
+  const byPath = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
+
+  // Det, 9Notes ikke rører: skjulte navne, filer, der ikke er md, CLAUDE.md og AGENTS.md øverst
+  // og alt i opgavemappen. list() i Task 5 springer dem også over; her er det for en sikkerheds skyld.
+  function ignored(path, settings) {
+    const parts = path.split('/');
+    if (parts.some((p) => p.startsWith('.')) || !/\.md$/i.test(path)) return true;
+    if (parts.length === 1) return RESERVED_FILES.some((f) => nameKey(f) === nameKey(path));
+    return nameKey(parts[0]) === nameKey(settings.tasks);
+  }
+
+  // Samme indhold, som editoren ser det. Frontmatter skal være ens tegn for tegn.
+  const contentKey = ({ html, frontmatter }) => `${Md.normalize(html)}\u0000${frontmatter ?? ''}`;
+
+  // Html med " (label)" bag titlen (første linje). Lykkes det ikke, kommer titlen øverst som et afsnit.
+  function conflictHtml(html, label) {
+    const title = Md.title(html);
+    const want = `${title} (${label})`.replace(/\s+/g, ' ').trim();
+    const ends = /<br\s*\/?>|<\/(?:p|h[1-6]|li|div|td|th)>|<(?:ul|ol|table)\b/gi;
+    for (const m of html.matchAll(ends)) {
+      const candidate = `${html.slice(0, m.index)} (${label})${html.slice(m.index)}`;
+      if (Md.title(candidate).replace(/\s+/g, ' ') === want) return candidate;
+    }
+    const escaped = want.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<p>${escaped}</p>${html}`;
+  }
+
+  /* plan(state) → { actions, pendingRemovals, skipped, sectionFolders }. Ren funktion uden I/O.
+   *
+   * state = { notes, sections, settings, index, files, dirs, busyId, allowRemovals, now }:
+   * - index: Map<sti, { id, hash, mtime, size, noteUpdatedAt }> fra sidste afstemning.
+   * - files: Map<sti, { mtime, size, hash, text? }>. text er med, når filen er ny eller ændret.
+   * - dirs: mapperne øverst. busyId: noten, brugeren skriver i.
+   * - settings.fallback og settings.conflict: navnet til en note uden titel og ordet i
+   *   "Titel (konflikt)" på appens sprog. Uden dem bruges 'Ny note' og 'konflikt'.
+   *
+   * Handlingerne udføres i rækkefølge. Felterne ud over dem i planen:
+   * - import og conflict har sectionId (en eksisterende sektion eller null) ud over
+   *   sectionFolder og archived. Er sectionId null og sectionFolder sat, er mappen ny og
+   *   oprettet med newSection lige før. En konfliktkopi får sektion og arkiv herfra.
+   * - import af en flyttet fil har notens egen html, og order er notens egen.
+   * - conflict med path null: kopien hører til en sektion, der er holdt ude, og får ingen fil.
+   * - move med id null flytter en fil, der lige er læst ind som ny note eller skrevet som
+   *   konfliktkopi i samme plan. sync finder noten i indekset under from.
+   *
+   * Det, sync (Task 5) skal gøre efter hver handling, for at planen og indekset passer sammen:
+   * - Indekset har højst én post pr. note. Når en sti sættes for et id (import, conflict,
+   *   write, move, link), fjernes idets andre poster. remove og trash fjerner stiens post.
+   * - trash tåler, at noten allerede er i papirkurven eller ikke findes.
+   * - move fjerner mappen over from, hvis den bliver tom og ikke er roden, ligesom remove.
+   *   Ellers bliver en gammel sektionsmappe stående og bliver til en ny sektion.
+   * - sectionFolders i resultatet (Map-agtigt objekt sektions-id → mappenavn) gemmes i
+   *   settings.sectionFolders efter kørslen, sammen med mapperne fra newSection. Under kørslen
+   *   skal settings.sectionFolders have de gamle navne, så filerne kan findes og flyttes. */
+  function plan(state) {
+    const { notes, sections, settings, index, busyId = null, allowRemovals = false, now } = state;
+    const fallback = settings.fallback || 'Ny note';
+    const label = settings.conflict || 'konflikt';
+    const files = new Map([...state.files].filter(([p]) => !ignored(p, settings)));
+    const dirs = (state.dirs || []).filter((d) => !d.startsWith('.') && nameKey(d) !== nameKey(settings.tasks));
+    const notesById = new Map(notes.map((n) => [n.id, n]));
+    const isLive = (n) => n && !n.deleted && !n.trashedAt;
+    const oldFolders = settings.sectionFolders || {};
+    const excluded = new Set(settings.excluded);
+
+    const sectionActions = [];
+    const fileActions = [];
+    const noteActions = [];
+    const pendingRemovals = [];
+
+    // Filer for store til at blive læst. En fil, som 9Notes selv skrev, og som ikke er rørt, er ikke med.
+    const skipped = [...files].filter(([p, f]) => f.size > MAX_SIZE && f.hash !== index.get(p)?.hash).map(([p]) => p).sort();
+    const untouchable = new Set(skipped);
+
+    /* ---------- Indekset mod mappen ---------- */
+    const entries = [...index].filter(([p]) => !ignored(p, settings)).sort(byPath);
+    const indexedIds = new Set(entries.map(([, e]) => e.id));
+    const newFiles = [...files.keys()].filter((p) => !index.has(p) && !untouchable.has(p)).sort();
+
+    // Flytninger: en forsvundet fil og en ny fil med samme kontrolsum.
+    const byHash = new Map();
+    for (const p of newFiles) {
+      const h = files.get(p).hash;
+      if (!byHash.has(h)) byHash.set(h, []);
+      byHash.get(h).push(p);
+    }
+    const movedTo = new Map(); // gammel sti → ny sti
+    for (const [p, e] of entries) {
+      if (files.has(p)) continue;
+      const to = byHash.get(e.hash)?.shift();
+      if (to) movedTo.set(p, to);
+    }
+    const consumed = new Set(movedTo.values());
+
+    /* ---------- Sektionsmapper ---------- */
+    const liveSections = sections.filter((s) => !s.deleted && !s.trashedAt);
+    const computed = sectionFolders(sections, settings);
+    // Mappenavn → sektion. De nye navne går forud for de gamle, der stadig kan ligge på disken.
+    const folderSection = new Map();
+    for (const [id, f] of computed) folderSection.set(nameKey(f), id);
+    for (const s of liveSections) {
+      const old = oldFolders[s.id];
+      if (old && !folderSection.has(nameKey(old))) folderSection.set(nameKey(old), s.id);
+    }
+    const known = new Set([settings.archive, settings.tasks].map(nameKey));
+    for (const key of folderSection.keys()) known.add(key);
+    const hasDir = new Set(dirs.map(nameKey));
+
+    const renamed = new Map(); // sektions-id → ny mappe
+    for (const s of liveSections) {
+      const on = oldFolders[s.id] ?? computed.get(s.id);
+      if (!on || hasDir.has(nameKey(on))) continue;
+      // Alle de genkendte filer fra mappen skal være flyttet til samme nye mappe. En fil, der
+      // også er rettet, kan ikke genkendes; den bliver til en ny note som andre nye filer.
+      const inside = entries.filter(([p]) => topOf(p) !== null && nameKey(topOf(p)) === nameKey(on));
+      const targets = new Set(inside.filter(([p]) => movedTo.has(p)).map(([p]) => topOf(movedTo.get(p))));
+      const [to] = targets;
+      if (targets.size !== 1 || !to || known.has(nameKey(to))) continue;
+      renamed.set(s.id, to);
+      known.add(nameKey(to));
+      folderSection.set(nameKey(to), s.id);
+      sectionActions.push({ type: 'renameSection', id: s.id, folder: to });
+    }
+
+    // En mappe øverst, som ingen sektion har, bliver til en ny sektion, når der er md-filer i
+    // den, som indekset ikke kender. En tom mappe, en mappe med kun andre filer (fx billeder
+    // efter en slettet sektion) eller kun 9Notes' egne filer bliver ikke til en sektion.
+    const created = new Map(); // midlertidigt sektions-id → mappe
+    for (const d of [...dirs].sort()) {
+      if (known.has(nameKey(d))) continue;
+      if (!newFiles.some((p) => topOf(p) !== null && nameKey(topOf(p)) === nameKey(d))) continue;
+      known.add(nameKey(d));
+      created.set(`\u0000ny:${d}`, d);
+      folderSection.set(nameKey(d), `\u0000ny:${d}`);
+      sectionActions.push({ type: 'newSection', folder: d });
+    }
+    const isTemp = (id) => typeof id === 'string' && id.startsWith('\u0000');
+
+    // Sektionerne og indstillingerne, som de er, når handlingerne er udført.
+    const vSections = sections.map((s) => (renamed.has(s.id) ? { ...s, name: renamed.get(s.id) } : s))
+      .concat([...created].map(([id, name]) => ({ id, name, createdAt: now })));
+    const vSettings = { ...settings, sectionFolders: { ...oldFolders, ...Object.fromEntries(renamed), ...Object.fromEntries(created) } };
+    const vFolders = sectionFolders(vSections, vSettings);
+
+    /* ---------- Ledige navne ---------- */
+    // Optaget: alle filer i mappen og alle stier i indekset, også dem, der er forsvundet, så en
+    // ny fil aldrig får en sti, som en trash eller flytning i samme kørsel også handler om.
+    const occupied = new Set([...state.files.keys(), ...index.keys()].map(nameKey));
+    const rootReserved = new Set([settings.archive, settings.tasks, ...dirs, ...vFolders.values()]
+      .flatMap((f) => [f, `${f}.md`]).concat(RESERVED_FILES).map(nameKey));
+    const isFree = (path) => !occupied.has(nameKey(path)) && (path.includes('/') || !rootReserved.has(nameKey(path)));
+    const claim = (path) => (occupied.add(nameKey(path)), path);
+    function freePath(dir, base) {
+      for (let i = 1; ; i++) {
+        const path = join(dir, i === 1 ? `${base}.md` : `${base} ${i}.md`);
+        if (isFree(path)) return claim(path);
+      }
+    }
+
+    /* ---------- Placering: sektion og arkiv ---------- */
+    // Placeringen, en sti giver. I arkivet beholder en eksisterende note sin sektion.
+    function placeOf(path, note) {
+      const top = topOf(path);
+      if (top === null) return { sectionId: null, sectionFolder: null, archived: false };
+      if (nameKey(top) === nameKey(settings.archive)) {
+        const sid = note && vFolders.has(note.sectionId) ? note.sectionId : null;
+        return { sectionId: sid, sectionFolder: sid ? vFolders.get(sid) : null, archived: true };
+      }
+      return { sectionId: folderSection.get(nameKey(top)) ?? null, sectionFolder: top, archived: false };
+    }
+    const placeOfNote = (n) => ({ sectionId: n.sectionId ?? null, sectionFolder: vFolders.get(n.sectionId) ?? null, archived: !!n.archivedAt });
+    const samePlace = (a, b) => a.archived === b.archived && (a.archived || a.sectionId === b.sectionId);
+    const placeFields = (p) => ({ sectionFolder: p.sectionFolder, sectionId: isTemp(p.sectionId) ? null : p.sectionId, archived: p.archived });
+
+    /* ---------- Første runde: fra mappen til noterne ---------- */
+    const patched = new Map(); // noteId → noten, som den er efter handlingerne
+    const added = []; // nye noter fra filer og konfliktkopier (midlertidige id'er)
+    const current = new Map(); // noteId → stien til notens fil efter første runde
+    const info = new Map(); // noteId → { appChanged, write, same }
+    const hold = new Set(); // noter, der ikke får flere handlinger i denne kørsel
+    const trashes = [];
+
+    const patch = (n, fields) => patched.set(n.id, { ...(patched.get(n.id) ?? n), ...fields });
+    function importInto(n, path, version, place, times) {
+      fileActions.push({ type: 'import', id: n.id, path, html: version.html, frontmatter: version.frontmatter ?? null, ...placeFields(place), createdAt: n.createdAt, ...times });
+      patch(n, { html: version.html, frontmatter: version.frontmatter ?? null, sectionId: place.archived ? n.sectionId : place.sectionId, archivedAt: place.archived ? n.archivedAt || now : null, ...times });
+      current.set(n.id, path);
+    }
+    // En ny note fra en fil. En fil uden tekst (fx en ny, tom note i Obsidian) venter, til der
+    // står noget i den. En sektion, der er holdt ude, ligger ikke i mappen, så en ukendt fil i
+    // dens mappe får lov at ligge urørt.
+    function importNew(path) {
+      const f = files.get(path);
+      const version = Md.fileToNote(f.text);
+      const place = placeOf(path, null);
+      if (!Md.title(version.html) || excluded.has(place.sectionId)) return;
+      const id = `\u0000fil:${path}`;
+      fileActions.push({ type: 'import', id: null, path, html: version.html, frontmatter: version.frontmatter, ...placeFields(place), createdAt: f.mtime, order: f.mtime, updatedAt: now });
+      added.push({ id, html: version.html, frontmatter: version.frontmatter, sectionId: place.sectionId, archivedAt: place.archived ? now : null, createdAt: f.mtime, order: f.mtime, updatedAt: now });
+      current.set(id, path);
+    }
+    // Den udgave, der taber, bliver en ny note med sin egen fil ved siden af originalen.
+    // I en sektion, der er holdt ude, får kopien ingen fil (path null).
+    function conflict(n, version, nextTo) {
+      const html = conflictHtml(version.html, label);
+      const place = placeOf(nextTo, n);
+      const path = excluded.has(place.sectionId) ? null : freePath(dirOf(nextTo), safeName(Md.title(html), fallback));
+      const id = `\u0000kopi:${nextTo}`;
+      fileActions.push({ type: 'conflict', ofId: n.id, path, html, frontmatter: version.frontmatter ?? null, ...placeFields(place) });
+      added.push({ id, html, frontmatter: version.frontmatter ?? null, sectionId: place.sectionId, archivedAt: place.archived ? now : null, createdAt: now, order: now, updatedAt: now });
+      if (path) current.set(id, path);
+    }
+
+    const seen = new Set();
+    for (const [path, e] of entries) {
+      const n = notesById.get(e.id);
+      const f = files.get(path);
+      const busy = e.id === busyId;
+      const appChanged = !!n && (n.updatedAt || 0) > (e.noteUpdatedAt || 0);
+      const extra = seen.has(e.id); // to poster for samme note: den første gælder
+      seen.add(e.id);
+
+      if (f && untouchable.has(path)) {
+        if (n && !extra) hold.add(n.id);
+        continue;
+      }
+      if (f && f.hash === e.hash) {
+        if (!n || extra) continue; // ukendt note: filen får lov at ligge
+        current.set(n.id, path);
+        info.set(n.id, { appChanged, write: appChanged, same: true });
+        continue;
+      }
+      if (f) {
+        // Filen er ændret siden sidste afstemning.
+        if (busy && !extra) {
+          hold.add(e.id);
+          continue;
+        }
+        if (!isLive(n) || extra) {
+          importNew(path); // noten er væk eller i papirkurven: filens udgave bliver en ny note
+          continue;
+        }
+        const version = Md.fileToNote(f.text);
+        if (contentKey(version) === contentKey(n)) {
+          fileActions.push({ type: 'link', id: n.id, path });
+          current.set(n.id, path);
+          info.set(n.id, { appChanged, write: false });
+        } else if (!appChanged) {
+          importInto(n, path, version, placeOfNote(n), { order: now, updatedAt: now });
+          info.set(n.id, { appChanged: false, write: false });
+        } else if (f.mtime > n.updatedAt) {
+          if (Md.normalize(n.html) || n.frontmatter) conflict(n, n, path); // en tom note er ikke værd at gemme
+          importInto(n, path, version, placeOfNote(n), { order: now, updatedAt: now });
+          info.set(n.id, { appChanged: false, write: false });
+        } else {
+          if (f.text.trim()) conflict(n, version, path); // en fil med kun mellemrum har intet at miste
+          current.set(n.id, path);
+          info.set(n.id, { appChanged: true, write: true });
+        }
+        continue;
+      }
+      if (extra) continue;
+      const to = movedTo.get(path);
+      if (to) {
+        if (busy) {
+          hold.add(e.id);
+        } else if (!n) {
+          importNew(to);
+        } else if (!isLive(n)) {
+          fileActions.push({ type: 'link', id: n.id, path: to }); // fjernes i anden runde
+          current.set(n.id, to);
+        } else {
+          const place = placeOf(to, n);
+          if (samePlace(place, placeOfNote(n))) fileActions.push({ type: 'link', id: n.id, path: to });
+          else importInto(n, to, n, place, { order: n.order, updatedAt: now });
+          current.set(n.id, to);
+          info.set(n.id, { appChanged, write: appChanged });
+        }
+        continue;
+      }
+      // Filen er væk.
+      if (busy) hold.add(e.id);
+      else trashes.push({ type: 'trash', id: e.id, path });
+    }
+
+    const tooMany = trashes.length > MAX_REMOVALS || trashes.length > index.size / 4;
+    for (const t of trashes) {
+      const n = notesById.get(t.id);
+      if (tooMany && !allowRemovals) {
+        pendingRemovals.push(t.path);
+        if (n) hold.add(n.id);
+        continue;
+      }
+      fileActions.push(t);
+      if (isLive(n)) patch(n, { trashedAt: now, archivedAt: null, updatedAt: now });
+    }
+
+    // Nye filer: samme indhold som en note uden fil forbinder dem, ellers bliver de nye noter.
+    const unlinked = new Map();
+    for (const n of [...notes].sort(oldestFirst)) {
+      if (!isLive(n) || indexedIds.has(n.id)) continue;
+      const key = contentKey(n);
+      if (!unlinked.has(key)) unlinked.set(key, []);
+      unlinked.get(key).push(n);
+    }
+    for (const path of newFiles) {
+      if (consumed.has(path)) continue;
+      if (excluded.has(placeOf(path, null).sectionId)) continue; // se importNew
+      const version = Md.fileToNote(files.get(path).text);
+      const match = unlinked.get(contentKey(version))?.shift();
+      if (match) {
+        fileActions.push({ type: 'link', id: match.id, path });
+        current.set(match.id, path);
+        info.set(match.id, { appChanged: false, write: false });
+      } else {
+        importNew(path);
+      }
+    }
+
+    /* ---------- Anden runde: fra noterne til mappen ---------- */
+    const vNotes = notes.map((n) => patched.get(n.id) ?? n).concat(added).sort(oldestFirst);
+    const desired = desiredPaths(vNotes, { sections: vSections, settings: vSettings, current, fallback });
+    const write = (n, path) => noteActions.push({ type: 'write', id: n.id, path, text: Md.noteToFile({ html: n.html, frontmatter: n.frontmatter }) });
+    // En ledig sti i den ønskede mappe. Med keepName beholder filen sit navn, hvis det er ledigt.
+    function target(n, want, cur, keepName) {
+      const path = keepName ? join(dirOf(want), cur.slice(cur.lastIndexOf('/') + 1)) : want;
+      return isFree(path) ? claim(path) : freePath(dirOf(want), safeName(Md.title(n.html), fallback));
+    }
+
+    for (const n of vNotes) {
+      if (hold.has(n.id) || isTemp(n.id) && !current.has(n.id)) continue;
+      const cur = current.get(n.id);
+      const want = desired.get(n.id);
+      const { appChanged = false, write: mustWrite = false, same = false } = info.get(n.id) ?? {};
+      if (n.id === busyId) {
+        // Noten i brug skrives kun på sin nuværende sti og kun over en uændret fil.
+        if (cur && want && same && appChanged) write(n, cur);
+        continue;
+      }
+      if (!want) {
+        // En note uden titel, som ikke er rettet i appen, beholder sin fil.
+        const gone = !isLive(n) || (vFolders.has(n.sectionId) && excluded.has(n.sectionId)) || appChanged;
+        if (cur && gone && !isTemp(n.id)) {
+          noteActions.push({ type: 'remove', id: n.id, path: cur });
+        }
+        continue;
+      }
+      if (!cur) {
+        write(n, target(n, want, null, false));
+        continue;
+      }
+      // Navnet følger kun titlen, når noten er rettet i appen. Er filen omdøbt udefra, beholder
+      // den sit navn. Skifter mappen (arkiv, sektion), flyttes filen, og er noten ikke rettet,
+      // beholder filen også her sit navn. Nye noter fra filer og konfliktkopier er ikke rettet.
+      let to = cur;
+      if (want !== cur && (dirOf(want) !== dirOf(cur) || appChanged)) {
+        to = target(n, want, cur, !appChanged);
+        noteActions.push({ type: 'move', id: isTemp(n.id) ? null : n.id, from: cur, to });
+      }
+      if (isTemp(n.id)) continue;
+      if (mustWrite) write(n, to);
+    }
+
+    /* ---------- Sektionsmapperne efter kørslen ---------- */
+    // Mapperne øverst, der stadig har md-filer, når handlingerne er udført.
+    const after = new Set([...files.keys()].map(nameKey));
+    for (const a of [...fileActions, ...noteActions]) {
+      if (a.type === 'move') after.delete(nameKey(a.from));
+      if (a.type === 'remove') after.delete(nameKey(a.path));
+      const added = a.type === 'move' ? a.to : a.type === 'write' || a.type === 'conflict' ? a.path : null;
+      if (added) after.add(nameKey(added));
+    }
+    const leftIn = new Set([...after].filter((p) => p.includes('/')).map((p) => p.slice(0, p.indexOf('/'))));
+    const folders = {};
+    const inUse = new Set([...vFolders.values()].map(nameKey));
+    for (const [id, f] of vFolders) {
+      if (isTemp(id)) continue;
+      const old = oldFolders[id];
+      // Ligger der stadig filer i sektionens gamle mappe, huskes den, så filerne ikke bliver
+      // til en ny sektion, men kan følge med senere.
+      const keep = old && nameKey(old) !== nameKey(f) && !inUse.has(nameKey(old)) && leftIn.has(nameKey(old));
+      folders[id] = keep ? old : f;
+    }
+
+    return { actions: [...sectionActions, ...fileActions, ...noteActions], pendingRemovals, skipped, sectionFolders: folders };
+  }
+
+  const Mappe = { nameKey, safeName, uniqueName, sectionFolders, desiredPaths, plan };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mappe;
   else root.Mappe = Mappe;
 })(typeof self !== 'undefined' ? self : this);

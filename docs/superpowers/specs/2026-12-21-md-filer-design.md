@@ -127,9 +127,10 @@ Regler:
 - Det, der ikke er opgaver, vises ikke i appen i trin 1.
 - Når 9Notes læser filen, findes opgaverne sådan:
   - En opgave med samme tekst er den samme opgave.
-  - De opgaver, der ikke passer, parres i rækkefølge. Så beholder en opgave sin påmindelse, når kun teksten er rettet.
+  - Af resten parres de opgaver, hvis tekster ligner hinanden. Så er det stadig den samme opgave, når kun teksten er rettet.
   - Resten bliver til nye opgaver eller ryger i papirkurven.
 - En ny fil i `Opgaver/` bliver til en ny liste.
+- Opgavelisterne kan slås til og fra samlet i vinduet "Mappe på computeren". De øvrige afgørelser fra bygningen står i planen `2026-12-22-opgavefiler-1b.md`.
 - Flyttes en liste til papirkurven, fjernes dens fil. Gendannes listen, skrives filen igen. Forsvinder filen, flyttes listen til papirkurven.
 
 ### Begge veje

@@ -83,6 +83,12 @@ function createFakeFolder(initial = {}, clock = () => 0) {
         dirs: [...new Set(tops)],
       };
     },
+    // Filerne direkte i opgavemappen (se Folder i mappe.js).
+    async listTasks(name) {
+      const all = await folder.list();
+      const dir = all.dirs.find((d) => Mappe.nameKey(d) === Mappe.nameKey(name)) ?? null;
+      return { dir, files: all.files.filter((f) => dir && f.path.startsWith(`${dir}/`) && f.path.split('/').length === 2) };
+    },
     async read(path) {
       if (!files.has(path)) throw new Error(`Findes ikke: ${path}`);
       if (files.get(path).undecodable) throw Object.assign(new Error(`Ikke UTF-8: ${path}`), { code: 'undecodable' });

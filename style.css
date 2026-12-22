@@ -567,6 +567,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .folder-sections { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .folder-sections label { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
 .folder-sections input { width: 16px; height: 16px; margin: 0; accent-color: var(--secondary-brown); }
+.folder-lists { margin-top: var(--space-2); }
+.folder-lists + .folder-status { margin-top: var(--space-1); }
 .folder-grant {
   margin-bottom: var(--space-2); padding: var(--space-1) var(--space-4); border: 1px solid var(--line);
   border-radius: var(--radius-md); background: var(--surface); color: var(--ink);

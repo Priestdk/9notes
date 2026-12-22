@@ -1,15 +1,17 @@
 /* Mappe på computeren: kobler afstemningen i mappe.js til en rigtig mappe i Chrome (File System
- * Access API). Klassisk script, der skal indlæses efter md.js og mappe.js og før app.js.
+ * Access API). Klassisk script, der skal indlæses efter md.js, mappe.js og opgaver.js og før app.js.
  * Giver den globale NineMappe. app.js kalder NineMappe.start(), når databasen er åben, og
- * NineMappe.changed(), når en note eller sektion er gemt eller kommet fra skyen.
+ * NineMappe.changed(), når en note, sektion, liste eller opgave er gemt eller kommet fra skyen.
  *
  * Kun ét vindue ad gangen arbejder med mappen: det, der har Web Lock'en '9notes-mappe'. De andre
  * vinduer beder det om at køre (BroadcastChannel) og viser dets status. Lukkes vinduet med låsen,
  * overtager et af de andre den.
  *
  * Indstillingerne ligger i lageret settings under nøglen 'mappe':
- * { handle, connected, archive, tasks, excluded, fallback, sectionFallback, conflict, sectionFolders, pendingRemovals }.
- * Indekset (sidste afstemning pr. fil) ligger i lageret files med stien som nøgle. */
+ * { handle, connected, archive, tasks, lists, excluded, fallback, sectionFallback, listFallback, conflict,
+ *   sectionFolders, pendingRemovals, pendingLists }. lists: opgavelisterne er med (tasks er mappens navn).
+ * Indekset (sidste afstemning pr. fil) ligger i lageret files med stien som nøgle, både for noter
+ * og opgavelister (se Opgaver.splitIndex). */
 (function () {
   'use strict';
 
@@ -32,7 +34,7 @@
 
   /* ---------- Folder oven på FileSystemDirectoryHandle ----------
    * Samme grænseflade og adfærd som test/fake-mappe.js (se Folder i mappe.js). tasks er
-   * opgavemappens navn: filerne i den læses ikke (planen ignorerer dem alligevel). */
+   * opgavemappens navn: list() springer filerne i den over; de hentes med listTasks(). */
   function createFolder(root, { tasks } = {}) {
     const split = (path) => {
       const parts = path.split('/');
@@ -123,6 +125,17 @@
         }
         await walk(root, '', true);
         return { files, dirs };
+      },
+      async listTasks(name) {
+        const found = await sameName(root, name);
+        if (found?.handle.kind !== 'directory') return { dir: null, files: [] };
+        const files = [];
+        for await (const [n, handle] of found.handle.entries()) {
+          if (n.startsWith('.') || handle.kind !== 'file' || !/\.md$/i.test(n)) continue;
+          const f = await handle.getFile();
+          files.push({ path: `${found.name}/${n}`, mtime: f.lastModified, size: f.size });
+        }
+        return { dir: found.name, files };
       },
       // Teksten, som den står i filen, også med BOM (md.js fjerner den, når noten læses ind).
       // Er filen ikke gyldig UTF-8, kastes code 'undecodable', og sync springer den over: læst
@@ -215,10 +228,11 @@
   };
 
   /* ---------- Status ---------- */
-  // skippedReasons: sti → 'size' (for stor), 'encoding' (ikke UTF-8) eller 'unreadable' (kan ikke
+  // pendingRemovals: stierne til alle forsvundne filer, der ventes svar om; pendingLists er dem af
+  // dem, der er opgavelister. skippedReasons: sti → 'size' (for stor), 'encoding' (ikke UTF-8) eller 'unreadable' (kan ikke
   // læses lige nu) for filerne i skipped. failures: fejl i træk. progress: { done, total } under
   // en kørsel, ellers null.
-  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], error: null, failures: 0, progress: null };
+  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], pendingLists: [], error: null, failures: 0, progress: null };
   const listeners = new Set();
   function setStatus(patch) {
     status = { ...status, ...patch };
@@ -350,7 +364,7 @@
     /* Er det en anden mappe end den gemte, eller er resetIndex sat, glemmes indekset,
      * sektionsmapperne og de ventende fjernelser: de handler om den anden mappe. Reserverede
      * navne følger appens sprog i en ny mappe og bliver ellers. */
-    async connect(handle, { excluded, archive, tasks, resetIndex = false } = {}) {
+    async connect(handle, { excluded, archive, tasks, lists, resetIndex = false } = {}) {
       const old = (await loadSettings()) || {};
       const other = !!old.handle && !(await old.handle.isSameEntry(handle).catch(() => false));
       const fresh = resetIndex || other || !old.handle;
@@ -361,14 +375,16 @@
         connected: true,
         archive: archive ?? (fresh ? d.archive : old.archive ?? d.archive),
         tasks: tasks ?? (fresh ? d.tasks : old.tasks ?? d.tasks),
+        lists: lists ?? (fresh ? false : old.lists ?? false),
         excluded: excluded ?? old.excluded ?? [],
         fallback: d.fallback,
         sectionFallback: d.sectionFallback,
+        listFallback: d.listFallback,
         conflict: d.conflict,
-        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [] } : {}),
+        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [], pendingLists: [] } : {}),
       });
       connected = true;
-      setStatus({ state: 'ok', folderName: handle.name, skipped: [], skippedReasons: {}, pendingRemovals: [] });
+      setStatus({ state: 'ok', folderName: handle.name, skipped: [], skippedReasons: {}, pendingRemovals: [], pendingLists: [] });
       queued = { full: true, allowRemovals: [] }; // et ja til fjernelser gjaldt den gamle mappe
     },
     async disconnect() {
@@ -376,6 +392,11 @@
       connected = false;
       stopWatching();
       setStatus({ state: 'off' });
+    },
+    // Slås listerne fra, bliver filerne og indekset, som de er, så det kan fortsætte senere.
+    async setLists(on) {
+      await saveSettings({ lists: !!on, listFallback: window.nineApp.folderDefaults().listFallback, ...(on ? {} : { pendingLists: [] }) });
+      queued = { full: true, allowRemovals: [] };
     },
     async setExcluded(ids) {
       await saveSettings({ excluded: [...ids] });
@@ -414,14 +435,20 @@
       const folder = createFolder(settings.handle, { tasks: settings.tasks });
       const app = { ...window.nineApp.folderApp, saveSettings };
       const result = await Mappe.sync({
-        folder, index, app, settings, busyId: window.nineApp.busyId(), allowRemovals, now: Date.now(), full, onProgress,
+        folder, app, settings, index: { ...index, all: async () => Opgaver.splitIndex(await index.all()).notes }, busyId: window.nineApp.busyId(), allowRemovals, now: Date.now(), full, onProgress,
       });
+      const listResult = settings.lists
+        ? await Opgaver.sync({ folder, index, app: { ...window.nineApp.listApp, saveSettings }, settings, allowRemovals, now: Date.now(), full })
+        : { pendingRemovals: [], skipped: [], skippedReasons: {}, fileCount: 0 };
       retries = 0;
-      const fileCount = (await index.all()).size; // filerne, der hører til en note
+      // Filerne, der hører til en note eller en opgaveliste.
+      const fileCount = Opgaver.splitIndex(await index.all()).notes.size + listResult.fileCount;
+      const pendingRemovals = [...result.pendingRemovals, ...listResult.pendingRemovals];
       setStatus({
-        state: result.pendingRemovals.length ? 'confirmRemovals' : 'ok',
-        lastSync: Date.now(), fileCount, skipped: result.skipped, skippedReasons: result.skippedReasons,
-        pendingRemovals: result.pendingRemovals, progress: null,
+        state: pendingRemovals.length ? 'confirmRemovals' : 'ok',
+        lastSync: Date.now(), fileCount,
+        skipped: [...result.skipped, ...listResult.skipped], skippedReasons: { ...result.skippedReasons, ...listResult.skippedReasons },
+        pendingRemovals, pendingLists: listResult.pendingRemovals, progress: null,
       });
     } catch (err) {
       if (status.progress) setStatus({ progress: null });
@@ -532,9 +559,11 @@
       const handle = await window.showDirectoryPicker({ id: LOCK, mode: 'readwrite' });
       const settings = await loadSettings();
       const sameAsBefore = !!settings?.handle && (await settings.handle.isSameEntry(handle).catch(() => false));
-      const tasks = settings?.tasks ?? window.nineApp.folderDefaults().tasks;
-      const { files } = await createFolder(handle, { tasks }).list();
-      return { handle, sameAsBefore, fileCount: files.length };
+      const tasks = (sameAsBefore && settings.tasks) || window.nineApp.folderDefaults().tasks;
+      const folder = createFolder(handle, { tasks });
+      const { files } = await folder.list();
+      const listFiles = (await folder.listTasks(tasks)).files.length;
+      return { handle, sameAsBefore, fileCount: files.length, tasks, listFiles, lists: sameAsBefore && settings.lists !== undefined ? settings.lists : !listFiles };
     },
 
     /* Gemmer mappen og kører den første afstemning (se OPS.connect). I et vindue uden låsen gør
@@ -548,14 +577,14 @@
       return perform('disconnect', []);
     },
 
-    // Kaldes, når en note eller sektion er gemt: afstemningen kører 2 sekunder efter sidste ændring.
+    // Kaldes, når en note, sektion, liste eller opgave er gemt: afstemningen kører 2 sekunder efter sidste ændring.
     changed() {
       if (!holder || !connected) return;
       clearTimeout(changeTimer);
       changeTimer = setTimeout(() => run(), WRITE_DELAY);
     },
     status() {
-      return { ...status, skipped: [...status.skipped], skippedReasons: { ...status.skippedReasons }, pendingRemovals: [...status.pendingRemovals] };
+      return { ...status, skipped: [...status.skipped], skippedReasons: { ...status.skippedReasons }, pendingRemovals: [...status.pendingRemovals], pendingLists: [...(status.pendingLists || [])] };
     },
 
     onStatus(callback) {
@@ -572,11 +601,24 @@
       if (state === 'granted') await run({ full: true });
     },
 
-    // Brugeren har sagt ja til, at noterne til de forsvundne filer kommer i papirkurven. paths er
+    // Brugeren har sagt ja til, at noterne og listerne til de forsvundne filer kommer i papirkurven. paths er
     // stierne, brugeren så. Kun de noter kommer i papirkurven; er flere filer forsvundet siden,
     // spørges der om dem for sig.
     confirmRemovals(paths) {
       return run({ allowRemovals: [...paths] });
+    },
+
+    // Antal md-filer i opgavemappen, som ikke hører til en liste endnu.
+    async newListFiles() {
+      const settings = await loadSettings();
+      const known = Opgaver.splitIndex(await index.all()).lists;
+      const { files } = await createFolder(settings.handle).listTasks(settings.tasks);
+      return files.filter((f) => !known.has(f.path)).length;
+    },
+
+    // Tager opgavelisterne med i mappen eller holder op med det.
+    setLists(on) {
+      return perform('setLists', [!!on]);
     },
 
     setExcluded(ids) {

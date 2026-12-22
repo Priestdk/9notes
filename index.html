@@ -201,9 +201,13 @@
         <ul class="folder-plan">
           <li data-t="mappe_vil_kopi"></li>
           <li id="folderWillSave"></li>
+          <li id="folderWillSaveLists"></li>
           <li id="folderWillFetch"></li>
+          <li id="folderWillFetchLists"></li>
         </ul>
         <div class="folder-sections-box" id="folderReadySections"></div>
+        <div class="folder-lists" id="folderReadyLists"></div>
+        <p class="folder-status" id="folderListsNote" hidden></p>
         <div class="ask-buttons">
           <button type="button" class="ask-ok" id="folderStart" data-t="mappe_start"></button>
           <button type="button" id="folderCancel" data-t="annuller"></button>
@@ -216,6 +220,7 @@
         <button type="button" class="folder-grant" id="folderGrant" data-t="mappe_giv_adgang" hidden></button>
         <div id="folderSkipped"></div>
         <div class="folder-sections-box" id="folderSections"></div>
+        <div class="folder-lists" id="folderLists"></div>
         <p class="folder-tip" data-t="mappe_login_tip"></p>
         <div class="ask-buttons">
           <button value="cancel" class="ask-ok" data-t="luk"></button>
@@ -233,6 +238,7 @@
   <script src="links.js"></script>
   <script src="md.js"></script>
   <script src="mappe.js"></script>
+  <script src="opgaver.js"></script>
   <script src="mappe-browser.js"></script>
   <script src="app.js"></script>
 </body>

@@ -639,6 +639,8 @@
    * - list() → { files: [{ path, mtime, size }], dirs: [mapper øverst] }. Springer over det,
    *   9Notes ignorerer (skjulte navne, filer, der ikke er md, CLAUDE.md og AGENTS.md øverst).
    *   size er bytes på disken, samme tal som write og move giver.
+   * - listTasks(navn) → { dir, files }: opgavemappens navn på disken (eller null) og md-filerne
+   *   direkte i den, til opgaver.js. Stierne begynder med dir.
    * - read(path) → tekst. Samme fil skal give samme tekst hver gang. Er filen ikke gyldig UTF-8,
    *   kastes en fejl med code 'undecodable': så springes filen over i stedet for at blive læst
    *   ind med erstatningstegn (og senere skrevet tilbage uden de oprindelige bytes). Kan netop
@@ -899,7 +901,7 @@
     return { pendingRemovals: pending, skipped: result.skipped, skippedReasons, changed: result.actions.length > 0 || settingsChanged };
   }
 
-  const Mappe = { nameKey, safeName, uniqueName, sectionFolders, desiredPaths, syncFields, plan, hash, scan, sync };
+  const Mappe = { nameKey, safeName, uniqueName, fits, sectionFolders, desiredPaths, syncFields, plan, hash, scan, sync };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mappe;
   else root.Mappe = Mappe;
 })(typeof self !== 'undefined' ? self : this);

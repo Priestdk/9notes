@@ -54,7 +54,7 @@ const putLocal = (store, obj) => run(store, 'readwrite', (s) => s.put(obj));
 const save = async (store, obj) => {
   await putLocal(store, obj);
   window.nineSync?.push(store, obj);
-  if (store === 'notes' || store === 'sections') window.NineMappe?.changed();
+  window.NineMappe?.changed();
 };
 
 function newRecord(fields) {
@@ -2087,12 +2087,18 @@ function wireEvents() {
     const d = li.querySelector('.details');
     if (d && !d.value.trim()) d.hidden = true;
   });
+  // Ændringer fra mappen eller skyen, der ventede på, at man holdt op med at skrive. Lidt senere,
+  // så et klik, der flyttede fokus, når frem først.
+  taskPane.addEventListener('focusout', () => {
+    if (tasksStale) setTimeout(() => { if (tasksStale) scheduleRerender(); }, 400);
+  });
 }
 
 /* ---------- Sync ----------
  * sync.js (Firebase) bruger nineApp til at læse lokale poster og aflevere
  * poster fra andre enheder. Den nyeste ændring (updatedAt) vinder. */
 let rerenderTimer = null;
+let tasksStale = false; // opgaverne er ændret udefra, mens der blev skrevet i dem; tegnes bagefter
 
 async function applyRemote(store, rec) {
   const arr = STORES[store]();
@@ -2105,7 +2111,7 @@ async function applyRemote(store, rec) {
   } else arr.push(rec);
   await putLocal(store, target);
   scheduleRerender();
-  if (store === 'notes' || store === 'sections') window.NineMappe?.changed();
+  window.NineMappe?.changed();
   return true;
 }
 
@@ -2176,12 +2182,14 @@ async function rerenderAfterSync() {
   const busy = document.activeElement;
   const typingInTasks = busy && busy.id !== 'taskInput' && $('tasksPane').contains(busy) && /^(INPUT|TEXTAREA)$/.test(busy.tagName);
   if (view === 'tasks' && !typingInTasks) renderTasks();
+  tasksStale = view === 'tasks' && !!typingInTasks;
+  if (view === 'reminders') renderReminders();
   if (view === 'trash') renderTrash();
 }
 
 /* ---------- Mappe på computeren ----------
  * Det, mappe-browser.js og Mappe.sync (mappe.js) bruger. Se kontrakten over sync i mappe.js. */
-const changedError = (id) => Object.assign(new Error(`Noten er ændret undervejs: ${id}`), { code: 'changed' });
+const changedError = (id) => Object.assign(new Error(`Ændret undervejs: ${id}`), { code: 'changed' });
 
 // Noten, brugeren skriver i: den åbne note, når editoren har fokus, eller når en gemning venter.
 // Er brugeren skiftet til et andet program (fx Obsidian), er vinduet uden fokus, selv om
@@ -2253,10 +2261,52 @@ const folderApp = {
   },
 };
 
+// Det, Opgaver.sync (opgaver.js) bruger. Se kontrakten over sync dér.
+const listApp = {
+  lists: async () => lists,
+  tasks: async () => tasks,
+
+  async createList({ name, now }) {
+    const last = liveLists().at(-1);
+    const list = newRecord({ name, createdAt: Math.max(now, last ? listOrder(last) + 1 : 0), updatedAt: now });
+    lists.push(list);
+    await save('lists', list);
+    scheduleRerender();
+    return list.id;
+  },
+
+  async updateList(id, fields, { baseUpdatedAt, updatedAt }) {
+    const list = lists.find((l) => l.id === id);
+    if (!list || list.updatedAt !== baseUpdatedAt) throw changedError(id);
+    Object.assign(list, fields, { updatedAt });
+    await save('lists', list);
+    scheduleRerender();
+  },
+
+  async trashList(id, baseUpdatedAt) {
+    const list = lists.find((l) => l.id === id);
+    if (!list || !isLive(list)) return;
+    if (list.updatedAt !== baseUpdatedAt) throw changedError(id);
+    await moveToTrash('lists', list);
+    scheduleRerender();
+  },
+
+  async applyTasks(listId, { creates, updates, trash }) {
+    const found = new Map([...updates, ...trash].map((c) => [c, tasks.find((t) => t.id === c.id)]));
+    for (const [c, t] of found) if (!t || t.updatedAt !== c.baseUpdatedAt) throw changedError(c.id);
+    for (const [c, t] of found) Object.assign(t, c.fields ?? { trashedAt: c.updatedAt }, { updatedAt: c.updatedAt });
+    const added = creates.map((c) => newRecord({ ...c, listId }));
+    tasks.push(...added);
+    for (const t of [...found.values(), ...added]) await save('tasks', t);
+    scheduleRerender();
+    return added.map((t) => t.id);
+  },
+};
+
 // Navne, når en mappe vælges. Arkiv og Opgaver ændres ikke bagefter (se mappe-browser.js).
 function folderDefaults() {
   const en = document.documentElement.lang === 'en';
-  return { archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), sectionFallback: txt('mappe_sektion'), conflict: en ? 'conflict' : 'konflikt' };
+  return { archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), sectionFallback: txt('mappe_sektion'), listFallback: txt('ny_liste'), conflict: en ? 'conflict' : 'konflikt' };
 }
 
 // De lagre, der kun findes på denne computer ('files' og 'settings').
@@ -2273,13 +2323,13 @@ const local = {
   }),
 };
 
-window.nineApp = { getAll, applyRemote, folderApp, busyId, folderDefaults, local };
+window.nineApp = { getAll, applyRemote, folderApp, listApp, busyId, folderDefaults, local };
 
 /* ---------- Mappe på computeren: menupunkt, vindue og banner ----------
  * Vinduet har tre tilstande: ingen mappe valgt, valgt før start og forbundet. Det, der vises,
  * kommer fra NineMappe.status(), for connect, setExcluded og disconnect udføres måske af et
  * andet vindue (det med låsen), og at kaldet er færdigt, betyder ikke, at mappen er forbundet. */
-let folderChoice = null; // { handle, sameAsBefore, fileCount, excluded: Set } mellem valg og Start
+let folderChoice = null; // { handle, sameAsBefore, fileCount, tasks, listFiles, lists, excluded: Set } mellem valg og Start
 let folderStartedName = ''; // mappens navn, til vinduet med låsen har svaret
 let folderStartedAt = 0; // tidspunktet for Start; indtil en kørsel er færdig derefter, gemmes der
 let folderAsking = false;
@@ -2331,6 +2381,48 @@ function renderFolderSections(box, excluded, onToggle) {
   box.append(head, list);
 }
 
+// Fluebenet, der bestemmer, om opgavelisterne er med. tasks er navnet på deres mappe.
+function renderFolderLists(box, tasks, checked, onToggle) {
+  const label = document.createElement('label');
+  const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked });
+  cb.addEventListener('change', () => onToggle(cb.checked, cb));
+  label.append(cb, document.createTextNode(txt('mappe_lister', { navn: tasks })));
+  const row = Object.assign(document.createElement('div'), { className: 'folder-sections' });
+  row.append(label);
+  box.replaceChildren(row);
+}
+
+// Vinduet før Start: hvad der sker med opgavelisterne.
+function renderFolderListPlan(c) {
+  const n = liveLists().length;
+  $('folderWillSaveLists').textContent = txt.count('mappe_vil_gemme_lister', n, { antal: n, navn: c.tasks });
+  $('folderWillSaveLists').hidden = !c.lists || !n;
+  $('folderWillFetchLists').textContent = txt.count('mappe_vil_hente_lister', c.listFiles, { antal: c.listFiles, navn: c.tasks });
+  $('folderWillFetchLists').hidden = !c.lists || !c.listFiles;
+  $('folderListsNote').textContent = txt.count('mappe_lister_findes', c.listFiles, { antal: c.listFiles, navn: c.tasks });
+  $('folderListsNote').hidden = c.lists || !c.listFiles;
+}
+
+// Listerne slås til eller fra, mens mappen er forbundet. Før de tages med, siges der ja, og en
+// sikkerhedskopi hentes ned, som når mappen vælges.
+async function toggleFolderLists(on, cb, tasks) {
+  try {
+    if (on) {
+      const n = await window.NineMappe.newListFiles();
+      const text = [txt('mappe_lister_til_spoerg', { navn: tasks }), n ? txt.count('mappe_vil_blive_lister', n, { antal: n, navn: tasks }) : ''].filter(Boolean).join(' ');
+      if (!await ask(text, { okKey: 'mappe_start' })) { cb.checked = false; return; }
+      await downloadBackup();
+    } else if (!await ask(txt('mappe_lister_fra_spoerg', { navn: tasks }), { okKey: 'mappe_lister_stop' })) {
+      cb.checked = true;
+      return;
+    }
+    await window.NineMappe.setLists(on);
+  } catch (e) {
+    cb.checked = !on;
+    folderError(e);
+  }
+}
+
 async function renderFolderDialog() {
   const st = window.NineMappe.status();
   const connected = st.state !== 'off' || !!folderStartedAt;
@@ -2339,7 +2431,7 @@ async function renderFolderDialog() {
   $('folderConnected').hidden = !!folderChoice || !connected;
   if (folderChoice) {
     const c = folderChoice;
-    $('folderReadyText').textContent = txt.count('mappe_klar', c.fileCount, { navn: c.handle.name, antal: c.fileCount });
+    $('folderReadyText').textContent = txt.count('mappe_klar', c.fileCount + c.listFiles, { navn: c.handle.name, antal: c.fileCount + c.listFiles });
     $('folderWillSave').textContent = folderSaveText(c.excluded);
     $('folderWillFetch').textContent = txt.count('mappe_vil_hente', c.fileCount, { antal: c.fileCount });
     $('folderWillFetch').hidden = !c.fileCount;
@@ -2347,6 +2439,8 @@ async function renderFolderDialog() {
       if (on) c.excluded.delete(s.id); else c.excluded.add(s.id);
       $('folderWillSave').textContent = folderSaveText(c.excluded);
     });
+    renderFolderLists($('folderReadyLists'), c.tasks, c.lists, (on) => { c.lists = on; renderFolderListPlan(c); });
+    renderFolderListPlan(c);
     return;
   }
   if (!connected) return;
@@ -2375,7 +2469,10 @@ async function renderFolderDialog() {
     skipped.append(det);
   }
 
-  const excluded = new Set((await folderSettings()).excluded || []);
+  const settings = await folderSettings();
+  const tasksName = settings.tasks || folderDefaults().tasks;
+  renderFolderLists($('folderLists'), tasksName, !!settings.lists, (on, cb) => toggleFolderLists(on, cb, tasksName));
+  const excluded = new Set(settings.excluded || []);
   renderFolderSections($('folderSections'), excluded, async (s, on, cb) => {
     if (!on && !await ask(txt('mappe_fjern_sektion_spoerg', { navn: s.name }), { okKey: 'mappe_fjern', danger: true })) {
       cb.checked = true;
@@ -2458,7 +2555,7 @@ async function startFolder() {
   folderStartedName = c.handle.name;
   renderFolderDialog();
   try {
-    await window.NineMappe.connect(c.handle, { excluded: [...c.excluded] });
+    await window.NineMappe.connect(c.handle, { excluded: [...c.excluded], lists: c.lists });
   } catch (e) {
     folderStartedAt = 0;
     renderFolderDialog();
@@ -2489,7 +2586,10 @@ async function askFolderRemovals(again = false) {
   let askAgain = false;
   try {
     const n = st.pendingRemovals.length;
-    const yes = await ask(txt.count('mappe_mange_vaek', n, { antal: n }), { okKey: 'flyt_til_papirkurv', danger: true, focusCancel: true });
+    const nLists = st.pendingLists.length;
+    const text = nLists === n ? txt.count('mappe_lister_vaek', n, { antal: n })
+      : nLists ? txt('mappe_begge_vaek', { antal: n }) : txt.count('mappe_mange_vaek', n, { antal: n });
+    const yes = await ask(text, { okKey: 'flyt_til_papirkurv', danger: true, focusCancel: true });
     // Svaret gælder kun de filer, spørgsmålet handlede om (listen sendes med, så en fil, der
     // forsvinder bagefter, ikke kommer med i ja'et). Har listen ændret sig, mens boksen
     // stod åben (eller ventede i kø), spørges der igen om den nye.
@@ -2545,7 +2645,7 @@ function wireFolder() {
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'mappe.js', 'mappe-browser.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);

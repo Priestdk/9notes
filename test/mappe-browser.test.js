@@ -83,6 +83,7 @@ function openWindow(shared, { ackDelay } = {}) {
       busyId: () => null,
       folderDefaults: () => ({ archive: 'Arkiv', tasks: 'Opgaver', fallback: 'Ny note', sectionFallback: 'Sektion', conflict: 'konflikt' }),
       folderApp: { notes: async () => shared.notes, sections: async () => [], importNote: async () => 'ny', trashNote: async () => {} },
+      listApp: { lists: async () => shared.lists, tasks: async () => shared.tasks, createList: async ({ name }) => { shared.lists.push({ id: name, name, createdAt: 1, updatedAt: 1 }); return name; }, applyTasks: async (listId, { creates }) => creates.map((c, i) => { shared.tasks.push({ id: `${listId}${i}`, listId, ...c }); return `${listId}${i}`; }) },
       local: {
         get: async () => shared.settings,
         getAll: async () => [...shared.files.values()],
@@ -95,10 +96,10 @@ function openWindow(shared, { ackDelay } = {}) {
   };
   win.window = win.self = win;
   vm.createContext(win);
-  for (const f of ['md.js', 'mappe.js', 'mappe-browser.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), win);
+  for (const f of ['md.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), win);
   return win;
 }
-const makeShared = (extra) => ({ channels: [], locked: false, waiting: null, settings: undefined, files: new Map(), notes: [], ...extra });
+const makeShared = (extra) => ({ channels: [], locked: false, waiting: null, settings: undefined, files: new Map(), notes: [], lists: [], tasks: [], ...extra });
 const folderOf = (root) => openWindow(makeShared()).NineMappe.createFolder(root, { tasks: 'Opgaver' });
 const statOf = async (folder, p) => {
   const { mtime, size } = (await folder.list()).files.find((f) => f.path === p);
@@ -210,4 +211,36 @@ test('en fejl to gange i træk tælles og nulstilles, når mappen kan læses ige
   await w.NineMappe.confirmRemovals([]);
   assert.strictEqual(w.NineMappe.status().failures, 0);
   assert.strictEqual(w.NineMappe.status().state, 'ok');
+});
+
+test('listTasks finder opgavemappen uanset store bogstaver og kun filerne direkte i den', async () => {
+  const f = folderOf(makeDir('m', { opgaver: { 'A.md': 'a', 'b.png': 'x', '.c.md': 'x', Under: { 'D.md': 'd' } } }));
+  const { dir, files } = await f.listTasks('Opgaver');
+  assert.strictEqual(dir, 'opgaver');
+  assert.deepStrictEqual(Array.from(files, (x) => x.path), ['opgaver/A.md']);
+  assert.strictEqual((await folderOf(makeDir('m')).listTasks('Opgaver')).dir, null);
+});
+
+test('opgavelisterne kommer kun med, når de er slået til, og bliver liggende, når de slås fra', async () => {
+  const shared = makeShared({
+    notes: [{ id: 'a', html: '<h1>A</h1>', createdAt: 1, updatedAt: 1 }],
+    lists: [{ id: 'L', name: 'Indkøb', createdAt: 1, updatedAt: 1 }],
+    tasks: [{ id: 't', listId: 'L', text: 'Mælk', done: false, createdAt: 1, updatedAt: 1 }],
+  });
+  const { NineMappe: m } = openWindow(shared);
+  const root = makeDir('Noter', { Opgaver: { 'Ferie.md': '- [ ] Pas\n' } });
+  m.start();
+  await m.connect(root);
+  assert.strictEqual(shared.lists.length, 1);
+  assert.strictEqual(await m.newListFiles(), 1);
+  await m.setLists(true);
+  assert.deepStrictEqual(tree(root), { 'A.md': '# A\n', Opgaver: { 'Ferie.md': '- [ ] Pas\n', 'Indkøb.md': '# Indkøb\n\n- [ ] Mælk\n' } });
+  assert.deepStrictEqual([shared.lists.length, m.status().fileCount, m.status().state], [2, 3, 'ok']);
+  await m.setLists(false);
+  shared.tasks[0].text = 'Ost';
+  shared.tasks[0].updatedAt = 5;
+  await m.confirmRemovals([]);
+  assert.strictEqual(tree(root).Opgaver['Indkøb.md'], '# Indkøb\n\n- [ ] Mælk\n');
+  await m.setLists(true);
+  assert.strictEqual(tree(root).Opgaver['Indkøb.md'], '# Indkøb\n\n- [ ] Ost\n');
 });

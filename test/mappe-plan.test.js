@@ -693,3 +693,49 @@ test('en forsvundet fil, der venter på svar, bliver ved med at vente', () => {
   // Dukker filen op igen, venter intet.
   assert.deepStrictEqual(plan({ notes, synced, pendingRemovals: ['Note 0.md'] }), { actions: [], pendingRemovals: [], skipped: [], sectionFolders: {} });
 });
+
+// En sektion fra appen uden husket mappe (første forbindelse, eller efter skift af mappe) og en
+// mappe på disken med præcis samme navn, også når navnet har tegn, som safeName fjerner.
+test('en sektion uden husket mappe bruger mappen med præcis samme navn', () => {
+  const sections = [{ id: 's1', name: 'Idéer #1', createdAt: 1 }];
+  const a = note('a', 'A', { sectionId: 's1' });
+  const b = note('b', 'B', { sectionId: 's1' });
+  for (const dir of ['Idéer #1', 'Idéer #1'.normalize('NFD'), 'idéer #1']) {
+    const r = plan({ notes: [a, b], sections, files: { [`${dir}/A.md`]: textOf(a), [`${dir}/C.md`]: '# C\n' }, sectionFolders: {} });
+    assert.deepStrictEqual(sorted(types(r)), ['import', 'link', 'write'], dir);
+    assert.strictEqual(r.actions.find((x) => x.type === 'import').sectionId, 's1');
+    assert.strictEqual(r.actions.find((x) => x.type === 'write').path, `${dir}/B.md`);
+    assert.deepStrictEqual(r.sectionFolders, { s1: dir });
+  }
+});
+
+test('mappen med præcis samme navn går forud for en ældre sektion, der får samme sikre navn', () => {
+  const sections = [{ id: 's1', name: 'Idéer: 1', createdAt: 1 }, { id: 's2', name: 'Idéer 1', createdAt: 2 }];
+  const r = plan({ sections, files: { 'Idéer 1/A.md': '# A\n' } });
+  assert.strictEqual(r.actions[0].sectionId, 's2');
+  assert.deepStrictEqual(r.sectionFolders, { s1: 'Idéer 1 2', s2: 'Idéer 1' });
+});
+
+test('en omdøbning, der kun ændrer Unicode-form, flytter ikke mappen', () => {
+  const a = note('a', 'A', { sectionId: 's1' });
+  const sections = [{ id: 's1', name: 'Idéer #1'.normalize('NFD'), createdAt: 1 }];
+  const r = plan({ notes: [a], sections, synced: { 'Idéer #1/A.md': 'a' }, sectionFolders: { s1: 'Idéer #1' } });
+  assert.deepStrictEqual(r.actions, []);
+  assert.deepStrictEqual(r.sectionFolders, { s1: 'Idéer #1' });
+});
+
+// Er en fil omdøbt og samtidig blevet ulæselig, ligner den en forsvundet fil. Så spørges der.
+test('en forsvundet fil, der kan være omdøbt til en ulæst fil, venter på svar', () => {
+  const notes = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => note(id, id.toUpperCase()));
+  const synced = Object.fromEntries(notes.map((n) => [`${n.id.toUpperCase()}.md`, n.id]));
+  const s = state({ notes, synced, files: { 'A.md': null, 'Nyt navn.md': '# A\n' } });
+  s.files.get('Nyt navn.md').undecodable = true;
+  const r = Mappe.plan(s);
+  assert.deepStrictEqual(r.actions, []);
+  assert.deepStrictEqual(r.pendingRemovals, ['A.md']);
+  // Med et ja kommer noten i papirkurven, og en ulæst fil et helt andet sted har ingen betydning.
+  assert.deepStrictEqual(types(Mappe.plan({ ...s, allowRemovals: ['A.md'] })), ['trash']);
+  const t = state({ notes, synced, files: { 'A.md': null, 'Andet/X.md': '# X\n' } });
+  t.files.get('Andet/X.md').undecodable = true;
+  assert.deepStrictEqual(types(Mappe.plan(t)), ['trash']);
+});

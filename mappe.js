@@ -23,7 +23,7 @@
   const trimName = (s) => s.replace(/^[\s.]+|[\s.]+$/g, '');
 
   function safeName(title, fallback) {
-    const clean = trimName(String(title || '').replace(/\p{Cc}/gu, ' ').replace(ILLEGAL_RE, ''));
+    const clean = trimName(String(title || '').normalize('NFC').replace(/\p{Cc}/gu, ' ').replace(ILLEGAL_RE, ''));
     const chars = Array.from(clean).slice(0, MAX_CHARS);
     while (bytes(chars.join('')) > MAX_BYTES) chars.pop();
     return trimName(chars.join('')) || fallback;
@@ -52,26 +52,35 @@
    * mappen hedder præcis det samme som sektionen, selv om navnet har tegn, som safeName fjerner
    * (fx "Idéer #1" eller "[Projekter]"): en sektion får kun sådan et mappenavn, når den er lavet
    * af eller omdøbt efter brugerens egen mappe på disken. Først når sektionen omdøbes i appen,
-   * passer navnene ikke længere, og mappen får safeName af det nye navn. */
-  function sectionFolders(sections, settings) {
+   * passer navnene ikke længere, og mappen får safeName af det nye navn.
+   * dirs er mapperne øverst på disken. Har en sektion ingen mappe, der passer, får den mappen
+   * med præcis sit eget navn, hvis den findes, før safeName bruges: ellers ville mappen blive
+   * til endnu en sektion med samme navn. */
+  function sectionFolders(sections, settings, dirs = []) {
     const live = sections.filter((s) => !s.deleted && !s.trashedAt).sort(oldestFirst);
     const taken = new Set([settings.archive, settings.tasks, ...RESERVED_FILES].map(nameKey));
-    const base = (s) => safeName(s.name, 'Sektion');
+    const base = (s) => safeName(s.name, settings.sectionFallback || 'Sektion');
     const kept = new Map();
     for (const s of live) {
       const name = settings.sectionFolders?.[s.id];
-      if (!name || !(name === s.name || fits(name, base(s))) || taken.has(nameKey(name))) continue;
+      if (!name || !(nameKey(name) === nameKey(s.name) || fits(name, base(s))) || taken.has(nameKey(name))) continue;
       kept.set(s.id, name);
       taken.add(nameKey(name));
+    }
+    for (const s of live) {
+      const own = kept.has(s.id) ? undefined : dirs.find((d) => nameKey(d) === nameKey(s.name));
+      if (own === undefined || taken.has(nameKey(own))) continue;
+      kept.set(s.id, own);
+      taken.add(nameKey(own));
     }
     return new Map(live.map((s) => [s.id, kept.get(s.id) ?? uniqueName(base(s), '', taken)]));
   }
 
   /* Map<noteId, sti eller null>. null: noten skal ikke have en fil.
    * ctx = { sections, settings, current: Map<noteId, sti>, fallback: navnet til en titel uden
-   * brugbare tegn }. Stier skrives med "/" og er relative til den valgte mappe. */
-  function desiredPaths(notes, { sections, settings, current = new Map(), fallback = 'Ny note' }) {
-    const folders = sectionFolders(sections, settings);
+   * brugbare tegn, dirs: mapperne øverst (se sectionFolders) }. Stier skrives med "/" og er relative til den valgte mappe. */
+  function desiredPaths(notes, { sections, settings, current = new Map(), fallback = 'Ny note', dirs = [] }) {
+    const folders = sectionFolders(sections, settings, dirs);
     const excluded = new Set(settings.excluded);
 
     // Optagne navne pr. mappe. Øverst må en note heller ikke hedde det samme som en mappe.
@@ -243,10 +252,10 @@
     const noteActions = [];
     const pendingRemovals = [];
 
-    // Filer for store til at blive læst, og filer, der ikke er UTF-8 (undecodable fra scan). En
-    // fil, som 9Notes selv skrev, og som ikke er rørt, er ikke med. De røres ikke, og deres noter
+    // Filer for store til at blive læst, og filer, der ikke er UTF-8 (undecodable fra scan) eller
+    // ikke kan læses lige nu (unreadable). En fil, som 9Notes selv skrev, og som ikke er rørt, er ikke med. De røres ikke, og deres noter
     // venter; en fil, der springes over, regnes aldrig som forsvundet.
-    const skipped = [...files].filter(([p, f]) => (f.size > MAX_SIZE || f.undecodable) && f.hash !== index.get(p)?.hash).map(([p]) => p).sort();
+    const skipped = [...files].filter(([p, f]) => (f.size > MAX_SIZE || f.undecodable || f.unreadable) && f.hash !== index.get(p)?.hash).map(([p]) => p).sort();
     const untouchable = new Set(skipped);
 
     /* ---------- Indekset mod mappen ---------- */
@@ -271,7 +280,7 @@
 
     /* ---------- Sektionsmapper ---------- */
     const liveSections = sections.filter((s) => !s.deleted && !s.trashedAt);
-    const computed = sectionFolders(sections, settings);
+    const computed = sectionFolders(sections, settings, dirs);
     // Mappenavn → sektion. De nye navne går forud for de gamle, der stadig kan ligge på disken.
     const folderSection = new Map();
     for (const [id, f] of computed) folderSection.set(nameKey(f), id);
@@ -315,7 +324,7 @@
       vSections = sections.map((s) => (renamed.has(s.id) ? { ...s, name: renamed.get(s.id) } : s))
         .concat([...created].map(([id, name]) => ({ id, name, createdAt: now })));
       vSettings = { ...settings, sectionFolders: { ...oldFolders, ...Object.fromEntries(renamed), ...Object.fromEntries(created) } };
-      vFolders = sectionFolders(vSections, vSettings);
+      vFolders = sectionFolders(vSections, vSettings, dirs);
     }
     virtualSections();
 
@@ -502,9 +511,14 @@
     const unapproved = trashes.filter((t) => !approved.has(t.path)).length;
     const tooMany = unapproved > MAX_REMOVALS || unapproved > index.size / 4;
     const asked = new Set(settings.pendingRemovals || []);
+    // En ny fil, der ikke blev læst, kan være den forsvundne fil med nyt navn eller i en ny mappe.
+    // Det kan kun ses på indholdet, så er der sådan en i samme mappe eller med samme navn, spørges der.
+    const nameOf = (p) => nameKey(p.slice(p.lastIndexOf('/') + 1));
+    const unread = skipped.filter((p) => !index.has(p));
+    const maybeMoved = (path) => unread.some((p) => nameKey(dirOf(p)) === nameKey(dirOf(path)) || nameOf(p) === nameOf(path));
     for (const t of trashes) {
       const n = notesById.get(t.id);
-      if (!approved.has(t.path) && (tooMany || asked.has(t.path))) {
+      if (!approved.has(t.path) && (tooMany || asked.has(t.path) || maybeMoved(t.path))) {
         pendingRemovals.push(t.path);
         if (n) hold.add(n.id);
         continue;
@@ -551,7 +565,7 @@
 
     /* ---------- Anden runde: fra noterne til mappen ---------- */
     const vNotes = notes.map((n) => patched.get(n.id) ?? n).concat(added).sort(oldestFirst);
-    const desired = desiredPaths(vNotes, { sections: vSections, settings: vSettings, current, fallback });
+    const desired = desiredPaths(vNotes, { sections: vSections, settings: vSettings, current, fallback, dirs });
     const write = (n, path) => noteActions.push({ type: 'write', id: n.id, path, text: Md.noteToFile({ html: n.html, frontmatter: n.frontmatter }) });
     // En ledig sti i den ønskede mappe. Med keepName beholder filen sit navn, hvis det er ledigt.
     function target(n, want, cur, keepName) {
@@ -627,7 +641,9 @@
    *   size er bytes på disken, samme tal som write og move giver.
    * - read(path) → tekst. Samme fil skal give samme tekst hver gang. Er filen ikke gyldig UTF-8,
    *   kastes en fejl med code 'undecodable': så springes filen over i stedet for at blive læst
-   *   ind med erstatningstegn (og senere skrevet tilbage uden de oprindelige bytes).
+   *   ind med erstatningstegn (og senere skrevet tilbage uden de oprindelige bytes). Kan netop
+   *   den fil ikke læses lige nu (fx låst af et andet program), er code 'unreadable', og kun den
+   *   springes over. Er adgangen til mappen væk, eller er filen forsvundet, er det en anden fejl.
    * - write(path, text, expect) → { mtime, size }. Opretter mapper.
    * - move(from, to, expect) → { mtime, size }. to må ikke findes.
    * - remove(path, expect). move og remove fjerner mappen over filen, hvis den bliver tom og
@@ -639,11 +655,9 @@
    * intet. Så overskriver eller fjerner 9Notes aldrig en fil, som nogen har ændret, siden sync
    * kiggede på den: sync stopper, og næste kørsel læser filen ind først. */
 
-  const subtle = typeof crypto !== 'undefined' && crypto.subtle ? crypto.subtle : require('node:crypto').webcrypto.subtle;
-
   // SHA-256 af teksten (UTF-8) som hex.
   async function hash(text) {
-    const digest = await subtle.digest('SHA-256', new TextEncoder().encode(text));
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
   }
 
@@ -656,7 +670,8 @@
    * tidspunkt); ellers gælder indeksets kontrolsum. text er med, når indholdet er nyt eller
    * ændret. En fil over grænsen læses slet ikke: den får en kontrolsum, der aldrig passer med
    * indekset, så planen springer den over (skipped). Det samme gælder en fil, der ikke er UTF-8
-   * (read kaster code 'undecodable'): den får undecodable: true. Kan mappen eller en fil ellers
+   * (read kaster code 'undecodable'): den får undecodable: true, og for code 'unreadable' den, der
+   * ikke kan læses lige nu: den får unreadable: true. Kan mappen eller en fil ellers
    * ikke læses, afvises løftet. */
   async function scan(folder, index, { full = false } = {}) {
     const listing = await folder.list();
@@ -672,8 +687,8 @@
         try {
           text = await folder.read(path);
         } catch (err) {
-          if (err?.code !== 'undecodable') throw err;
-          files.set(path, { mtime, size, hash: `ulæst:${size}:${mtime}`, undecodable: true });
+          if (err?.code !== 'undecodable' && err?.code !== 'unreadable') throw err;
+          files.set(path, { mtime, size, hash: `ulæst:${size}:${mtime}`, [err.code]: true });
           continue;
         }
         const h = await hash(text);
@@ -683,9 +698,10 @@
     return { files, dirs: listing.dirs };
   }
 
-  /* sync({ folder, index, app, settings, busyId, allowRemovals, now, full })
+  /* sync({ folder, index, app, settings, busyId, allowRemovals, now, full, onProgress })
    *   → { pendingRemovals, skipped, skippedReasons, changed }. skippedReasons: sti → 'size'
-   *   (for stor) eller 'encoding' (ikke UTF-8) for hver fil i skipped.
+   *   (for stor), 'encoding' (ikke UTF-8) eller 'unreadable' for hver fil i skipped.
+   * onProgress(udført, i alt) kaldes, før den første handling og efter hver af dem.
    * index: { all() → Map, put(sti, post), delete(sti) }, gerne asynkrone.
    * app: { notes(), sections(), importNote(handling) → id, trashNote(id, baseUpdatedAt),
    *        createSection(mappe) → id, renameSection(id, mappe), saveSettings(ændringer) }.
@@ -711,7 +727,7 @@
    * Kan mappen ikke læses, afvises løftet, før appen røres. Fejler en handling, stopper
    * kørslen, og fejlen sendes videre; indekset har kun de handlinger, der blev udført. Nye og
    * omdøbte sektioners mapper og pendingRemovals gemmes også, når kørslen stopper. */
-  async function sync({ folder, index, app, settings, busyId = null, allowRemovals = [], now, full = false }) {
+  async function sync({ folder, index, app, settings, busyId = null, allowRemovals = [], now, full = false, onProgress = () => {} }) {
     const map = await index.all();
     const { files, dirs } = await scan(folder, map, { full });
     // En fil, der er læst igen og har samme kontrolsum som i indekset, er kun blevet rørt (fx
@@ -791,6 +807,9 @@
 
     let failure = null;
     try {
+      let done = 0;
+      const total = result.actions.length;
+      if (total) onProgress(done, total);
       for (const a of result.actions) {
         if (a.type === 'newSection') {
           const id = await app.createSection(a.folder);
@@ -850,6 +869,7 @@
         } else {
           throw new Error(`Ukendt handling: ${a.type}`);
         }
+        onProgress(++done, total);
       }
     } catch (err) {
       failure = err;
@@ -875,7 +895,7 @@
     }
     if (failure) throw failure;
 
-    const skippedReasons = Object.fromEntries(result.skipped.map((p) => [p, files.get(p)?.undecodable ? 'encoding' : 'size']));
+    const skippedReasons = Object.fromEntries(result.skipped.map((p) => [p, files.get(p)?.unreadable ? 'unreadable' : files.get(p)?.undecodable ? 'encoding' : 'size']));
     return { pendingRemovals: pending, skipped: result.skipped, skippedReasons, changed: result.actions.length > 0 || settingsChanged };
   }
 

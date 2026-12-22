@@ -778,3 +778,42 @@ test('et ja til fjernelser gælder kun de filer, brugeren blev spurgt om', async
   assert.deepStrictEqual(r.pendingRemovals, Array.from({ length: 6 }, (_, i) => `Note ${i + 12}.md`).sort());
   assert.ok(w.app.noteList.filter((n) => n.trashedAt).length === 12);
 });
+
+test('en ulæselig fil springes over, og resten afstemmes', async () => {
+  const w = world({ notes: [note('a', 'A'), note('b', 'B')] });
+  await w.run();
+  w.folder.files.get('A.md').text = '# A\n\nudefra\n';
+  w.folder.files.get('A.md').mtime = 900;
+  w.folder.files.get('B.md').text = '# B\n\nudefra\n';
+  w.folder.files.get('B.md').mtime = 900;
+  const read = w.folder.read;
+  w.folder.read = async (path) => {
+    if (path === 'A.md') throw Object.assign(new Error('Låst'), { code: 'unreadable' });
+    return read(path);
+  };
+  const r = await w.run();
+  assert.deepStrictEqual(r.skipped, ['A.md']);
+  assert.deepStrictEqual(r.skippedReasons, { 'A.md': 'unreadable' });
+  assert.match(w.app.noteList.find((n) => n.id === 'b').html, /udefra/);
+  assert.ok(!w.app.noteList.find((n) => n.id === 'a').trashedAt);
+  w.folder.read = read; // filen kan læses igen
+  await w.run();
+  assert.match(w.app.noteList.find((n) => n.id === 'a').html, /udefra/);
+});
+
+test('sync fortæller, hvor langt den er', async () => {
+  const w = world({ notes: [note('a', 'A'), note('b', 'B')] });
+  const seen = [];
+  await w.run({ onProgress: (done, total) => seen.push([done, total]) });
+  assert.deepStrictEqual(seen, [[0, 2], [1, 2], [2, 2]]);
+});
+
+test('første forbindelse med sektionen og mappen "Idéer #1" flytter ingen noter', async () => {
+  const sections = [{ id: 's1', name: 'Idéer #1', createdAt: 1 }];
+  const w = world({ notes: [note('a', 'A', { sectionId: 's1' })], sections, files: { 'Idéer #1/A.md': '# A\n', 'Idéer #1/Fra Claude.md': '# Fra Claude\n' } });
+  await w.run();
+  assert.strictEqual(w.app.sectionList.length, 1);
+  assert.ok(w.app.noteList.every((n) => n.sectionId === 's1'));
+  assert.deepStrictEqual([...w.folder.files.keys()].sort(), ['Idéer #1/A.md', 'Idéer #1/Fra Claude.md']);
+  assert.strictEqual((await w.run()).changed, false);
+});

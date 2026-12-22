@@ -145,13 +145,17 @@ mappe_vil_hente_n;Punkt under mappe_klar. {antal} er filerne;hente de {antal} fi
 mappe_sektioner;Overskrift over sektionernes afkrydsningsfelter;Sektioner, der skal med:;Sections to include:
 mappe_start;Knap, der laver sikkerhedskopien og forbinder mappen;Start;Start
 mappe_gemmer;Vinduet, mens den første gemning står på;Gemmer noterne i mappen…;Saving the notes to the folder…
+mappe_gemmer_antal;Vinduet, mens den første gemning står på. {antal} er udført af {alle};Gemmer noterne i mappen… {antal} af {alle};Saving the notes to the folder… {antal} of {alle}
 mappe_status_1;Forbundet. {navn} er mappen, {tid} klokkeslættet, {antal} filerne (ental);"""{navn}"" · opdateret kl. {tid} · 1 fil";"""{navn}"" · updated at {tid} · 1 file"
 mappe_status_n;Forbundet. {navn} er mappen, {tid} klokkeslættet, {antal} filerne;"""{navn}"" · opdateret kl. {tid} · {antal} filer";"""{navn}"" · updated at {tid} · {antal} files"
 mappe_for_store_1;Forbundet. {antal} er de filer, der er over grænsen (ental);1 fil er for stor til at komme med.;1 file is too large to include.
 mappe_for_store_n;Forbundet. {antal} er de filer, der er over grænsen;{antal} filer er for store til at komme med.;{antal} files are too large to include.
 mappe_ikke_utf8_1;Forbundet. {antal} er de filer, der ikke er UTF-8 (ental);1 fil kan ikke læses, fordi den ikke er gemt som UTF-8.;1 file can't be read because it isn't saved as UTF-8.
 mappe_ikke_utf8_n;Forbundet. {antal} er de filer, der ikke er UTF-8;{antal} filer kan ikke læses, fordi de ikke er gemt som UTF-8.;{antal} files can't be read because they aren't saved as UTF-8.
-mappe_vis;Fold listen over sprungne filer ud;Vis;Show
+mappe_ulaest_1;Forbundet. {antal} er de filer, der ikke kan læses lige nu (ental);1 fil kan ikke læses lige nu. 9Notes prøver igen.;1 file can't be read right now. 9Notes will try again.
+mappe_ulaest_n;Forbundet. {antal} er de filer, der ikke kan læses lige nu;{antal} filer kan ikke læses lige nu. 9Notes prøver igen.;{antal} files can't be read right now. 9Notes will try again.
+mappe_banner_fejl;Banner øverst, når mappen ikke kan læses. {navn} er mappen;"9Notes kan ikke læse mappen ""{navn}"".";"9Notes can't read the folder ""{navn}""."
+mappe_vis;Fold listen over sprungne filer ud, og knap i banneret mappe_banner_fejl;Vis;Show
 mappe_ikke_laest;Forbundet, men mappen kan ikke læses;Mappen kan ikke læses lige nu. 9Notes holder pause, og intet flyttes til papirkurven.;The folder can't be read right now. 9Notes is pausing, and nothing is moved to the trash.
 mappe_login_tip;Tip i vinduet, når mappen er forbundet;Vil du have, at filer fra fx Claude når frem til mobilen, selvom du ikke har åbnet 9Notes? Så lad 9Notes starte, når du logger ind på computeren: skriv chrome://apps i Chrome, højreklik på 9Notes, og vælg, at den skal starte ved login.;Want files from Claude, for example, to reach your phone even when 9Notes isn't open? Then let 9Notes start when you log in to your computer: type chrome://apps in Chrome, right-click 9Notes and choose to start it at login.
 mappe_skift;Knap, når mappen er forbundet;Skift mappe…;Change folder…
@@ -166,3 +170,5 @@ mappe_kopi_fejl;Fejl før start. {fejl} er fejlen;Sikkerhedskopien kunne ikke la
 mappe_fejl;Fejl ved valg eller ændring af mappen. {fejl} er fejlen;Det lykkedes ikke: {fejl};That didn't work: {fejl}
 mappe_arkiv;Navn på mappen med arkiverede noter (vælges efter sproget, når mappen vælges);Arkiv;Archive
 mappe_opgaver;Navn på mappen med opgavelister (vælges efter sproget, når mappen vælges);Opgaver;Tasks
+mappe_sektion;Mappenavn til en sektion, hvis navn kun har tegn, en mappe ikke kan hedde;Sektion;Section
+mappe_optaget;Fejl, når et andet vindue bruger mappen og ikke svarer;Et andet 9Notes-vindue bruger mappen og svarer ikke. Luk det, og prøv igen.;Another 9Notes window is using the folder and isn't responding. Close it and try again.

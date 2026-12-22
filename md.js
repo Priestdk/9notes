@@ -287,8 +287,11 @@
   const INDENT_RE = /^ {4}/;
   const DELIMITER_RE = /^:?-+:?$/;
   const PUNCT_RE = /[\p{P}\p{S}]/u;
+  // Entiteter i en fil, der vises som tegn. < og > (også som tal) og &amp; foran det, der ligner en
+  // entitet, bliver stående: skrevet tilbage som tegn ville de betyde noget andet i filen.
+  const ENTITY = '&(?:amp;(?!#?\\w+;)|(?:nbsp|quot|apos);|#(?!0*(?:60|62);)\\d+;|#[xX](?!0*3[cCeE];)[0-9a-fA-F]+;)';
   const URL_START = '\\b(?:[hH][tT][tT][pP][sS]?:\\/\\/|[wW][wW][wW]\\.)';
-  const TOKEN_RE = new RegExp(`\\\\[!-\\/:-@\\[-\`{-~]|\`+|\\[|<\\/?[ubi]>|<br>|<[a-zA-Z][a-zA-Z0-9+.-]*:|${URL_START}|\\*+|_+`, 'g');
+  const TOKEN_RE = new RegExp(`\\\\[!-\\/:-@\\[-\`{-~]|\`+|\\[|<\\/?[ubi]>|<br>|<[a-zA-Z][a-zA-Z0-9+.-]*:|${URL_START}|${ENTITY}|\\*+|_+`, 'g');
   const LINK_RE = /\[\[[^\]\n]*\]\]|\[[^\]\n]*\]\([^)\s]*\)|<[a-zA-Z][a-zA-Z0-9+.-]*:[^\s<>]*>/y;
   const URL_RE = /(?:https?:\/\/|www\.)[^\s<>"\\]+/iy;
 
@@ -348,6 +351,10 @@
       if (m.index > pos) tokens.push({ text: md.slice(pos, m.index) });
       pos = m.index + s.length;
       if (s[0] === '\\') tokens.push({ text: s[1] });
+      else if (s[0] === '&') {
+        const c = decode(s);
+        tokens.push({ text: /[\p{Cc}\p{Cs} ]/u.test(c) ? s : c });
+      }
       else if (s[0] === '`' || s === '[' || /^(<[a-zA-Z].*:|[hHwW])/.test(s)) {
         const end = opaqueEnd(md, m.index);
         if (end > 0) pos = end;
@@ -587,11 +594,13 @@
           }
         }
         if (level) {
-          const first = item[4] ? itemLine(item[4], '') : { rawEnd: null };
+          level.content = indent + item[2].length + space;
+          // Næste linje er med, så en tabel kan kendes på linjen under overskriften.
+          const under = i + 1 < lines.length ? fromColumn(lines[i + 1], level.content) : '';
+          const first = item[4] ? itemLine(item[4], under) : { rawEnd: null };
           level.rawEnd = first.rawEnd;
           level.item = { parts: first.line ? [[first.line]] : [] };
           level.list.items.push(level.item);
-          level.content = indent + item[2].length + space;
           continue;
         }
       }
@@ -674,8 +683,9 @@
   /* ---------- Html til md ---------- */
 
   // Tegn, der kan betyde noget i md, og som skal have \ foran for at stå som tekst.
-  const ESCAPE_RE = /[*_`[|]|\\(?=[!-\/:-@[-`{-~]|$)|<(?=\/?(?:u|b|i|br)>)/g;
-  const CELL_ESCAPE_RE = /[*_`[]|\\(?=[!-\/:-@[-`{-~]|$)|<(?=\/?(?:u|b|i|br)>)/g;
+  const ESCAPE_SOURCE = `]|\\\\(?=[!-\\/:-@[-\`{-~]|$)|<(?=\\/?(?:u|b|i|br)>)|(?=${ENTITY})&`;
+  const ESCAPE_RE = new RegExp('[*_`[|' + ESCAPE_SOURCE, 'g');
+  const CELL_ESCAPE_RE = new RegExp('[*_`[' + ESCAPE_SOURCE, 'g');
   const LINE_ESCAPE_RE = /^(?:#{1,6}(?=[ \t]|$)|[-+*](?=[ \t]|$)|>|~{3}|<(?!\/?(?:u|b|i|br)>)[a-zA-Z!?\/]|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
   const NONE = new Set();
 

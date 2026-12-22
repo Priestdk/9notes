@@ -8,7 +8,7 @@
  * overtager et af de andre den.
  *
  * Indstillingerne ligger i lageret settings under nøglen 'mappe':
- * { handle, connected, archive, tasks, excluded, fallback, conflict, sectionFolders, pendingRemovals }.
+ * { handle, connected, archive, tasks, excluded, fallback, sectionFallback, conflict, sectionFolders, pendingRemovals }.
  * Indekset (sidste afstemning pr. fil) ligger i lageret files med stien som nøgle. */
 (function () {
   'use strict';
@@ -19,6 +19,10 @@
   const WATCH_DELAY = 1000; // samler hændelser fra FileSystemObserver
   const RETRY_DELAY = 2000; // en kørsel, der stoppede med 'changed', prøves igen
   const MAX_RETRIES = 10; // derefter ventes der på næste udløser
+  const ERROR_DELAY = 30 * 1000; // en fejl kan være forbigående (fx under en synkronisering)
+  const MAX_ERROR_RETRIES = 3;
+  const ACK_DELAY = 5000; // så længe ventes der på, at vinduet med låsen svarer
+  const PROGRESS_DELAY = 250; // så ofte sendes fremdriften højst
   const INTERVAL = 5 * 60 * 1000; // gennemgang hvert 5. minut
   const RESERVED_FILES = ['CLAUDE.md', 'AGENTS.md'];
 
@@ -129,7 +133,10 @@
         try {
           data = await (await (await (await dirAt(dirs, false)).getFileHandle(name)).getFile()).arrayBuffer();
         } catch (err) {
-          throw Object.assign(new Error(`${path}: ${err.message}`), { name: err.name, path });
+          // NotReadableError gælder kun denne fil (fx låst af et andet program). Manglende adgang og
+          // en fil, der er forsvundet, har andre navne og stopper kørslen.
+          const code = err.name === 'NotReadableError' ? { code: 'unreadable' } : {};
+          throw Object.assign(new Error(`${path}: ${err.message}`), { name: err.name, path, ...code });
         }
         try {
           return new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(data);
@@ -154,25 +161,34 @@
         const fromDir = await dirAt(src.dirs, false);
         const handle = await fromDir.getFileHandle(src.name);
         const toDir = await dirAt(dst.dirs, true);
-        let moved;
+        let moved = null;
         if (typeof handle.move === 'function') {
-          await handle.move(toDir, dst.name);
-          moved = await toDir.getFileHandle(dst.name);
-        } else {
+          try {
+            await handle.move(toDir, dst.name);
+            moved = await toDir.getFileHandle(dst.name);
+          } catch (err) {
+            // move() findes, men virker ikke for alle mapper. Er intet sket, kopieres filen i stedet.
+            if (sameKey || err?.name === 'NotAllowedError') throw err;
+            await check(from, expect);
+            await check(to, null);
+          }
+        }
+        if (!moved) {
           // Uden move(): kopiér og fjern. Et navn, der kun skifter store og små bogstaver, ville
           // her overskrive sig selv på macOS og derefter blive fjernet.
           if (sameKey) throw new Error(`Kan ikke omdøbe ${from} til ${to} i denne browser`);
           const data = await (await handle.getFile()).arrayBuffer();
           moved = await writeData(toDir, dst.name, data);
-          // Er kilden rettet, mens kopien blev skrevet (fx gemt i Obsidian), fjernes kopien i
-          // stedet, og kilden bliver, som den er.
+          // Er kilden rettet, mens kopien blev skrevet (fx gemt i Obsidian), eller kan den ikke
+          // fjernes, fjernes kopien i stedet, og kilden bliver, som den er. Ellers ville kopien
+          // blive læst ind som en ny note.
           try {
             await check(from, expect);
+            await fromDir.removeEntry(src.name);
           } catch (err) {
-            await toDir.removeEntry(dst.name).catch(() => {});
+            await toDir.removeEntry(dst.name).catch(() => toDir.removeEntry(dst.name)).catch(() => {});
             throw err;
           }
-          await fromDir.removeEntry(src.name);
         }
         await prune(src.dirs);
         return statOf(moved);
@@ -199,12 +215,14 @@
   };
 
   /* ---------- Status ---------- */
-  // skippedReasons: sti → 'size' (for stor) eller 'encoding' (ikke UTF-8) for filerne i skipped.
-  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], error: null };
+  // skippedReasons: sti → 'size' (for stor), 'encoding' (ikke UTF-8) eller 'unreadable' (kan ikke
+  // læses lige nu) for filerne i skipped. failures: fejl i træk. progress: { done, total } under
+  // en kørsel, ellers null.
+  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], error: null, failures: 0, progress: null };
   const listeners = new Set();
   function setStatus(patch) {
     status = { ...status, ...patch };
-    if (status.state !== 'error') status.error = null;
+    if (status.state !== 'error') Object.assign(status, { error: null, failures: 0 });
     for (const cb of listeners) {
       try {
         cb(NineMappe.status());
@@ -267,19 +285,65 @@
     return pump();
   }
 
-  // Udfører en ændring (OPS) i køen og venter, til køen er tom. Et vindue uden låsen sender den
-  // til vinduet med låsen og venter ikke.
-  async function perform(name, args) {
-    if (!holder) {
-      if (!channel) throw new Error('Mappen bruges af et andet vindue');
-      channel.postMessage({ type: 'op', name, args });
-      return;
-    }
-    await new Promise((resolve, reject) => {
+  // Stiller en ændring (OPS) i kø. Løftet opfyldes, når ændringen er udført.
+  function enqueue(name, args) {
+    return new Promise((resolve, reject) => {
       ops.push({ fn: () => OPS[name](...args), resolve, reject });
       pump();
     });
-    await running;
+  }
+
+  // Udfører en ændring og venter, til køen er tom. Et vindue uden låsen sender den til vinduet
+  // med låsen og venter på, at ændringen (ikke kørslen bagefter) er udført.
+  async function perform(name, args) {
+    if (holder) {
+      await enqueue(name, args);
+      await running;
+      return;
+    }
+    if (!channel) throw busyError();
+    await new Promise((resolve, reject) => {
+      const id = crypto.randomUUID();
+      const op = { name, args, resolve, reject, timer: null };
+      sent.set(id, op);
+      sendOp(id, op);
+    });
+  }
+
+  // Ændringer, der er sendt til vinduet med låsen og ikke er udført endnu. Svarer det ikke, meldes
+  // en fejl. Får et andet vindue låsen imens, sendes de igen; at udføre en ændring to gange skader ikke.
+  const sent = new Map();
+  const busyError = () => Object.assign(new Error('Et andet vindue bruger mappen og svarer ikke'), { code: 'busy' });
+  function sendOp(id, op) {
+    clearTimeout(op.timer);
+    op.timer = setTimeout(() => {
+      sent.delete(id);
+      op.reject(busyError());
+    }, ACK_DELAY);
+    channel.postMessage({ type: 'op', id, name: op.name, args: op.args });
+  }
+  function settleOp(id, error) {
+    const op = sent.get(id);
+    if (!op) return;
+    sent.delete(id);
+    clearTimeout(op.timer);
+    if (error) op.reject(new Error(error));
+    else op.resolve();
+  }
+  // Dette vindue har fået låsen: det udfører selv det, der ikke nåede at blive udført.
+  function takeOverOps() {
+    for (const [id, op] of sent) enqueue(op.name, op.args).then(() => settleOp(id), (err) => settleOp(id, err?.message || String(err)));
+  }
+  async function onOp({ id, name, args }) {
+    if (id) channel.postMessage({ type: 'ack', id });
+    let error = null;
+    try {
+      await enqueue(name, args);
+    } catch (err) {
+      console.warn('Mappe:', err);
+      error = err?.message || String(err);
+    }
+    if (id) channel.postMessage({ type: 'done', id, error });
   }
 
   const OPS = {
@@ -299,6 +363,7 @@
         tasks: tasks ?? (fresh ? d.tasks : old.tasks ?? d.tasks),
         excluded: excluded ?? old.excluded ?? [],
         fallback: d.fallback,
+        sectionFallback: d.sectionFallback,
         conflict: d.conflict,
         ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [] } : {}),
       });
@@ -325,6 +390,12 @@
 
   async function syncOnce({ full, allowRemovals }) {
     clearTimeout(retryTimer);
+    let shown = 0;
+    const onProgress = (done, total) => {
+      if (Date.now() - shown < PROGRESS_DELAY) return;
+      shown = Date.now();
+      setStatus({ progress: { done, total } });
+    };
     let settings;
     try {
       settings = await loadSettings();
@@ -343,20 +414,22 @@
       const folder = createFolder(settings.handle, { tasks: settings.tasks });
       const app = { ...window.nineApp.folderApp, saveSettings };
       const result = await Mappe.sync({
-        folder, index, app, settings, busyId: window.nineApp.busyId(), allowRemovals, now: Date.now(), full,
+        folder, index, app, settings, busyId: window.nineApp.busyId(), allowRemovals, now: Date.now(), full, onProgress,
       });
       retries = 0;
       const fileCount = (await index.all()).size; // filerne, der hører til en note
       setStatus({
         state: result.pendingRemovals.length ? 'confirmRemovals' : 'ok',
         lastSync: Date.now(), fileCount, skipped: result.skipped, skippedReasons: result.skippedReasons,
-        pendingRemovals: result.pendingRemovals,
+        pendingRemovals: result.pendingRemovals, progress: null,
       });
     } catch (err) {
+      if (status.progress) setStatus({ progress: null });
       if (err?.code === 'changed') {
         // Noten eller filen blev ændret undervejs: ikke en fejl, bare prøv igen om lidt. Et ja til
         // fjernelser gælder kun den kørsel, brugeren sagde ja til; ellers spørges der igen.
         if (++retries <= MAX_RETRIES) retryTimer = setTimeout(() => run({ full }), RETRY_DELAY);
+        else retries = 0; // næste udløser får alle sine forsøg
         return;
       }
       if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
@@ -369,7 +442,9 @@
       // Mappen kan ikke læses (fx under en synkronisering eller efter en flytning): pause til
       // næste udløser. sync har ikke rørt noterne, når list() eller read() fejler.
       console.warn('Mappe: afstemningen fejlede', err);
-      setStatus({ state: 'error', error: err?.message || String(err) });
+      const failures = status.failures + 1;
+      setStatus({ state: 'error', error: err?.message || String(err), failures });
+      if (failures <= MAX_ERROR_RETRIES) retryTimer = setTimeout(() => run({ full }), ERROR_DELAY);
     }
   }
 
@@ -429,9 +504,10 @@
         channel = new BroadcastChannel(LOCK);
         channel.onmessage = ({ data }) => {
           if (holder && data?.type === 'run') run(data);
-          else if (holder && data?.type === 'op' && OPS[data.name]) {
-            perform(data.name, data.args).catch((err) => console.warn('Mappe:', err));
-          }
+          else if (holder && data?.type === 'op' && OPS[data.name]) onOp(data);
+          else if (data?.type === 'ack') clearTimeout(sent.get(data.id)?.timer);
+          else if (data?.type === 'done') settleOp(data.id, data.error);
+          else if (!holder && data?.type === 'holder') sent.forEach((op, id) => sendOp(id, op));
           else if (holder && data?.type === 'hello') channel.postMessage({ type: 'status', status });
           else if (!holder && data?.type === 'status') setStatus(data.status);
         };
@@ -443,6 +519,8 @@
       }).catch(() => {});
       takeLock(() => {
         holder = true;
+        channel?.postMessage({ type: 'holder' });
+        takeOverOps();
         run({ full: true });
       });
       window.addEventListener('focus', () => run());

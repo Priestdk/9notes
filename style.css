@@ -587,3 +587,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 }
 .folder-banner button:hover { background: var(--surface); }
 .folder-dialog .ask-buttons button:disabled { opacity: .35; cursor: default; }
+/* Vises opdateringsbeskeden samtidig, står banneret under den (på smalle skærme over den). */
+#updateBanner:not([hidden]) + .folder-banner { top: 50px; }
+@media (max-width: 700px) { #updateBanner:not([hidden]) + .folder-banner { top: auto; bottom: 60px; } }

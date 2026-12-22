@@ -344,3 +344,26 @@ test('ugyldige html-entiteter bliver stående som tekst', () => {
   assert.strictEqual(Md.toMd('<p>a &constructor; b</p>'), 'a &constructor; b\n');
   assert.strictEqual(Md.normalize('<p>a &constructor; &toString; b</p>'), '<p>a &amp;constructor; &amp;toString; b</p>');
 });
+
+test('html-entiteter i en fil vises som tegn', () => {
+  assert.strictEqual(Md.toHtml('A &amp; B &quot;c&quot; &#42;x&#x2a;\n'), '<p>A &amp; B "c" *x*</p>');
+  assert.strictEqual(Md.toHtml('a&nbsp;b\n'), '<p>a\u00a0b</p>');
+  assert.strictEqual(Md.toHtml('# Q&amp;A\n'), '<h1>Q&amp;A</h1>');
+  // Kode, webadresser og det, der ville ændre betydning i filen, står, som det er skrevet.
+  for (const s of ['`&amp;`', 'https://x.dk/?a=1&amp;b=2', '&lt;div&gt;', '&amp;lt;', '&#60;b&#62;', '&#10;', '&ukendt;']) {
+    const html = Md.toHtml(`x ${s}\n`);
+    assert.strictEqual(html, `<p>x ${s.replace(/&/g, '&amp;')}</p>`);
+    assert.strictEqual(Md.toMd(html), `x ${s}\n`);
+  }
+  // Skriver man selv &amp; i en note, bliver det ved med at stå sådan.
+  for (const html of ['<p>skriv &amp;amp; her</p>', '<p><b>&amp;#42;</b> x</p>', '<table><tbody><tr><td>&amp;nbsp;</td></tr></tbody></table>']) {
+    assert.strictEqual(Md.normalize(Md.toHtml(Md.toMd(html))), Md.normalize(html), Md.toMd(html));
+  }
+  assert.strictEqual(Md.toMd('<p>skriv &amp;amp; her</p>'), 'skriv \\&amp; her\n');
+});
+
+test('en tabel, der starter på punktets første linje, står ordret', () => {
+  const md = '- | x | _y_ |\n  | - | - |\n  | __1__ | 2 |\n- b\n';
+  assert.match(Md.toHtml(md), /\| x \| _y_ \|<br>\| - \| - \|<br>\| __1__ \| 2 \|/);
+  assert.strictEqual(Md.toMd(Md.toHtml(md)), md);
+});

@@ -100,3 +100,13 @@ test('en omdøbt sektionsmappe tager undermapperne med', () => {
   assert.deepStrictEqual(paths(notes, { sections, current, sectionFolders: { s1: 'Arbejde' } }),
     { a: 'Job/Kunder/B.md', b: 'Job/Kunder/2025/Ny.md', c: 'Job/C.md', d: 'Arkiv/2025/D.md', e: 'Arkiv/E.md' });
 });
+test('filnavnet har samme Unicode-form og længde, uanset hvordan titlen er skrevet', () => {
+  const title = 'é'.repeat(120);
+  assert.strictEqual(Mappe.safeName(title.normalize('NFD'), 'x'), Mappe.safeName(title, 'x'));
+  assert.strictEqual(Mappe.safeName(title.normalize('NFD'), 'x').length, 100);
+});
+test('en sektion uden brugbare tegn i navnet får et navn på appens sprog', () => {
+  const s = [{ id: 's1', name: '???' }];
+  assert.deepStrictEqual([...Mappe.sectionFolders(s, settings()).values()], ['Sektion']);
+  assert.deepStrictEqual([...Mappe.sectionFolders(s, settings({ sectionFallback: 'Section' })).values()], ['Section']);
+});

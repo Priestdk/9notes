@@ -2129,6 +2129,27 @@ async function dedupeDefaultLists() {
 // Editoren har fokus i et vindue, der selv har fokus (se busyId).
 const editorFocused = () => document.hasFocus() && document.activeElement === editor;
 
+// Markørens plads som antal tegn fra editorens start, eller null, når den ikke står i editoren.
+function caretOffset() {
+  const sel = getSelection();
+  if (document.activeElement !== editor || !sel.rangeCount || !editor.contains(sel.focusNode)) return null;
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  range.setEnd(sel.focusNode, sel.focusOffset);
+  return range.toString().length;
+}
+function placeCaret(offset) {
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  let last = null;
+  for (let n; (n = walker.nextNode()); left -= n.length) {
+    last = n;
+    if (left <= n.length) break;
+  }
+  if (last) getSelection().collapse(last, Math.min(left, last.length));
+  else getSelection().collapse(editor, 0);
+}
+
 // Den åbne note opdateres kun, når der ikke bliver skrevet i den. Samme regel som busyId, så en
 // rettelse fra mappen, der er kommet ind, mens vinduet var uden fokus, også vises i editoren.
 function refreshOpenNote() {
@@ -2138,8 +2159,11 @@ function refreshOpenNote() {
   // En arkiveret note, der er åbnet fra arkivet, bliver stående.
   if (note.deleted || note.trashedAt) { openNote(liveNotes()[0]?.id ?? null); return; }
   const html = cleanHtml(note.html);
+  // Står markøren i editoren, mens vinduet er uden fokus, bliver den på samme plads i teksten.
+  const caret = html !== cleanHtml(editor.innerHTML) ? caretOffset() : null;
   if (html !== cleanHtml(editor.innerHTML)) { editor.innerHTML = html; fixNestedBlocks(); }
   linkifyEditor();
+  if (caret !== null) placeCaret(caret);
   updatePinButton();
 }
 
@@ -2232,7 +2256,7 @@ const folderApp = {
 // Navne, når en mappe vælges. Arkiv og Opgaver ændres ikke bagefter (se mappe-browser.js).
 function folderDefaults() {
   const en = document.documentElement.lang === 'en';
-  return { archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), conflict: en ? 'conflict' : 'konflikt' };
+  return { archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), sectionFallback: txt('mappe_sektion'), conflict: en ? 'conflict' : 'konflikt' };
 }
 
 // De lagre, der kun findes på denne computer ('files' og 'settings').
@@ -2256,6 +2280,7 @@ window.nineApp = { getAll, applyRemote, folderApp, busyId, folderDefaults, local
  * kommer fra NineMappe.status(), for connect, setExcluded og disconnect udføres måske af et
  * andet vindue (det med låsen), og at kaldet er færdigt, betyder ikke, at mappen er forbundet. */
 let folderChoice = null; // { handle, sameAsBefore, fileCount, excluded: Set } mellem valg og Start
+let folderStartedName = ''; // mappens navn, til vinduet med låsen har svaret
 let folderStartedAt = 0; // tidspunktet for Start; indtil en kørsel er færdig derefter, gemmes der
 let folderAsking = false;
 const folderDeclined = new Set(); // ventende fjernelser, brugeren har sagt nej til i denne session
@@ -2325,29 +2350,17 @@ async function renderFolderDialog() {
     return;
   }
   if (!connected) return;
-  // Den første gemning efter Start: vent på en kørsel, der er færdig efter Start.
-  // "Gemmer…" kun, mens mappen virker, og den første kørsel (efter Start) ikke er færdig.
-  // Ved manglende adgang eller fejl står kun navnet; problemlinjen nedenfor siger resten.
-  const saving = st.state === 'ok' && (folderStartedAt ? !(st.lastSync >= folderStartedAt) : !st.lastSync);
-  const name = `"${st.folderName ?? ''}"`;
-  const time = st.lastSync ? new Date(st.lastSync).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
-  $('folderStatus').textContent = saving ? `${name} · ${txt('mappe_gemmer')}`
-    : st.lastSync ? txt.count('mappe_status', st.fileCount, { navn: st.folderName ?? '', tid: time, antal: st.fileCount })
-    : name;
-  const problem = st.state === 'needsPermission' ? txt('mappe_banner_adgang', { navn: st.folderName ?? '' })
-    : st.state === 'error' ? txt('mappe_ikke_laest') : '';
-  $('folderProblem').textContent = problem;
-  $('folderProblem').title = st.state === 'error' ? st.error || '' : '';
-  $('folderProblem').hidden = !problem;
-  $('folderGrant').hidden = st.state !== 'needsPermission';
+  renderFolderStatus(st);
 
-  // Filer, der er sprunget over: for store eller ikke UTF-8. "Vis" folder stierne ud.
+  // Filer, der er sprunget over: for store, ikke UTF-8 eller ikke til at læse lige nu. "Vis" folder
+  // stierne ud.
   const skipped = $('folderSkipped');
   const open = new Set([...skipped.querySelectorAll('details[open]')].map((d) => d.dataset.reason));
   skipped.replaceChildren();
   const skipText = {
     size: (n) => txt.count('mappe_for_store', n, { antal: n }),
     encoding: (n) => txt.count('mappe_ikke_utf8', n, { antal: n }),
+    unreadable: (n) => txt.count('mappe_ulaest', n, { antal: n }),
   };
   for (const [reason, text] of Object.entries(skipText)) {
     const paths = st.skipped.filter((p) => (st.skippedReasons[p] || 'size') === reason);
@@ -2374,7 +2387,27 @@ async function renderFolderDialog() {
   });
 }
 
-const folderError = (e) => ask(txt('mappe_fejl', { fejl: e?.message || String(e) }), { alert: true });
+// Linjen med status i det forbundne vindue, og problemet, hvis der er et.
+function renderFolderStatus(st) {
+  // Den første gemning efter Start: vent på en kørsel, der er færdig efter Start.
+  // "Gemmer…" kun, mens mappen virker, og den første kørsel (efter Start) ikke er færdig.
+  // Ved manglende adgang eller fejl står kun navnet; problemlinjen nedenfor siger resten.
+  const saving = st.state === 'ok' && (folderStartedAt ? !(st.lastSync >= folderStartedAt) : !st.lastSync);
+  const folder = (folderStartedAt && folderStartedName) || st.folderName || '';
+  const name = `"${folder}"`;
+  const time = st.lastSync ? new Date(st.lastSync).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
+  $('folderStatus').textContent = saving ? `${name} · ${st.progress ? txt('mappe_gemmer_antal', { antal: st.progress.done, alle: st.progress.total }) : txt('mappe_gemmer')}`
+    : st.lastSync ? txt.count('mappe_status', st.fileCount, { navn: folder, tid: time, antal: st.fileCount })
+    : name;
+  const problem = st.state === 'needsPermission' ? txt('mappe_banner_adgang', { navn: folder })
+    : st.state === 'error' ? txt('mappe_ikke_laest') : '';
+  $('folderProblem').textContent = problem;
+  $('folderProblem').title = st.state === 'error' ? st.error || '' : '';
+  $('folderProblem').hidden = !problem;
+  $('folderGrant').hidden = st.state !== 'needsPermission';
+}
+
+const folderError = (e) => ask(e?.code === 'busy' ? txt('mappe_optaget') : txt('mappe_fejl', { fejl: e?.message || String(e) }), { alert: true });
 
 function openFolderDialog() {
   closeMenu();
@@ -2422,6 +2455,7 @@ async function startFolder() {
   if (folderChoice !== c || !$('folderDialog').open) return;
   folderChoice = null;
   folderStartedAt = Date.now();
+  folderStartedName = c.handle.name;
   renderFolderDialog();
   try {
     await window.NineMappe.connect(c.handle, { excluded: [...c.excluded] });
@@ -2432,11 +2466,16 @@ async function startFolder() {
   }
 }
 
-// Banneret øverst, når adgangen til mappen er væk.
+// Banneret øverst, når adgangen til mappen er væk, eller når mappen ikke kunne læses to gange i
+// træk (den første fejl kan være forbigående). Knappen giver adgang eller åbner vinduet.
 function updateFolderBanner(st) {
-  const show = st.state === 'needsPermission';
-  if (show) $('folderBannerText').textContent = txt('mappe_banner_adgang', { navn: st.folderName ?? '' });
-  $('folderBanner').hidden = !show;
+  const denied = st.state === 'needsPermission';
+  const broken = st.state === 'error' && st.failures > 1;
+  if (denied || broken) {
+    $('folderBannerText').textContent = txt(denied ? 'mappe_banner_adgang' : 'mappe_banner_fejl', { navn: st.folderName ?? '' });
+    $('folderBannerGrant').textContent = txt(denied ? 'mappe_giv_adgang' : 'mappe_vis');
+  }
+  $('folderBanner').hidden = !(denied || broken);
 }
 
 /* Mange filer væk på én gang: spørg, før noterne kommer i papirkurven. Kun i det vindue, man
@@ -2468,6 +2507,8 @@ async function askFolderRemovals(again = false) {
 function onFolderStatus(st) {
   if (folderStartedAt && st.state !== 'off' && (st.state !== 'ok' || st.lastSync >= folderStartedAt)) folderStartedAt = 0;
   updateFolderBanner(st);
+  // Fremdriften ændrer kun statuslinjen, så resten af vinduet ikke tegnes om hele tiden.
+  if (st.progress && !$('folderConnected').hidden) { renderFolderStatus(st); return; }
   if ($('folderDialog').open) renderFolderDialog();
   askFolderRemovals();
 }
@@ -2485,7 +2526,7 @@ function wireFolder() {
   });
   const grant = () => M.grant().catch(folderError);
   $('folderGrant').addEventListener('click', grant);
-  $('folderBannerGrant').addEventListener('click', grant);
+  $('folderBannerGrant').addEventListener('click', () => (M.status().state === 'needsPermission' ? grant() : openFolderDialog()));
   $('folderDialog').addEventListener('close', () => { folderChoice = null; });
   // Et klik på baggrunden (uden for boksen, ikke på dens kant) lukker vinduet.
   $('folderDialog').addEventListener('click', (e) => {

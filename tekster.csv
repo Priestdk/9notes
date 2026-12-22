@@ -187,3 +187,94 @@ mappe_lister_stop;Knap i mappe_lister_fra_spoerg;Stop;Stop
 mappe_lister_vaek_1;Spørgsmål, når filen til en opgaveliste er væk. {antal} er filerne (ental);1 opgaveliste er forsvundet fra mappen. Skal listen i papirkurven?;1 task list has disappeared from the folder. Move the list to the trash?
 mappe_lister_vaek_n;Spørgsmål, når filerne til flere opgavelister er væk. {antal} er filerne;{antal} opgavelister er forsvundet fra mappen. Skal listerne i papirkurven?;{antal} task lists have disappeared from the folder. Move the lists to the trash?
 mappe_begge_vaek;Spørgsmål, når filer til både noter og opgavelister er væk. {antal} er filerne;{antal} filer er forsvundet fra mappen. Skal noterne og opgavelisterne til dem i papirkurven?;{antal} files have disappeared from the folder. Move their notes and task lists to the trash?
+fortrolighed;⋯-menuen og titel på vinduet;Fortrolighed;Privacy
+mangler_noegle;⋯-menuen, når enheden ikke kan læse de låste noter;Mangler nøgle;Key needed
+laas_ikke_faerdig;⋯-menuen, når et skift er stoppet med en fejl;Noterne er ikke låst færdig;Locking isn't finished
+note_for_stor;⋯-menuen, når en note er for stor til at synkronisere;En note er for stor;A note is too large
+note_for_stor_tekst;Besked. {titler} er noternes titler, én pr. linje;"Disse noter er for store til at blive synkroniseret og ligger kun på denne enhed. Del dem op, eller fjern billeder:
+
+{titler}";"These notes are too large to sync and are only on this device. Split them up or remove images:
+
+{titler}"
+noget_ulaest;⋯-menuen, når noget i skyen ikke kan låses op;Noget kunne ikke læses;Something couldn't be read
+laas_ikke_logget_ind;Fortrolighed uden login;Du er ikke logget ind. Dine noter ligger kun på denne enhed.;You aren't signed in. Your notes are only on this device.
+laas_vent;Fortrolighed, mens der ikke er forbindelse;9Notes har ikke forbindelse til skyen lige nu. Prøv igen, når du er på nettet.;9Notes isn't connected to the cloud right now. Try again when you're online.
+laas_endnu_ikke;Fortrolighed før skiftet;Dine noter er endnu ikke låst i skyen. Google og udvikleren af 9Notes kan teknisk set læse dem.;Your notes aren't locked in the cloud yet. Google and the developer of 9Notes could technically read them.
+laas_laast;Fortrolighed, når alt er låst, og Claude ikke har adgang;Dine noter er låst. Kun dine godkendte enheder kan læse dem. Hverken Google eller udvikleren af 9Notes kan.;Your notes are locked. Only your approved devices can read them. Neither Google nor the developer of 9Notes can.
+laas_laast_claude;Fortrolighed, når alt er låst, og Claude har adgang;Dine noter er låst. Kun dine godkendte enheder og Claude kan læse dem.;Your notes are locked. Only your approved devices and Claude can read them.
+laas_claude;Afkrydsningsfelt i Fortrolighed;Claude må læse og ændre mine noter;Claude may read and change my notes
+laas_claude_note;Under afkrydsningsfeltet laas_claude;Claudes nøgle ligger på en server hos Google. Så længe det er slået til, er dine noter ikke helt låst for Google.;Claude's key is on a Google server. While this is on, your notes aren't fully locked to Google.
+laas_claude_spoerg;Spørgsmål, når Claude får adgang;Vil du give Claude adgang til alle dine noter og opgaver? Du kan altid slå det fra igen.;Give Claude access to all your notes and tasks? You can always turn it off again.
+laas_claude_ja;Knap i laas_claude_spoerg;Giv adgang;Give access
+laas_synligt;Fortrolighed. Hvad der ikke er låst;Det kan udvikleren og Google stadig se: din mailadresse, hvor mange noter og opgaver du har og ca. hvor store de er, hvornår du retter noget, og hvornår en påmindelse skal sendes.;The developer and Google can still see your email address, how many notes and tasks you have and roughly how big they are, when you change something, and when a reminder is due.
+laas_mappe;Fortrolighed på computer;Filerne i mappen på computeren er ikke låst.;The files in the folder on this computer aren't locked.
+laas_nu;Knap, der starter skiftet;Lås nu;Lock now
+laas_senere;Knap, der lukker vinduet uden at gøre noget;Senere;Later
+laas_tilfoej;Knap i Fortrolighed og titel;Tilføj enhed;Add device
+laas_vis_kode;Knap i Fortrolighed;Vis gendannelseskode;Show recovery code
+laas_skift;Knap i Fortrolighed og i laas_skift_spoerg;Skift nøgle;Change key
+laas_titel;Titel på vinduet før og under skiftet;Lås dine noter i skyen;Lock your notes in the cloud
+laas_start;Vinduet før skiftet;"Bagefter kan kun dine egne enheder læse dine noter og opgaver.
+
+Åbn først 9Notes på dine andre enheder, så de er opdateret. Når du trykker på Lås nu, henter 9Notes en sikkerhedskopi ned og viser en gendannelseskode, som du skal gemme.";"Afterwards, only your own devices can read your notes and tasks.
+
+First open 9Notes on your other devices so they are up to date. When you press Lock now, 9Notes downloads a backup and shows a recovery code for you to save."
+laas_kode_titel;Titel, når koden vises;Din gendannelseskode;Your recovery code
+laas_kode_gem;Under koden;Gem den et sikkert sted, fx i en adgangskodeboks, og giv den ikke til nogen. Mister du alle dine enheder og koden, kan ingen låse kopien i skyen op.;Keep it somewhere safe, such as a password manager, and don't give it to anyone. If you lose all your devices and the code, no one can unlock the copy in the cloud.
+laas_kode_bekraeft;Foran feltet, der viser, at koden er gemt;Skriv de sidste fire tegn:;Type the last four characters:
+laas_kode_passer_ikke;Besked, når de sidste fire tegn er forkerte;Tegnene passer ikke med slutningen af koden. Prøv igen.;The characters don't match the end of the code. Try again.
+laas_fortsaet;Knap under koden;Fortsæt;Continue
+kopier;Knap under koden;Kopiér;Copy
+kopieret;Knappen kopier, efter den er trykket;Kopieret;Copied
+laas_arbejder;Mens noterne låses;Låser dine noter…;Locking your notes…
+laas_arbejder_antal;Mens noterne låses. {antal} er udført af {alle};Låser dine noter… {antal} af {alle};Locking your notes… {antal} of {alle}
+laas_arbejder_note;Under laas_arbejder;Bliver det afbrudt, fortsætter 9Notes af sig selv næste gang. Noterne på denne enhed bliver ikke ændret.;If it's interrupted, 9Notes continues by itself next time. The notes on this device aren't changed.
+laas_faerdig;Kort besked efter skiftet;Dine noter er låst;Your notes are locked
+laas_igen;Knap efter en fejl;Prøv igen;Try again
+laas_mangler_titel;Titel på en ny enhed;Denne enhed mangler nøglen;This device needs the key
+laas_mangler;Vinduet på en ny enhed;"Dine noter i skyen er låst. Vælg ⋯ → Fortrolighed → Tilføj enhed på en enhed, du allerede bruger, og skriv eller scan koden her.
+
+Har du ingen anden enhed? Så skriv din gendannelseskode.";"Your notes in the cloud are locked. Choose ⋯ → Privacy → Add device on a device you already use, and type or scan the code here.
+
+No other device? Then type your recovery code."
+laas_tabt_titel;Titel, når skyen mangler kontoens nøgleoplysninger;Skyen kan ikke genkendes;The cloud can't be recognised
+laas_tabt;Vinduet, når skyen mangler kontoens nøgleoplysninger;Oplysningerne om din nøgle mangler i skyen, så synkroniseringen er stoppet. Noterne på denne enhed er her stadig.;The information about your key is missing in the cloud, so syncing has stopped. The notes on this device are still here.
+laas_kode_felt;Foran feltet til koden på en ny enhed;Kode:;Code:
+laas_op;Knap på en ny enhed;Lås op;Unlock
+laas_scan;Knap på en ny enhed;Scan kode;Scan code
+laas_kode_tastefejl;Besked, når koden har en tastefejl;Koden er ikke skrevet rigtigt. Tjek den, og prøv igen.;The code isn't typed correctly. Check it and try again.
+laas_kode_forkert;Besked, når koden ikke hører til kontoen;Koden passer ikke til dine noter. Er nøglen skiftet, skal du bruge den nyeste kode.;The code doesn't fit your notes. If the key was changed, use the newest code.
+laas_kode_udloebet;Besked, når en tilføj-kode ikke gælder længere;Koden gælder ikke længere eller er skrevet forkert. Lav en ny med Tilføj enhed.;The code no longer works or is typed incorrectly. Make a new one with Add device.
+laas_forfra_link;Link på en ny enhed;Start forfra i skyen;Start over in the cloud
+laas_forfra;Knap i laas_forfra_spoerg;Start forfra;Start over
+laas_forfra_spoerg;Spørgsmål. {ord} er laas_slet_ord;"Kun hvis koden er væk, og du ikke har andre godkendte enheder.
+
+Den låste kopi i skyen bliver slettet. Noter, der kun lå dér, er tabt. Det, der ligger på denne enhed, bliver låst med en ny nøgle.
+
+Skriv {ord} for at fortsætte.";"Only if the code is lost and you have no other approved device.
+
+The locked copy in the cloud will be deleted. Notes that were only there are lost. What's on this device is locked with a new key.
+
+Type {ord} to continue."
+laas_slet_ord;Ordet, der skal skrives i laas_forfra_spoerg (store bogstaver);SLET;DELETE
+laas_forfra_nej;Besked, når ordet ikke er skrevet rigtigt;Ordet passer ikke, så intet er slettet.;The word doesn't match, so nothing was deleted.
+log_ud;Link i vinduet på en ny enhed;Log ud;Sign out
+laas_tilfoej_tekst;Vinduet Tilføj enhed;Åbn 9Notes på den nye enhed, og log ind med den samme konto. Scan koden dér, eller skriv den.;Open 9Notes on the new device and sign in with the same account. Scan the code there or type it.
+laas_tilfoej_tid;Under koden i Tilføj enhed;Koden gælder i 10 minutter og kun til én enhed. Vis den ikke til andre.;The code works for 10 minutes and for one device only. Don't show it to anyone else.
+laas_enhed_klar;Kort besked, når den nye enhed har hentet nøglen;Den nye enhed er godkendt;The new device is approved
+laas_skift_spoerg;Spørgsmål før Skift nøgle;"Brug det, hvis du har mistet en enhed, eller andre kan have set din kode.
+
+Du får en ny kode, og den gamle holder op med at virke. Dine andre enheder og Claude skal godkendes igen. Det, en mistet enhed allerede har hentet, kan den stadig vise.";"Use this if you've lost a device or someone may have seen your code.
+
+You get a new code, and the old one stops working. Your other devices and Claude must be approved again. A lost device can still show what it has already downloaded."
+laas_uden_net;Fejl uden forbindelse;Der er ikke forbindelse til skyen. Prøv igen, når du er på nettet. Intet er gået tabt.;There's no connection to the cloud. Try again when you're online. Nothing has been lost.
+laas_anden_enhed;Fejl, når en anden enhed har ændret nøglen imens;En anden af dine enheder har ændret nøglen imens. Luk vinduet, og prøv igen.;Another of your devices changed the key in the meantime. Close the window and try again.
+laas_kontrol_fejl;Fejl i kontrollen. {antal} er posterne;{antal} noter eller opgaver kunne ikke kontrolleres, så intet er slettet i skyen. Prøv igen.;{antal} notes or tasks couldn't be verified, so nothing was deleted in the cloud. Try again.
+laas_for_stor;Fejl før skiftet. {titler} er noternes titler, én pr. linje;"Disse noter er for store til at blive låst i skyen. Del dem op, eller fjern billeder, og prøv igen:
+
+{titler}";"These notes are too large to be locked in the cloud. Split them up or remove images, and try again:
+
+{titler}"
+laas_nyere;Fejl, når noget i skyen er lavet af en nyere version;Noget i skyen er lavet med en nyere version af 9Notes. Genindlæs appen, og prøv igen.;Something in the cloud was made with a newer version of 9Notes. Reload the app and try again.
+laas_fejl;Andre fejl. {fejl} er fejlens kode;Det lykkedes ikke: {fejl}. Intet er slettet på denne enhed.;That didn't work: {fejl}. Nothing has been deleted on this device.
+paamindelse_laast;Notifikation, når teksten ikke kunne låses op;Du har en påmindelse. Åbn 9Notes for at se den.;You have a reminder. Open 9Notes to see it.

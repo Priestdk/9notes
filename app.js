@@ -694,7 +694,7 @@ function toggleTheme() {
   closeMenu();
 }
 
-/* ⋯-menuen øverst i sidepanelet: tema, arkiv, papirkurv og synkronisering. */
+/* ⋯-menuen øverst i sidepanelet: tema, arkiv, papirkurv, fortrolighed og synkronisering. */
 function closeMenu() {
   $('moreMenu').hidden = true;
   $('moreBtn').setAttribute('aria-expanded', 'false');
@@ -2645,7 +2645,7 @@ function wireFolder() {
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);

@@ -47,7 +47,7 @@ test('tekster.csv dækker alle nøgler, koden bruger, på alle sprog', () => {
   const dir = path.join(__dirname, '..');
   const tab = Sprog.parse(fs.readFileSync(path.join(dir, 'tekster.csv'), 'utf8'));
   const used = new Set();
-  const code = ['index.html', 'app.js', 'sync.js', 'sw.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const code = ['index.html', 'app.js', 'sync.js', 'fortrolighed.js', 'sw.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   for (const m of code.matchAll(/data-t(?:-[a-z]+)?="([^"]+)"/g)) used.add(m[1]);
   // Også txt(betingelse ? 'a' : 'b'): alle nøgler mellem parenteserne tæller.
   for (const m of code.matchAll(/\btxt\(([^)]*)\)/g)) for (const k of m[1].matchAll(/'([^']+)'/g)) used.add(k[1]);

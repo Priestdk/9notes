@@ -29,6 +29,7 @@
         <button class="nav-item" role="menuitem" id="trashNav"><span data-t="papirkurv"></span> <span class="count" id="trashCount"></span></button>
         <!-- Kun på computer i en browser, der kan vælge en mappe (NineMappe.supported) -->
         <button class="nav-item" role="menuitem" id="folderNav" hidden><span data-t="mappe_menu"></span></button>
+        <button class="nav-item" role="menuitem" id="lockNav"><span data-t="fortrolighed"></span></button>
         <button class="sync-status" id="syncStatus" hidden></button>
       </div>
     </div>
@@ -231,6 +232,81 @@
     </form>
   </dialog>
 
+  <!-- Fortrolighed: én del ad gangen (data-lock), se fortrolighed.js -->
+  <dialog id="lockDialog" class="ask-dialog folder-dialog lock-dialog" aria-labelledby="lockTitle">
+    <form method="dialog">
+      <h2 class="remind-title" id="lockTitle"></h2>
+      <!-- Forsiden: hvem kan læse hvad -->
+      <div data-lock="info" hidden>
+        <p class="ask-text" id="lockSummary"></p>
+        <label class="lock-claude" id="lockClaudeRow" hidden>
+          <input type="checkbox" id="lockClaude">
+          <span><span data-t="laas_claude"></span><small data-t="laas_claude_note"></small></span>
+        </label>
+        <p class="folder-tip" id="lockVisible" data-t="laas_synligt"></p>
+        <p class="folder-tip" id="lockFolder" data-t="laas_mappe"></p>
+        <div class="ask-buttons">
+          <button value="cancel" data-t="luk"></button>
+          <button type="button" class="ask-ok" id="lockNow" data-t="laas_nu"></button>
+          <button type="button" id="lockAdd" data-t="laas_tilfoej"></button>
+          <button type="button" id="lockShowCode" data-t="laas_vis_kode"></button>
+          <button type="button" id="lockChange" data-t="laas_skift"></button>
+        </div>
+      </div>
+      <!-- Før skiftet -->
+      <div data-lock="start" hidden>
+        <p class="ask-text" data-t="laas_start"></p>
+        <div class="ask-buttons">
+          <button type="button" class="ask-ok" id="lockStart" data-t="laas_nu"></button>
+          <button type="button" id="lockLater" data-t="laas_senere"></button>
+        </div>
+      </div>
+      <!-- Gendannelseskoden -->
+      <div data-lock="code" hidden>
+        <p class="lock-code" id="lockCode"></p>
+        <p class="ask-text" data-t="laas_kode_gem"></p>
+        <label class="lock-field" id="lockConfirmRow"><span data-t="laas_kode_bekraeft"></span><input id="lockConfirm" class="ask-input" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+        <div class="ask-buttons">
+          <button type="button" class="ask-ok" id="lockContinue"></button>
+          <button type="button" id="lockCopy"></button>
+        </div>
+      </div>
+      <!-- Et skift er i gang -->
+      <div data-lock="work" hidden>
+        <p class="ask-text" id="lockWorkText" role="status"></p>
+        <p class="folder-tip" data-t="laas_arbejder_note"></p>
+        <div class="ask-buttons">
+          <button type="button" class="ask-ok" id="lockRetry" data-t="laas_igen" hidden></button>
+          <button value="cancel" data-t="luk"></button>
+        </div>
+      </div>
+      <!-- Enheden mangler nøglen -->
+      <div data-lock="key" hidden>
+        <p class="ask-text" id="lockKeyText"></p>
+        <div id="lockKeyEntry">
+          <video id="lockVideo" class="lock-video" muted playsinline hidden></video>
+          <label class="lock-field"><span data-t="laas_kode_felt"></span><input id="lockInput" class="ask-input" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+        </div>
+        <div class="ask-buttons">
+          <button type="button" class="ask-ok" id="lockUnlock" data-t="laas_op"></button>
+          <button type="button" id="lockScan" data-t="laas_scan"></button>
+          <button value="cancel" data-t="laas_senere"></button>
+        </div>
+        <p class="folder-tip lock-links"><button type="button" id="lockOver" data-t="laas_forfra_link"></button> <button type="button" id="lockLogout" data-t="log_ud"></button></p>
+      </div>
+      <!-- Tilføj enhed -->
+      <div data-lock="add" hidden>
+        <p class="ask-text" data-t="laas_tilfoej_tekst"></p>
+        <div class="lock-qr" id="lockQr"></div>
+        <p class="lock-code" id="lockAddCode"></p>
+        <p class="folder-tip" data-t="laas_tilfoej_tid"></p>
+        <div class="ask-buttons">
+          <button type="button" class="ask-ok" id="lockAddDone" data-t="luk"></button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Mobil: rund knap til ny note nederst til højre -->
   <button class="fab" id="fab" data-t-aria="ny_note" data-t-title="ny_note"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
 
@@ -240,6 +316,10 @@
   <script src="mappe.js"></script>
   <script src="opgaver.js"></script>
   <script src="mappe-browser.js"></script>
+  <script src="krypto.js"></script>
+  <script src="laas.js"></script>
+  <script src="qr.js"></script>
   <script src="app.js"></script>
+  <script src="fortrolighed.js"></script>
 </body>
 </html>

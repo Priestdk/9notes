@@ -335,3 +335,12 @@ test('fed og kursiv på én ordret linje ændrer ikke anden ordret tekst', () =>
     assert.strictEqual(Md.normalize(Md.toHtml(out)), Md.normalize(edited), JSON.stringify(out));
   }
 });
+
+test('ugyldige html-entiteter bliver stående som tekst', () => {
+  // Et tal uden for Unicode og et navn fra Object.prototype må ikke give en fejl eller en funktion.
+  assert.strictEqual(Md.toMd('<p>a &#99999999; b</p>'), 'a &#99999999; b\n');
+  assert.strictEqual(Md.normalize('<p>a &#99999999; b</p>'), '<p>a &amp;#99999999; b</p>');
+  assert.strictEqual(Md.toMd('<p>a &#x110000; b</p>'), 'a &#x110000; b\n');
+  assert.strictEqual(Md.toMd('<p>a &constructor; b</p>'), 'a &constructor; b\n');
+  assert.strictEqual(Md.normalize('<p>a &constructor; &toString; b</p>'), '<p>a &amp;constructor; &amp;toString; b</p>');
+});

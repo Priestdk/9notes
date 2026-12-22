@@ -189,6 +189,13 @@
    * - dirs: mapperne øverst. busyId: noten, brugeren skriver i.
    * - settings.fallback og settings.conflict: navnet til en note uden titel og ordet i
    *   "Titel (konflikt)" på appens sprog. Uden dem bruges 'Ny note' og 'konflikt'.
+   * - settings.pendingRemovals: stierne fra sidste kørsels pendingRemovals (sync gemmer dem).
+   *   En forsvundet fil, som brugeren er spurgt om, bliver ved med at vente, til brugeren svarer
+   *   ja (allowRemovals) eller filen dukker op igen, også hvis grænsen nu ville tillade den.
+   *
+   * En forsvundet fil lægger kun noten i papirkurven, hvis noten ikke er rettet i appen siden
+   * sidste afstemning (ny tekst eller titel; ny placering alene tæller ikke). En rettet note
+   * vinder: den skrives igen på sin ønskede sti, og det er ikke en fjernelse.
    *
    * Handlingerne udføres i rækkefølge. Felterne ud over dem i planen:
    * - import og conflict har sectionId (en eksisterende sektion eller null) ud over
@@ -468,15 +475,18 @@
         }
         continue;
       }
-      // Filen er væk.
+      // Filen er væk. En note, der er rettet i appen siden, er nyere end sletningen: den får
+      // ingen sti her og skrives derfor igen i anden runde.
       if (busy) hold.add(e.id);
+      else if (isLive(n) && edited) info.set(n.id, { edited, retitled, write: true });
       else trashes.push({ type: 'trash', id: e.id, path });
     }
 
     const tooMany = trashes.length > MAX_REMOVALS || trashes.length > index.size / 4;
+    const asked = new Set(settings.pendingRemovals || []);
     for (const t of trashes) {
       const n = notesById.get(t.id);
-      if (tooMany && !allowRemovals) {
+      if (!allowRemovals && (tooMany || asked.has(t.path))) {
         pendingRemovals.push(t.path);
         if (n) hold.add(n.id);
         continue;
@@ -738,14 +748,16 @@
       }
     }
 
-    // Sektionsmapperne gemmes først nu; under kørslen skulle de gamle navne gælde.
+    // Sektionsmapperne gemmes først nu; under kørslen skulle de gamle navne gælde. De filer, der
+    // venter på svar, huskes til næste kørsel (se plan).
     const folders = { ...result.sectionFolders, ...created };
     const old = settings.sectionFolders || {};
     const keys = new Set([...Object.keys(folders), ...Object.keys(old)]);
-    const foldersChanged = [...keys].some((k) => folders[k] !== old[k]);
-    if (foldersChanged) await app.saveSettings({ ...settings, sectionFolders: folders });
+    const pending = result.pendingRemovals;
+    const settingsChanged = [...keys].some((k) => folders[k] !== old[k]) || JSON.stringify(pending) !== JSON.stringify(settings.pendingRemovals || []);
+    if (settingsChanged) await app.saveSettings({ ...settings, sectionFolders: folders, pendingRemovals: pending });
 
-    return { pendingRemovals: result.pendingRemovals, skipped: result.skipped, changed: result.actions.length > 0 || foldersChanged };
+    return { pendingRemovals: pending, skipped: result.skipped, changed: result.actions.length > 0 || settingsChanged };
   }
 
   const Mappe = { nameKey, safeName, uniqueName, sectionFolders, desiredPaths, syncFields, plan, hash, scan, sync };

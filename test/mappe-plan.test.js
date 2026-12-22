@@ -324,6 +324,7 @@ function apply(world, result) {
     }
   }
   world.settings.sectionFolders = { ...result.sectionFolders, ...created };
+  world.settings.pendingRemovals = result.pendingRemovals;
 }
 
 // Som scan i Task 5: text kun for nye og ændrede filer. Mapper uden filer findes ikke.
@@ -510,14 +511,16 @@ function checkSafety(s, result, label) {
   }
 }
 
-// Intet indhold går tabt: ændrede noter og nye eller ændrede filer findes bagefter i en note eller en fil.
+// Intet indhold går tabt: ændrede noter og nye eller ændrede filer findes bagefter i en levende
+// note eller en fil. En rettet note ryger ikke i papirkurven, fordi dens fil er slettet udefra.
 function checkNothingLost(before, world, label) {
   const key = (html) => Md.normalize(html).replace(/ \(konflikt\)/g, '');
-  const have = new Set([...world.notes.map((n) => key(n.html)), ...[...world.files.values()].map((f) => key(Md.fileToNote(f.text).html))]);
+  const live = (n) => !n.trashedAt && !n.deleted;
+  const have = new Set([...world.notes.filter(live).map((n) => key(n.html)), ...[...world.files.values()].map((f) => key(Md.fileToNote(f.text).html))]);
   for (const n of before.notes) {
     const e = [...before.index.values()].find((x) => x.id === n.id);
-    // Kun noter, hvis tekst er rettet siden sidste afstemning (ny placering alene tæller ikke).
-    if (Md.normalize(n.html) && (!e || Mappe.syncFields(n).noteKey !== e.noteKey)) assert.ok(have.has(key(n.html)), `${label}: noten ${n.id} er bevaret`);
+    // Kun levende noter, hvis tekst er rettet siden sidste afstemning (ny placering alene tæller ikke).
+    if (live(n) && Md.normalize(n.html) && (!e || Mappe.syncFields(n).noteKey !== e.noteKey)) assert.ok(have.has(key(n.html)), `${label}: noten ${n.id} er bevaret`);
   }
   const known = new Set([...before.index.values()].map((e) => e.hash));
   for (const [p, f] of before.files) {
@@ -540,6 +543,12 @@ test('egenskab: planen overskriver eller fjerner aldrig noget, der ikke er læst
       const before = structuredClone(s);
       apply(world, result);
       checkNothingLost(before, world, `frø ${seed}, runde ${round}`);
+      // En fil, der venter på svar, bliver ved med at vente, også når indekset er vokset.
+      if (result.pendingRemovals.length && !s.allowRemovals) {
+        const again = Mappe.plan(scan(world, { allowRemovals: false }));
+        for (const a of again.actions) assert.ok(!(a.type === 'trash' && result.pendingRemovals.includes(a.path)), `frø ${seed}, runde ${round}: ${a.path} venter stadig`);
+        assert.ok(result.pendingRemovals.every((p) => again.pendingRemovals.includes(p)), `frø ${seed}, runde ${round}: stadig på listen`);
+      }
     }
   }
 });
@@ -641,4 +650,44 @@ test('en note flyttes aldrig over en fil, hvis navn kun afviger i store bogstave
   const r2 = plan({ notes: [c], index: { [nfc]: { id: 'c', text: '# café\n' } }, files: { [nfc]: null, 'Y.md': '# café\n', [nfd]: '---\ntags: x\n---\n' } });
   for (const a of r2.actions) for (const path of [a.path, a.to]) assert.notStrictEqual(path && Mappe.nameKey(path), Mappe.nameKey(nfc), JSON.stringify(a));
   assert.strictEqual(r2.actions.find((a) => a.type === 'move').to, 'Café 2.md');
+});
+
+test('en note, der er rettet i appen, vinder over en fil, der er slettet udefra', () => {
+  const a = note('a', 'A');
+  const edited = { ...a, html: '<h1>A</h1><p>rettet i appen</p>', updatedAt: 900 };
+  const r = plan({ notes: [edited], index: { 'A.md': { id: 'a', text: textOf(a) } }, files: { 'A.md': null } });
+  assert.deepStrictEqual(r.actions, [{ type: 'write', id: 'a', path: 'A.md', text: '# A\n\nrettet i appen\n' }]);
+  assert.deepStrictEqual(r.pendingRemovals, []);
+
+  // Kun ny placering tæller ikke som en rettelse: noten ryger i papirkurven som før.
+  const moved = { ...a, archivedAt: 900, updatedAt: 900 };
+  assert.deepStrictEqual(plan({ notes: [moved, note('b', 'B'), note('c', 'C'), note('d', 'D'), note('e', 'E')],
+    synced: { 'B.md': 'b', 'C.md': 'c', 'D.md': 'd', 'E.md': 'e' }, index: { 'A.md': { id: 'a', text: textOf(a) } }, files: { 'A.md': null } }).actions,
+  [{ type: 'trash', id: 'a', path: 'A.md' }]);
+
+  // Også når mange filer forsvinder på én gang: den rettede skrives, de andre venter på svar.
+  const notes = Array.from({ length: 44 }, (_, i) => note(`n${i}`, `Note ${i}`));
+  const synced = Object.fromEntries(notes.map((n, i) => [`Note ${i}.md`, n.id]));
+  const gone = Object.fromEntries(notes.slice(0, 12).map((_, i) => [`Note ${i}.md`, null]));
+  delete synced['Note 0.md'];
+  const index = { 'Note 0.md': { id: 'n0', text: textOf(notes[0]) } };
+  notes[0] = { ...notes[0], html: '<h1>Note 0</h1><p>ny</p>', updatedAt: 900 };
+  const many = plan({ notes, synced, index, files: gone });
+  assert.deepStrictEqual(many.actions, [{ type: 'write', id: 'n0', path: 'Note 0.md', text: '# Note 0\n\nny\n' }]);
+  assert.strictEqual(many.pendingRemovals.length, 11);
+  assert.ok(!many.pendingRemovals.includes('Note 0.md'));
+});
+
+test('en forsvundet fil, der venter på svar, bliver ved med at vente', () => {
+  const notes = Array.from({ length: 44 }, (_, i) => note(`n${i}`, `Note ${i}`));
+  const synced = Object.fromEntries(notes.map((n, i) => [`Note ${i}.md`, n.id]));
+  const files = { 'Note 0.md': null };
+  // Alene ville én af 44 gå direkte i papirkurven, men brugeren er allerede spurgt.
+  const r = plan({ notes, synced, files, pendingRemovals: ['Note 0.md'] });
+  assert.deepStrictEqual(r.actions, []);
+  assert.deepStrictEqual(r.pendingRemovals, ['Note 0.md']);
+  // Svarer brugeren ja, ryger den i papirkurven.
+  assert.deepStrictEqual(plan({ notes, synced, files, pendingRemovals: ['Note 0.md'], allowRemovals: true }).actions, [{ type: 'trash', id: 'n0', path: 'Note 0.md' }]);
+  // Dukker filen op igen, venter intet.
+  assert.deepStrictEqual(plan({ notes, synced, pendingRemovals: ['Note 0.md'] }), { actions: [], pendingRemovals: [], skipped: [], sectionFolders: {} });
 });

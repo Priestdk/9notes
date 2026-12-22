@@ -728,3 +728,33 @@ test('en mappe med tegn, der ikke kan stå i et filnavn, bliver, hvor den er', a
   assert.deepStrictEqual(md, ['Idéer 2/Idéer #1.md', 'Idéer 2/sub/Y.md', '[Projekter]/Plan.md']);
   assert.strictEqual(w.app.settings.sectionFolders[ideer.id], 'Idéer 2');
 });
+
+test('en fil, der kun har fået nyt tidspunkt, læses ikke igen og igen', async () => {
+  const w = world({ notes: [note('a', 'A', { body: 'tekst' }), note('b', 'B')] });
+  await w.run();
+  const reads = [];
+  const read = w.folder.read;
+  w.folder.read = async (p) => (reads.push(p), read(p));
+  // Fx Google Drive: samme indhold, nyt tidspunkt.
+  w.folder.files.get('A.md').mtime = w.clock();
+  const before = { ...w.app.noteList[0] };
+  await w.run();
+  assert.deepStrictEqual(reads, ['A.md']);
+  assert.strictEqual(w.index.map.get('A.md').mtime, w.folder.files.get('A.md').mtime);
+  assert.deepStrictEqual(w.app.noteList[0], before);
+  assert.deepStrictEqual(w.folder.calls, [['write', 'A.md', '# A\n\ntekst\n', null], ['write', 'B.md', '# B\n', null]]);
+  reads.length = 0;
+  await w.run();
+  assert.deepStrictEqual(reads, []);
+
+  // Mærket mtime -1 (sat, når en fil var ændret lige før sync ville røre den) ryddes på samme måde,
+  // når filen viser sig at være uændret.
+  w.index.map.set('B.md', { ...w.index.map.get('B.md'), mtime: -1 });
+  await w.run();
+  assert.deepStrictEqual(reads, ['B.md']);
+  assert.strictEqual(w.index.map.get('B.md').mtime, w.folder.files.get('B.md').mtime);
+  reads.length = 0;
+  await w.run();
+  assert.deepStrictEqual(reads, []);
+  assert.deepStrictEqual(w.app.calls.filter(([name]) => name !== 'saveSettings'), []);
+});

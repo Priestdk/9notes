@@ -708,6 +708,16 @@
   async function sync({ folder, index, app, settings, busyId = null, allowRemovals = false, now, full = false }) {
     const map = await index.all();
     const { files, dirs } = await scan(folder, map, { full });
+    // En fil, der er læst igen og har samme kontrolsum som i indekset, er kun blevet rørt (fx
+    // nyt tidspunkt fra Google Drive) eller var mærket med mtime -1 (se expect). Indekset får
+    // filens tidspunkt og størrelse, så næste scan ikke læser den igen. Noten og filen røres ikke.
+    for (const [path, f] of files) {
+      const e = map.get(path);
+      if (!e || f.hash !== e.hash || (e.mtime === f.mtime && e.size === f.size)) continue;
+      const next = { ...e, mtime: f.mtime, size: f.size };
+      map.set(path, next);
+      await index.put(path, next);
+    }
     // Et øjebliksbillede: noterne i appen kan ændre sig, mens handlingerne udføres.
     const notes = (await app.notes()).map((n) => ({ ...n }));
     const sections = (await app.sections()).map((s) => ({ ...s }));

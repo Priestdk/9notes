@@ -704,3 +704,27 @@ test('egenskab: sync mister ingen tekst og er færdig efter én kørsel', async 
     }
   }
 });
+
+test('en mappe med tegn, der ikke kan stå i et filnavn, bliver, hvor den er', async () => {
+  const w = world({ files: {
+    'Idéer #1/Idéer #1.md': '# Idéer #1\n\nførste tanke\n',
+    'Idéer #1/sub/Y.md': '# Y\n',
+    '[Projekter]/Plan.md': '# Plan\n',
+  } });
+  w.folder.files.set('Idéer #1/billede.png', { text: 'png', mtime: w.clock() });
+  const before = [...w.folder.files.keys()].sort();
+  for (let i = 0; i < 3; i++) await w.run();
+  assert.deepStrictEqual([...w.folder.files.keys()].sort(), before);
+  assert.deepStrictEqual(w.folder.calls, []);
+  assert.deepStrictEqual(w.app.sectionList.map((s) => s.name).sort(), ['Idéer #1', '[Projekter]']);
+  const ideer = w.app.sectionList.find((s) => s.name === 'Idéer #1');
+  assert.strictEqual(w.app.settings.sectionFolders[ideer.id], 'Idéer #1');
+
+  // Sektionen omdøbes i appen: nu følger mappen sektionens navn.
+  Object.assign(ideer, { name: 'Idéer #2', updatedAt: w.clock() });
+  await w.run();
+  await w.run();
+  const md = [...w.folder.files.keys()].filter((p) => p.endsWith('.md')).sort();
+  assert.deepStrictEqual(md, ['Idéer 2/Idéer #1.md', 'Idéer 2/sub/Y.md', '[Projekter]/Plan.md']);
+  assert.strictEqual(w.app.settings.sectionFolders[ideer.id], 'Idéer 2');
+});

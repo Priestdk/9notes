@@ -47,7 +47,12 @@
   // Fast rækkefølge, så de samme poster altid får de samme navne.
   const oldestFirst = (a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (String(a.id) < String(b.id) ? -1 : 1);
 
-  // Map<sectionId, mappenavn> for sektionerne, der hverken er slettet eller i papirkurven.
+  /* Map<sectionId, mappenavn> for sektionerne, der hverken er slettet eller i papirkurven.
+   * En husket mappe beholdes, så længe den passer til sektionens navn. Det gør den også, når
+   * mappen hedder præcis det samme som sektionen, selv om navnet har tegn, som safeName fjerner
+   * (fx "Idéer #1" eller "[Projekter]"): en sektion får kun sådan et mappenavn, når den er lavet
+   * af eller omdøbt efter brugerens egen mappe på disken. Først når sektionen omdøbes i appen,
+   * passer navnene ikke længere, og mappen får safeName af det nye navn. */
   function sectionFolders(sections, settings) {
     const live = sections.filter((s) => !s.deleted && !s.trashedAt).sort(oldestFirst);
     const taken = new Set([settings.archive, settings.tasks, ...RESERVED_FILES].map(nameKey));
@@ -55,7 +60,7 @@
     const kept = new Map();
     for (const s of live) {
       const name = settings.sectionFolders?.[s.id];
-      if (!name || !fits(name, base(s)) || taken.has(nameKey(name))) continue;
+      if (!name || !(name === s.name || fits(name, base(s))) || taken.has(nameKey(name))) continue;
       kept.set(s.id, name);
       taken.add(nameKey(name));
     }

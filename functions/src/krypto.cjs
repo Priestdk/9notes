@@ -91,7 +91,10 @@
   }
 
   const gone = (r) => !!(r.deleted || r.trashedAt);
-  const wantsReminder = (task, list, now) => !gone(task) && !task.done && task.remindAt > now && !(list && gone(list));
+  // Serveren sender en påmindelse op til en time for sent (STALE i paamindelser.js), fx når enheden var
+  // uden net, eller opgaven rettes, lige før den bliver sendt. 'sent' sørger for, at den kun sendes én gang.
+  const LATE = 60 * 60_000;
+  const wantsReminder = (task, list, now) => !gone(task) && !task.done && !!task.remindAt && task.remindAt > now - LATE && !(list && gone(list));
 
   function reminderText(text) {
     const chars = [...String(text || '')]; // hele tegn, så en emoji ikke skæres over

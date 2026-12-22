@@ -128,7 +128,7 @@ Bliver det afbrudt, fortsætter det samme sted næste gang. Fejler kontrollen, s
 Bruges, hvis en enhed er mistet, eller koden kan være set af andre. 9Notes laver en ny nøgle og en ny kode og låser alt i skyen igen. Alle andre enheder og Claude skal godkendes på ny. Undervejs ligger den gamle nøgle i `previous`, låst med den nye, så et afbrudt skift kan gøres færdigt. Feltet slettes til sidst. Det, en mistet enhed allerede har hentet, kan den stadig vise. Det siger vinduet.
 
 ### Påmindelser
-- Når en opgave sendes op, skrives eller slettes dens dokument i `reminders` i samme transaktion. Det findes kun, når opgaven har en påmindelse i fremtiden, ikke er færdig og hverken selv eller med sin liste er i papirkurven.
+- Når en opgave sendes op, skrives eller slettes dens dokument i `reminders` i samme transaktion. Det findes kun, når opgaven har en påmindelse, der ikke er mere end en time gammel (så længe sender serveren den også i dag), ikke er færdig og hverken selv eller med sin liste er i papirkurven.
 - Kommer en liste i papirkurven eller tilbage, opdateres påmindelserne for dens opgaver også.
 - Det låste indhold er opgavens tekst, højst 500 tegn, og listens id. Så er beskeden under grænsen på 4 KB for push.
 - Funktionen `paamindelser` finder de påmindelser, der er tid til, og sender den låste besked videre. `sent` virker som i dag.

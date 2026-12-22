@@ -104,7 +104,7 @@ test('nøglen til broen kan kun åbnes med broens private nøgle', async () => {
   await assert.rejects(K.unsealForBridge(pair.privateKey, 'bruger-2', doc));
 });
 
-test('påmindelse: kun for en levende, åben opgave i en levende liste og i fremtiden', async () => {
+test('påmindelse: kun for en levende, åben opgave i en levende liste og højst en time gammel', async () => {
   const box = await K.open(K.newSecret(), UID);
   const task = { id: 't1', updatedAt: 7, text: 'Ring til tandlægen', listId: 'l1', remindAt: 5000, done: false };
   const list = { id: 'l1' };
@@ -112,7 +112,7 @@ test('påmindelse: kun for en levende, åben opgave i en levende liste og i frem
   assert.deepStrictEqual(Object.keys(doc).sort(), ['data', 'iv', 'kid', 'remindAt', 'updatedAt', 'v']);
   assert.deepStrictEqual(await box.unlockReminder('t1', doc), { text: 'Ring til tandlægen', listId: 'l1' });
   for (const [t, l, now] of [[{ ...task, done: true }, list, 1], [{ ...task, trashedAt: 1 }, list, 1], [{ ...task, deleted: true }, list, 1],
-    [task, { id: 'l1', trashedAt: 1 }, 1], [task, list, 5000], [{ ...task, remindAt: null }, list, 1]]) assert.strictEqual(await box.lockReminder(t, l, now), null);
+    [task, { id: 'l1', trashedAt: 1 }, 1], [task, list, 5000 + 60 * 60_000], [{ ...task, remindAt: null }, list, 1]]) assert.strictEqual(await box.lockReminder(t, l, now), null);
 });
 
 test('en lang påmindelse holder sig under grænsen for push', async () => {
@@ -135,4 +135,12 @@ test('størrelsen på et låst dokument kan måles', async () => {
 test('en post fra en nyere version afvises med en kode', async () => {
   const box = await K.open(K.newSecret(), UID);
   await assert.rejects(box.unlockRecord('notes', { ...await box.lockRecord('notes', NOTE), v: 2 }), { code: 'newer' });
+});
+
+test('en påmindelse, der sendes op op til en time for sent, bliver liggende, så serveren kan sende den', async () => {
+  const box = await K.open(K.newSecret(), UID);
+  const now = 1e12, at = (remindAt) => box.lockReminder({ id: 't', updatedAt: 1, text: 'x', remindAt }, null, now);
+  assert.ok(await at(now - 1000));
+  assert.ok(await at(now - 59 * 60_000));
+  assert.equal(await at(now - 61 * 60_000), null);
 });

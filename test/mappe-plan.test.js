@@ -13,10 +13,13 @@ const note = (id, title, extra = {}) => {
   return { id, html: `<h1>${title}</h1>` + (body ? `<p>${body}</p>` : ''), createdAt: 1, updatedAt: 10, order: 10, ...rest };
 };
 const textOf = (n) => Md.noteToFile(n);
+// Det, sync gemmer om noten i indekset (noteUpdatedAt, title, noteKey).
+const sync = (n) => Mappe.syncFields(n);
 
 /* Tilstanden, som plan får. synced: { sti: noteId } er filer, som 9Notes skrev ved sidste
  * afstemning (filen er notens tekst, og indekset kender den). index: { sti: { id, text } } er
- * det samme med en anden tekst end notens. files overskriver bagefter:
+ * det samme med en anden tekst end notens; noten så ud som filen, da de sidst var ens.
+ * files overskriver bagefter:
  * null fjerner filen, en tekst er filens nye indhold, et objekt giver også mtime eller size.
  * Som i Task 5 er text kun med, når filen er ny eller ændret i forhold til indekset. */
 function state({ notes = [], sections = [], synced = {}, files = {}, index = {}, dirs, busyId = null, allowRemovals = false, now = 1000, ...extra } = {}) {
@@ -26,11 +29,11 @@ function state({ notes = [], sections = [], synced = {}, files = {}, index = {},
   for (const [path, id] of Object.entries(synced)) {
     const text = textOf(byId.get(id));
     disk.set(path, { text, mtime: 5 });
-    idx.set(path, { id, hash: H(text), mtime: 5, size: bytes(text), noteUpdatedAt: byId.get(id).updatedAt });
+    idx.set(path, { id, hash: H(text), mtime: 5, size: bytes(text), ...sync(byId.get(id)) });
   }
   for (const [path, { text, ...e }] of Object.entries(index)) {
     disk.set(path, { text, mtime: 5 });
-    idx.set(path, { mtime: 5, size: bytes(text), noteUpdatedAt: 10, hash: H(text), ...e });
+    idx.set(path, { mtime: 5, size: bytes(text), hash: H(text), ...sync({ ...Md.fileToNote(text), updatedAt: 10 }), ...e });
   }
   for (const [path, f] of Object.entries(files)) {
     if (f === null) disk.delete(path);
@@ -136,9 +139,7 @@ test('papirkurv, arkiv og ny sektion flytter eller fjerner filen', () => {
   assert.deepStrictEqual(sorted(r.actions), sorted([
     { type: 'remove', id: 'a', path: 'A.md' },
     { type: 'move', id: 'b', from: 'B.md', to: 'Arkiv/B.md' },
-    { type: 'write', id: 'b', path: 'Arkiv/B.md', text: '# B\n' },
     { type: 'move', id: 'c', from: 'C.md', to: 'Arbejde/C.md' },
-    { type: 'write', id: 'c', path: 'Arbejde/C.md', text: '# C\n' },
   ]));
   assert.deepStrictEqual(r.sectionFolders, { s1: 'Arbejde' });
 });
@@ -219,9 +220,9 @@ test('ændret fil fjernes ikke, før den er læst ind', () => {
     type: 'import', id: null, path: 'A.md', html: '<h1>A</h1><p>rettet</p>', frontmatter: null, sectionFolder: null, sectionId: null, archived: false, createdAt: 600, order: 600, updatedAt: 1000,
   }]);
 
-  // Noten er arkiveret i appen og er nyest: filens udgave gemmes, før filen flyttes og skrives.
+  // Noten er rettet og arkiveret i appen og er nyest: filens udgave gemmes, før filen flyttes og skrives.
   const b = note('b', 'B');
-  r = plan({ notes: [{ ...b, archivedAt: 900, updatedAt: 900 }], index: { 'B.md': { id: 'b', text: textOf(b) } }, files: { 'B.md': { text: '# B\n\nrettet\n', mtime: 600 } } });
+  r = plan({ notes: [{ ...b, body: undefined, html: '<h1>B</h1><p>appen</p>', archivedAt: 900, updatedAt: 900 }], index: { 'B.md': { id: 'b', text: textOf(b) } }, files: { 'B.md': { text: '# B\n\nrettet\n', mtime: 600 } } });
   assert.deepStrictEqual(types(r), ['conflict', 'move', 'write']);
   assert.strictEqual(r.actions[0].path, 'B (konflikt).md');
   assert.deepStrictEqual(r.actions[1], { type: 'move', id: 'b', from: 'B.md', to: 'Arkiv/B.md' });
@@ -272,10 +273,11 @@ function apply(world, result) {
   const folderId = new Map(Object.entries(world.settings.sectionFolders).map(([id, f]) => [Mappe.nameKey(f), id]));
   const resolve = (a) => a.sectionId ?? (a.sectionFolder ? folderId.get(Mappe.nameKey(a.sectionFolder)) ?? null : null);
   const byId = (id) => notes.find((n) => n.id === id);
-  const put = (path, id) => {
+  // keep: postens note-felter fra før (move).
+  const put = (path, id, keep) => {
     for (const [p, e] of index) if (e.id === id) index.delete(p);
     const f = files.get(path);
-    index.set(path, { id, hash: H(f.text), mtime: f.mtime, size: bytes(f.text), noteUpdatedAt: byId(id)?.updatedAt ?? 0 });
+    index.set(path, { id, hash: H(f.text), mtime: f.mtime, size: bytes(f.text), ...(keep ?? Mappe.syncFields(byId(id))) });
   };
   const created = {};
   let n = 0;
@@ -305,11 +307,11 @@ function apply(world, result) {
       files.set(a.path, { text: a.text, mtime: now });
       put(a.path, a.id);
     } else if (a.type === 'move') {
-      const id = a.id ?? index.get(a.from).id;
+      const { id: oldId, noteUpdatedAt, title, noteKey } = index.get(a.from);
       files.set(a.to, files.get(a.from));
       files.delete(a.from);
       index.delete(a.from);
-      put(a.to, id);
+      put(a.to, a.id ?? oldId, { noteUpdatedAt, title, noteKey });
     } else if (a.type === 'remove') {
       files.delete(a.path);
       index.delete(a.path);
@@ -349,6 +351,15 @@ function makeWorld(random) {
       sectionId: pick < 0.5 ? sections[Math.floor(random() * sections.length)].id : null, archivedAt: pick > 0.85 ? 40 : null,
     });
   }
+  // Filer, der ligger i mappen i forvejen: kopier af noter et vilkårligt sted og andre filer.
+  if (random() < 0.5) world.settings.excluded = [sections[0].id];
+  for (let i = 0, extra = Math.floor(random() * 4); i < extra; i++) {
+    const n = world.notes[Math.floor(random() * world.notes.length)];
+    const dir = ['', 'Arkiv/', `${sections[0].name}/`, 'Foo/'][Math.floor(random() * 4)];
+    const text = random() < 0.6 ? Md.noteToFile(n) : `# ${TITLES[Math.floor(random() * TITLES.length)]}\n\nfandtes ${i}\n`;
+    const path = `${dir}Fandtes ${i}.md`;
+    world.files.set(path, { text, mtime: 30 + i });
+  }
   apply(world, Mappe.plan(scan(world)));
   return world;
 }
@@ -364,7 +375,8 @@ function mutate(world, random) {
     const r = random();
     if (r < 0.12 && paths.length) {
       const p = pick(paths);
-      world.files.set(p, { text: world.files.get(p).text + `\nrettet ${k}\n`, mtime: time() });
+      const text = random() < 0.15 ? pick(['', '\n', '---\na: 1\n---\n']) : world.files.get(p).text + `\nrettet ${k}\n`;
+      world.files.set(p, { text, mtime: time() });
     } else if (r < 0.2 && paths.length) {
       world.files.delete(pick(paths));
     } else if (r < 0.32 && paths.length) {
@@ -429,11 +441,17 @@ function checkSafety(s, result, label) {
   const created = new Set();
   const exists = (p) => [...s.files.keys(), ...created].some((q) => Mappe.nameKey(q) === Mappe.nameKey(p));
   const skipped = new Set(result.skipped);
+  const knownHashes = new Set([...s.index.values()].map((e) => e.hash));
+  const imported = new Set();
+  const linked = new Set();
+  // En fil, som indekset ikke kendte, fjernes kun, når den er læst ind, eller når dens indhold er
+  // kendt (en fil, der er flyttet udefra). Flyttes må den også, når den er forbundet med en note
+  // (fx når sektionens mappe får nyt navn).
+  const mayLeave = (p, move) => !s.files.has(p) || s.index.has(p) || imported.has(p) || knownHashes.has(s.files.get(p).hash) || (move && linked.has(p));
   const mayChange = (p, id) => {
     if (!s.files.has(p)) return created.has(p);
     if (owner.get(p) !== id) return false;
-    // Undtagelsen: en fil med kun mellemrum og linjeskift har intet, der kan gå tabt.
-    return !changed(p) || saved.has(p) || savedIds.has(id) || !s.files.get(p).text.trim();
+    return !changed(p) || saved.has(p) || savedIds.has(id);
   };
   for (const a of result.actions) {
     const where = `${label}: ${JSON.stringify(a)}`;
@@ -444,10 +462,12 @@ function checkSafety(s, result, label) {
     }
     if (a.type === 'import') {
       saved.add(a.path);
+      imported.add(a.path);
       owner.set(a.path, a.id);
     } else if (a.type === 'link') {
       owner.set(a.path, a.id);
       saved.add(a.path);
+      linked.add(a.path);
     } else if (a.type === 'conflict') {
       assert.ok(!a.path || !exists(a.path), `konfliktkopien overskriver intet: ${where}`);
       created.add(a.path);
@@ -456,12 +476,14 @@ function checkSafety(s, result, label) {
       assert.ok(!exists(a.path) || mayChange(a.path, a.id), `write overskriver kun egne, uændrede filer: ${where}`);
       created.add(a.path);
     } else if (a.type === 'move') {
-      assert.ok(mayChange(a.from, a.id), `move tager kun egne, uændrede filer: ${where}`);
+      assert.ok(mayChange(a.from, a.id ?? owner.get(a.from)), `move tager kun egne, uændrede filer: ${where}`);
+      assert.ok(mayLeave(a.from, true), `move tager ikke ukendte filer: ${where}`);
       assert.ok(!exists(a.to), `move overskriver intet: ${where}`);
       created.add(a.to);
       owner.set(a.to, a.id);
     } else if (a.type === 'remove') {
       assert.ok(mayChange(a.path, a.id), `remove fjerner kun egne, uændrede filer: ${where}`);
+      assert.ok(mayLeave(a.path), `remove fjerner ikke ukendte filer: ${where}`);
     } else if (a.type === 'trash') {
       assert.ok(!s.files.has(a.path), `trash kun for forsvundne filer: ${where}`);
     }
@@ -474,7 +496,8 @@ function checkNothingLost(before, world, label) {
   const have = new Set([...world.notes.map((n) => key(n.html)), ...[...world.files.values()].map((f) => key(Md.fileToNote(f.text).html))]);
   for (const n of before.notes) {
     const e = [...before.index.values()].find((x) => x.id === n.id);
-    if (Md.normalize(n.html) && (!e || n.updatedAt > e.noteUpdatedAt)) assert.ok(have.has(key(n.html)), `${label}: noten ${n.id} er bevaret`);
+    // Kun noter, hvis tekst er rettet siden sidste afstemning (ny placering alene tæller ikke).
+    if (Md.normalize(n.html) && (!e || Mappe.syncFields(n).noteKey !== e.noteKey)) assert.ok(have.has(key(n.html)), `${label}: noten ${n.id} er bevaret`);
   }
   const known = new Set([...before.index.values()].map((e) => e.hash));
   for (const [p, f] of before.files) {
@@ -516,5 +539,67 @@ test('egenskab: efter én afstemning er der intet at gøre', () => {
       const again = Mappe.plan(scan(world));
       assert.deepStrictEqual(again.actions, [], `frø ${seed}, runde ${round}: ${JSON.stringify(result.actions)}`);
     }
+  }
+});
+
+/* ---------- Rettelser efter review ---------- */
+
+test('en fil med samme indhold som en note i en sektion, der er holdt ude, får lov at ligge', () => {
+  const sections = [{ id: 's1', name: 'Privat', createdAt: 1 }];
+  const a = note('a', 'Hemmelig', { sectionId: 's1' });
+  const r = plan({ notes: [a], sections, excluded: ['s1'], files: { 'Hemmelig.md': textOf(a) } });
+  assert.deepStrictEqual(r.actions, []);
+});
+
+test('første afstemning: en fil med samme indhold beholder sin plads, og noten følger med', () => {
+  const b = note('b', 'B', { order: 7 });
+  const c = note('c', 'C');
+  const r = plan({ notes: [b, c], files: { 'Foo/B.md': textOf(b), 'Arkiv/C.md': textOf(c) } });
+  assert.deepStrictEqual(r.actions, [
+    { type: 'newSection', folder: 'Foo' },
+    { type: 'import', id: 'c', path: 'Arkiv/C.md', html: c.html, frontmatter: null, sectionFolder: null, sectionId: null, archived: true, createdAt: 1, order: 10, updatedAt: 1000 },
+    { type: 'import', id: 'b', path: 'Foo/B.md', html: b.html, frontmatter: null, sectionFolder: 'Foo', sectionId: null, archived: false, createdAt: 1, order: 7, updatedAt: 1000 },
+  ]);
+  // En mappe, hvor den eneste fil forbindes med en note på samme plads, giver ingen ny sektion.
+  const sections = [{ id: 's1', name: 'Arbejde', createdAt: 1 }];
+  const d = note('d', 'D', { sectionId: 's1' });
+  assert.deepStrictEqual(plan({ notes: [d], sections, files: { 'Arbejde/D.md': textOf(d) } }).actions, [{ type: 'link', id: 'd', path: 'Arbejde/D.md' }]);
+});
+
+test('en rettelse i appen omdøber ikke en fil, der er omdøbt udefra; en ny titel gør', () => {
+  const b = note('b', 'B');
+  const edited = { ...b, html: '<h1>B</h1><p>rettet i appen</p>', updatedAt: 900 };
+  const r = plan({ notes: [edited], index: { 'B.md': { id: 'b', text: textOf(b) } }, files: { 'B.md': null, 'Omdøbt.md': textOf(b) } });
+  assert.deepStrictEqual(r.actions, [
+    { type: 'link', id: 'b', path: 'Omdøbt.md' },
+    { type: 'write', id: 'b', path: 'Omdøbt.md', text: '# B\n\nrettet i appen\n' },
+  ]);
+  // Ny titel: filen får titlens navn, også når det er notens egen, forsvundne sti.
+  const p = { id: 'p', html: '<h1>Plan</h1>', createdAt: 1, updatedAt: 900 };
+  const r2 = plan({ notes: [p], index: { 'Plan.md': { id: 'p', text: '# plan\n' } }, files: { 'Plan.md': null, 'X.md': '# plan\n' } });
+  assert.deepStrictEqual(r2.actions, [
+    { type: 'link', id: 'p', path: 'X.md' },
+    { type: 'move', id: 'p', from: 'X.md', to: 'Plan.md' },
+    { type: 'write', id: 'p', path: 'Plan.md', text: '# Plan\n' },
+  ]);
+});
+
+test('kun ny placering i appen giver ingen konfliktkopi', () => {
+  const sections = [{ id: 's1', name: 'Arbejde', createdAt: 1, deleted: true }];
+  const a = note('a', 'A', { sectionId: 's1' });
+  const r = plan({ notes: [{ ...a, archivedAt: 900, updatedAt: 900 }], sections, sectionFolders: { s1: 'Arbejde' },
+    index: { 'Arbejde/A.md': { id: 'a', text: textOf(a) } }, files: { 'Arbejde/A.md': { text: '# A\n\nfra Claude\n', mtime: 600 } } });
+  assert.deepStrictEqual(r.actions, [
+    { type: 'import', id: 'a', path: 'Arbejde/A.md', html: '<h1>A</h1><p>fra Claude</p>', frontmatter: null, sectionFolder: null, sectionId: 's1', archived: true, createdAt: 1, order: 1000, updatedAt: 1000 },
+    { type: 'move', id: 'a', from: 'Arbejde/A.md', to: 'Arkiv/A.md' },
+  ]);
+});
+
+test('en tom eller titelløs fil tømmer ikke noten og bliver ikke overskrevet', () => {
+  const a = note('a', 'A', { body: 'vigtigt' });
+  for (const text of ['', '\n\n', '---\na: 1\n---\n']) {
+    assert.deepStrictEqual(plan({ notes: [a], synced: { 'A.md': 'a' }, files: { 'A.md': { text, mtime: 600 } } }).actions, [], JSON.stringify(text));
+    const edited = { ...a, html: '<h1>A</h1><p>nyt</p>', updatedAt: 900 };
+    assert.deepStrictEqual(plan({ notes: [edited], index: { 'A.md': { id: 'a', text: textOf(a) } }, files: { 'A.md': { text, mtime: 600 } } }).actions, [], JSON.stringify(text));
   }
 });

@@ -36,7 +36,12 @@ function makeIndex() {
   };
 }
 
-// Appen i hukommelsen. noteList og sectionList er dens data; calls tæller de kald, der ændrer noget.
+const changed = (what) => Object.assign(new Error(`Ændret: ${what}`), { code: 'changed' });
+
+/* Appen i hukommelsen. noteList og sectionList er dens data; calls tæller de kald, der ændrer
+ * noget. Som kontrakten i mappe.js kræver, afviser importNote og trashNote en note, hvis
+ * updatedAt ikke længere er baseUpdatedAt, og saveSettings fletter felterne ind. during(navn)
+ * kaldes først i importNote og trashNote, så testene kan ændre noter i samme øjeblik. */
 function makeApp({ notes = [], sections = [], settings: s = settings(), now = () => 1000 } = {}) {
   const app = {
     noteList: notes,
@@ -44,6 +49,7 @@ function makeApp({ notes = [], sections = [], settings: s = settings(), now = ()
     settings: s,
     calls: [],
     seq: 0,
+    during: null,
     async notes() {
       return app.noteList;
     },
@@ -51,16 +57,23 @@ function makeApp({ notes = [], sections = [], settings: s = settings(), now = ()
       return app.sectionList;
     },
     async importNote(a) {
+      if (app.during) await app.during('importNote', a.id);
       app.calls.push(['importNote', a]);
+      if (a.id) {
+        const live = app.noteList.find((n) => n.id === a.id);
+        if (live && a.baseUpdatedAt !== undefined && live.updatedAt !== a.baseUpdatedAt) throw changed(a.id);
+      }
       let target = a.id && app.noteList.find((n) => n.id === a.id);
       if (!target) app.noteList.push((target = { id: `ny${app.seq++}`, createdAt: a.createdAt }));
       const old = target.archivedAt;
       Object.assign(target, { html: a.html, frontmatter: a.frontmatter, sectionId: a.sectionId, archivedAt: a.archived ? old || now() : null, order: a.order, updatedAt: a.updatedAt });
       return target.id;
     },
-    async trashNote(id) {
+    async trashNote(id, baseUpdatedAt) {
+      if (app.during) await app.during('trashNote', id);
       app.calls.push(['trashNote', id]);
       const n = app.noteList.find((x) => x.id === id);
+      if (n && baseUpdatedAt !== undefined && n.updatedAt !== baseUpdatedAt) throw changed(id);
       if (n && !n.trashedAt && !n.deleted) Object.assign(n, { trashedAt: now(), archivedAt: null, updatedAt: now() });
     },
     async createSection(folder) {
@@ -73,9 +86,9 @@ function makeApp({ notes = [], sections = [], settings: s = settings(), now = ()
       app.calls.push(['renameSection', id, folder]);
       app.sectionList.find((x) => x.id === id).name = folder;
     },
-    async saveSettings(next) {
-      app.calls.push(['saveSettings', next]);
-      app.settings = next;
+    async saveSettings(patch) {
+      app.calls.push(['saveSettings', patch]);
+      app.settings = { ...app.settings, ...patch };
     },
   };
   return app;
@@ -83,12 +96,15 @@ function makeApp({ notes = [], sections = [], settings: s = settings(), now = ()
 
 // Lader skrivninger, flytninger og fjernelser i mappen blive talt.
 function counting(folder) {
-  const calls = [];
-  const wrap = (name) => async (...args) => {
-    calls.push([name, ...args]);
-    return folder[name](...args);
-  };
-  return { ...folder, calls, write: wrap('write'), move: wrap('move'), remove: wrap('remove') };
+  folder.calls = [];
+  for (const name of ['write', 'move', 'remove']) {
+    const orig = folder[name];
+    folder[name] = async (...args) => {
+      folder.calls.push([name, ...args]);
+      return orig(...args);
+    };
+  }
+  return folder;
 }
 
 // En mappe, et indeks og en app. run() kører sync med appens aktuelle indstillinger.
@@ -285,6 +301,199 @@ test('en rettet note, hvis fil er slettet udefra, skrives igen', async () => {
   assert.deepStrictEqual([...w.index.map.keys()], ['A.md']);
 });
 
+/* ---------- Samtidige ændringer og fejl midt i en kørsel ---------- */
+
+// Al tekst i levende noter og filer, til at se, om en bestemt tekst findes et sted.
+const allText = (w) => [...w.app.noteList.filter((n) => !n.trashedAt && !n.deleted).map((n) => n.html), ...[...w.folder.files.values()].map((f) => f.text)].join(' | ');
+
+// Kører sync igen, til den går igennem (en kørsel, der stopper ved en ændring, gentages).
+async function settle(w, more = {}) {
+  for (let i = 0; i < 5; i++) {
+    try {
+      return await w.run(more);
+    } catch (err) {
+      if (err.code !== 'changed') throw err;
+    }
+  }
+  throw new Error('sync blev ikke færdig');
+}
+
+test('mappen tjekker filen lige før den skriver, flytter eller fjerner', async () => {
+  const folder = createFakeFolder({ 'A.md': '# A\n' }, makeClock());
+  const { mtime, size } = (await folder.list()).files[0];
+  const code = (p) => p.then(() => 'ok', (err) => err.code);
+  assert.strictEqual(await code(folder.write('A.md', '# A\n\nx\n', { mtime: mtime + 1, size })), 'changed');
+  assert.strictEqual(await code(folder.write('a.md', '# a\n', null)), 'changed');
+  assert.strictEqual(await code(folder.move('A.md', 'B.md', { mtime, size: size + 1 })), 'changed');
+  assert.strictEqual(await code(folder.remove('A.md', null)), 'changed');
+  assert.strictEqual(await code(folder.remove('A.md', { mtime, size })), 'ok');
+});
+
+test('en fil, der ændres udefra under sync, overskrives ikke', async () => {
+  const a = note('a', 'A', { body: 'abc' });
+  const w = world({ notes: [a] });
+  await w.run();
+  Object.assign(a, { html: '<h1>A</h1><p>app ny</p>', updatedAt: w.clock() });
+  w.folder.during = async () => {
+    w.folder.during = null;
+    w.folder.files.set('A.md', { text: '# A\n\nClaude lige nu\n', mtime: w.clock() });
+  };
+  await assert.rejects(w.run(), (err) => err.code === 'changed');
+  await settle(w);
+  assert.match(allText(w), /Claude lige nu/);
+  assert.match(allText(w), /app ny/);
+});
+
+test('en fil, der er ændret uden nyt tidspunkt eller ny størrelse, overskrives ikke', async () => {
+  const a = note('a', 'A', { body: 'abc' });
+  const w = world({ notes: [a] });
+  await w.run();
+  const f = w.folder.files.get('A.md');
+  w.folder.files.set('A.md', { text: '# A\n\nxyz\n', mtime: f.mtime });
+  await settle(w);
+  Object.assign(a, { html: '<h1>A</h1><p>abc og mere</p>', updatedAt: w.clock() });
+  await settle(w);
+  assert.match(allText(w), /xyz/);
+  assert.match(allText(w), /abc og mere/);
+  // Bagefter er alt på plads, og intet sker ved næste kørsel.
+  w.app.calls.length = 0;
+  w.folder.calls.length = 0;
+  await w.run();
+  assert.deepStrictEqual([w.app.calls, w.folder.calls], [[], []]);
+});
+
+test('scan med full læser alle filer', async () => {
+  const w = world({ notes: [note('a', 'A')] });
+  await w.run();
+  const f = w.folder.files.get('A.md');
+  w.folder.files.set('A.md', { text: '# B\n', mtime: f.mtime });
+  const { files } = await Mappe.scan(w.folder, await w.index.all(), { full: true });
+  assert.strictEqual(files.get('A.md').text, '# B\n');
+});
+
+test('en rettelse i appen lige før import eller papirkurv går ikke tabt', async () => {
+  // Filen er rettet udefra, og brugeren skriver i noten, lige før filens udgave læses ind.
+  const a = note('a', 'A', { body: 'v1' });
+  const w = world({ notes: [a] });
+  await w.run();
+  w.folder.files.set('A.md', { text: '# A\n\nfra Claude\n', mtime: w.clock() });
+  w.app.during = async () => {
+    w.app.during = null;
+    Object.assign(a, { html: '<h1>A</h1><p>brugerens nye tekst</p>', updatedAt: w.clock() });
+  };
+  await settle(w);
+  assert.match(allText(w), /brugerens nye tekst/);
+  assert.match(allText(w), /fra Claude/);
+
+  // Filen er slettet udefra, og brugeren retter noten, lige før den ville ryge i papirkurven.
+  const b = note('b', 'B', { body: 'v1' });
+  const w2 = world({ notes: [b, note('c', 'C'), note('d', 'D'), note('e', 'E'), note('f', 'F')] });
+  await w2.run();
+  w2.folder.files.delete('B.md');
+  w2.app.during = async () => {
+    w2.app.during = null;
+    Object.assign(b, { html: '<h1>B</h1><p>rettet lige nu</p>', updatedAt: w2.clock() });
+  };
+  await settle(w2, { allowRemovals: true });
+  assert.ok(!b.trashedAt);
+  assert.strictEqual(w2.folder.files.get('B.md').text, '# B\n\nrettet lige nu\n');
+});
+
+test('en kørsel, der fejler efter en konfliktkopi, giver ikke to kopier', async () => {
+  for (const failing of ['write', 'import']) {
+    const a = note('a', 'A', { body: 'v1' });
+    const w = world({ notes: [a] });
+    await w.run();
+    w.folder.files.set('A.md', { text: '# A\n\nfil\n', mtime: w.clock() });
+    // Noten er nyest, når kopien skal skrives som fil; filen er nyest, når noten skal læses ind.
+    Object.assign(a, { html: '<h1>A</h1><p>app</p>', updatedAt: failing === 'write' ? w.clock() + 1000 : 50 });
+    let fail = true;
+    if (failing === 'write') {
+      const write = w.folder.write;
+      w.folder.write = async (p, text, expect) => {
+        if (fail && /konflikt/.test(p)) {
+          fail = false;
+          throw new Error('disken er fuld');
+        }
+        return write(p, text, expect);
+      };
+    } else {
+      const importNote = w.app.importNote;
+      w.app.importNote = async (x) => {
+        if (fail && x.type === 'import') {
+          fail = false;
+          throw new Error('IndexedDB svarer ikke');
+        }
+        return importNote(x);
+      };
+    }
+    await assert.rejects(w.run());
+    await w.run();
+    await w.run();
+    const copies = w.app.noteList.filter((n) => /konflikt/.test(n.html));
+    assert.strictEqual(copies.length, 1, failing);
+    assert.strictEqual([...w.folder.files.keys()].filter((p) => /konflikt/.test(p)).length, 1, failing);
+  }
+});
+
+test('en kørsel, der fejler efter en ny sektion, husker sektionens mappe og ventende fjernelser', async () => {
+  // Mappenavnet kan ikke komme ud af sektionens navn ("#" er ikke tilladt), så det skal huskes.
+  const w = world({ notes: [note('a', 'A'), note('b', 'B')] });
+  await w.run();
+  w.folder.files.delete('A.md');
+  w.folder.files.delete('B.md');
+  w.folder.files.set('Idéer #1/X.md', { text: '# X\n', mtime: w.clock() });
+  w.folder.files.set('Idéer #1/Y.md', { text: '# Y\n', mtime: w.clock() });
+  const importNote = w.app.importNote;
+  let n = 0;
+  w.app.importNote = async (x) => {
+    if (n++ === 1) throw new Error('IndexedDB svarer ikke');
+    return importNote(x);
+  };
+  await assert.rejects(w.run());
+  assert.deepStrictEqual(w.app.settings.pendingRemovals, ['A.md', 'B.md']);
+  const [s] = w.app.sectionList;
+  assert.deepStrictEqual(w.app.settings.sectionFolders, { [s.id]: 'Idéer #1' });
+  w.app.importNote = importNote;
+  await w.run();
+  await w.run();
+  assert.deepStrictEqual(w.app.sectionList.map((x) => x.name), ['Idéer #1']);
+});
+
+test('en fil flyttet udefra og en rettelse i appen: rettelsen overlever, at skrivningen fejler', async () => {
+  // Noten forbindes med filen på dens nye sted (link, eller import, når noten følger filen til
+  // arkivet) og skal så skrives. Fejler skrivningen, må næste kørsel ikke tro, at filens gamle
+  // tekst er nyest.
+  for (const to of ['Andet navn.md', 'Arkiv/A.md']) {
+    const a = note('a', 'A', { body: 'v1' });
+    const w = world({ notes: [a] });
+    await w.run();
+    w.folder.files.set(to, w.folder.files.get('A.md'));
+    w.folder.files.delete('A.md');
+    Object.assign(a, { html: '<h1>A</h1><p>rettet i appen</p>', updatedAt: w.clock() });
+    const write = w.folder.write;
+    w.folder.write = async () => {
+      w.folder.write = write;
+      throw new Error('disken er fuld');
+    };
+    await assert.rejects(w.run(), /disken er fuld/);
+    await w.run();
+    assert.strictEqual(a.html, '<h1>A</h1><p>rettet i appen</p>', to);
+    assert.strictEqual(w.folder.files.get(to).text, '# A\n\nrettet i appen\n', to);
+  }
+});
+
+test('sync gemmer kun de indstillinger, den selv ændrer', async () => {
+  const w = world({ files: { 'Idéer/X.md': '# X\n' } });
+  w.app.during = async () => {
+    w.app.during = null;
+    w.app.settings = { ...w.app.settings, excluded: ['brugerens valg'] };
+  };
+  await w.run();
+  assert.deepStrictEqual(w.app.settings.excluded, ['brugerens valg']);
+  assert.deepStrictEqual(Object.keys(w.app.calls.find(([name]) => name === 'saveSettings')[1]).sort(), ['sectionFolders']);
+});
+
 /* ---------- Egenskab: tilfældige ændringer begge steder, udført med sync ---------- */
 
 const TITLES = ['Plan', 'plan', 'Møde', 'Idé', 'Indkøb', 'Notat'];
@@ -395,7 +604,50 @@ test('egenskab: sync mister ingen tekst og er færdig efter én kørsel', async 
       const live = w.app.noteList.filter((n) => !n.trashedAt && !n.deleted);
       const busyId = live.length && random() < 0.3 ? live[Math.floor(random() * live.length)].id : null;
       const allowRemovals = random() < 0.7;
-      const first = await w.run({ busyId, allowRemovals });
+      // Nogle gange ændres en fil udefra eller en note i appen, mens sync er i gang med en
+      // handling. Sync stopper da med 'changed', og næste kørsel tager det med.
+      const pick = (list) => list[Math.floor(random() * list.length)];
+      // Den nye udgave afløser den forrige: brugeren har selv skrevet over den.
+      let fired = false;
+      const supersede = (what) => {
+        fired = true;
+        for (let i = wanted.length - 1; i >= 0; i--) if (wanted[i][0] === what) wanted.splice(i, 1);
+      };
+      if (random() < 0.3) {
+        w.folder.during = async () => {
+          w.folder.during = null;
+          const paths = [...w.folder.files.keys()];
+          if (!paths.length) return;
+          const p = pick(paths);
+          const text = `${w.folder.files.get(p).text}\nsamtidig ${seed}.${round}\n`;
+          w.folder.files.set(p, { text, mtime: w.clock() });
+          supersede(`filen ${p}`);
+          wanted.push([`filen ${p}, rettet under sync`, key(Md.fileToNote(text).html)]);
+        };
+      }
+      if (random() < 0.3) {
+        w.app.during = async () => {
+          w.app.during = null;
+          const live = w.app.noteList.filter((n) => !n.trashedAt && !n.deleted);
+          if (!live.length) return;
+          const n = pick(live);
+          Object.assign(n, { html: `<h1>${pick(TITLES)}</h1><p>samtidig ${seed}.${round}</p>`, updatedAt: w.clock() });
+          supersede(`noten ${n.id}`);
+          wanted.push([`noten ${n.id}, rettet under sync`, key(n.html)]);
+        };
+      }
+      let first;
+      for (let tries = 0; !first; tries++) {
+        try {
+          first = await w.run({ busyId, allowRemovals });
+        } catch (err) {
+          if (err.code !== 'changed' || tries > 3) throw err;
+        }
+      }
+      w.folder.during = null;
+      w.app.during = null;
+      // En ændring under en kørsel, der gik igennem, kommer med i den næste.
+      if (fired) first = await w.run({ busyId, allowRemovals });
       const have = present(w);
       for (const [what, k] of wanted) assert.ok(have.has(k), `${label}: ${what} er bevaret`);
       // Filer, der venter på svar, bliver ved med at vente, også efter nye filer er skrevet.

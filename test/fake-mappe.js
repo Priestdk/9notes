@@ -4,7 +4,11 @@
  * (til store filer). Mapper huskes for sig, så en mappe, som brugeren har tømt udefra, bliver
  * stående som på et rigtigt filsystem. Navne, der kun afviger i store og små bogstaver eller
  * Unicode-form, regnes som ens, som på macOS: at skrive eller flytte oven i sådan et navn er en
- * fejl her, så testene opdager det. */
+ * fejl her, så testene opdager det.
+ * write, move og remove tjekker expect lige før de handler, som Folder-kontrakten i mappe.js
+ * kræver, og kaster en fejl med code 'changed', hvis filen ikke er, som sync forventer.
+ * during(op, sti) kaldes, før tjekket, i write, move og remove: testene kan dér ændre filer
+ * eller noter, som om nogen gjorde det i samme øjeblik. */
 const Mappe = require('../mappe.js');
 
 const RESERVED_FILES = ['CLAUDE.md', 'AGENTS.md'];
@@ -38,6 +42,18 @@ function createFakeFolder(initial = {}, clock = () => 0) {
       dirs.delete(dir);
     }
   }
+  // expect: { mtime, size } (filen skal være sådan), null (filen må ikke findes) eller undefined.
+  function check(path, expect) {
+    if (expect === undefined) return;
+    const other = sameName(path);
+    const ok = expect === null ? other === undefined
+      : other === path && stat(path).mtime === expect.mtime && stat(path).size === expect.size;
+    if (!ok) {
+      const err = new Error(`Filen er ændret: ${path}`);
+      err.code = 'changed';
+      throw err;
+    }
+  }
   const stat = (path) => {
     const f = files.get(path);
     return { mtime: f.mtime, size: f.size ?? bytes(f.text) };
@@ -48,8 +64,9 @@ function createFakeFolder(initial = {}, clock = () => 0) {
     makeDirs(path);
   }
 
-  return {
+  const folder = {
     files,
+    during: null,
     failNextList() {
       failList = true;
     },
@@ -69,14 +86,18 @@ function createFakeFolder(initial = {}, clock = () => 0) {
       if (!files.has(path)) throw new Error(`Findes ikke: ${path}`);
       return files.get(path).text;
     },
-    async write(path, text) {
+    async write(path, text, expect) {
+      if (folder.during) await folder.during('write', path);
+      check(path, expect);
       const other = sameName(path);
       if (other !== undefined && other !== path) throw new Error(`Navnet er optaget: ${path} (${other})`);
       files.set(path, { text, mtime: clock() });
       makeDirs(path);
       return stat(path);
     },
-    async move(from, to) {
+    async move(from, to, expect) {
+      if (folder.during) await folder.during('move', from);
+      check(from, expect);
       if (!files.has(from)) throw new Error(`Findes ikke: ${from}`);
       const other = sameName(to);
       if (other !== undefined && other !== from) throw new Error(`Navnet er optaget: ${to} (${other})`);
@@ -87,12 +108,15 @@ function createFakeFolder(initial = {}, clock = () => 0) {
       pruneDirs(from);
       return stat(to);
     },
-    async remove(path) {
+    async remove(path, expect) {
+      if (folder.during) await folder.during('remove', path);
+      check(path, expect);
       if (!files.has(path)) throw new Error(`Findes ikke: ${path}`);
       files.delete(path);
       pruneDirs(path);
     },
   };
+  return folder;
 }
 
 module.exports = { createFakeFolder };

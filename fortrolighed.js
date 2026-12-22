@@ -12,6 +12,8 @@
   let working = false;     // brugeren har sat et skift i gang og ser på det
   const prompted = new Set(); // tilstande, der har åbnet vinduet af sig selv i denne session
 
+  let promptTimer = null;
+
   const state = () => api?.state ?? { state: 'signedOut' };
   const LATER = 'laas:senere';
 
@@ -228,7 +230,8 @@
   function promptFor(s) {
     if (!['legacy', 'new', 'needKey', 'lost'].includes(s) || prompted.has(s) || state().state !== s) return;
     if (s === 'legacy' && localStorage.getItem(LATER)) return;
-    if (!quiet()) { setTimeout(() => promptFor(s), 5000); return; }
+    clearTimeout(promptTimer);
+    if (!quiet()) { promptTimer = setTimeout(() => promptFor(s), 5000); return; }
     prompted.add(s);
     if (s === 'legacy') show('start'); else open();
   }
@@ -239,6 +242,10 @@
       else if (s.state === 'ready') { openInfo(); if (working) showInfo(txt('laas_faerdig')); working = false; } else { working = false; open(); }
     } else if (dlg.open && (view === 'key' || (view === 'code' && !onContinue)) && s.state === 'ready') openInfo();
     else if (dlg.open && view === 'code' && onContinue && s.state === 'needKey' && !prompted.has('needKey')) { prompted.add('needKey'); openKey(); } // en anden enhed kom først
+    // Nøglen er ændret på en anden enhed, mens vinduet stod åbent.
+    else if (dlg.open && ((['info', 'add'].includes(view) && ['needKey', 'lost'].includes(s.state)) || (view === 'start' && !['legacy', 'checking'].includes(s.state)))) open();
+    // Godkendt: skiftes nøglen senere på en anden enhed, skal vinduet vises igen.
+    if (s.state === 'ready') for (const p of ['new', 'needKey', 'lost']) prompted.delete(p);
     promptFor(s.state);
   }
 
@@ -267,6 +274,7 @@
     el(field).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el(button).click(); } });
   }
   dlg.addEventListener('close', () => {
+    if (dlg.open) return; // åbnet igen, før hændelsen nåede frem
     stopCamera();
     closeDevice();
     onContinue = null;

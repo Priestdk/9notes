@@ -36,6 +36,7 @@ async function init() {
   let mode = null;         // 'plain', 'locked' eller null (pause)
   let lock = { state: 'signedOut' }; // se status() i laas.js; desuden checking, error og working
   let epoch = 0;           // tæller op ved hver ny start, så gamle svar ignoreres
+  let starting = false;    // første hentning og afsendelse er ikke færdig
   let busy = false;        // denne enhed er selv ved at ændre kontoens nøgle
   let retryTimer = null;
   let unsubscribers = [];
@@ -96,7 +97,7 @@ async function init() {
     if (lock.working) return txt('laas_arbejder');
     if (lock.error && lock.error !== 'unavailable') return txt('laas_ikke_faerdig');
     if (failed || lock.error) return txt('venter_paa_net');
-    if (!mode || pushing || queue.size) return txt('synkroniserer');
+    if (!mode || starting || pushing || queue.size) return txt('synkroniserer');
     if (Object.keys(big()).length) return txt('note_for_stor');
     if (unread.size) return txt('noget_ulaest');
     return txt('synkroniseret');
@@ -221,6 +222,7 @@ async function init() {
     clearTimeout(retryTimer);
     retryTimer = null;
     mode = null;
+    starting = false;
     seen = new Map();
     unread = new Set();
   }
@@ -255,12 +257,17 @@ async function init() {
       setLock(st);
       if (!mode) return;
       if (mode === 'locked') forgetOldMarkers();
+      starting = true;
+      setStatus();
       watchAccount();
       // Hent først, send bagefter: så sendes en forældet lokal udgave ikke op.
       await Promise.all(STORES.map(listen));
       if (my !== epoch) return;
       await pushPending();
-      if (my === epoch) enablePush(false);
+      if (my !== epoch) return;
+      starting = false;
+      setStatus();
+      enablePush(false);
     } catch (e) {
       if (my !== epoch) return;
       console.warn('Sync: ikke klar', e.code || e.name);

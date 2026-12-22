@@ -121,13 +121,20 @@
         return { files, dirs };
       },
       // Teksten, som den står i filen, også med BOM (md.js fjerner den, når noten læses ind).
+      // Er filen ikke gyldig UTF-8, kastes code 'undecodable', og sync springer den over: læst
+      // med erstatningstegn ville filens oprindelige bytes gå tabt, når noten blev skrevet tilbage.
       async read(path) {
         const { dirs, name } = split(path);
+        let data;
         try {
-          const f = await (await (await dirAt(dirs, false)).getFileHandle(name)).getFile();
-          return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await f.arrayBuffer());
+          data = await (await (await (await dirAt(dirs, false)).getFileHandle(name)).getFile()).arrayBuffer();
         } catch (err) {
           throw Object.assign(new Error(`${path}: ${err.message}`), { name: err.name, path });
+        }
+        try {
+          return new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(data);
+        } catch {
+          throw Object.assign(new Error(`${path}: ikke UTF-8`), { code: 'undecodable', path });
         }
       },
       async write(path, text, expect) {
@@ -157,6 +164,14 @@
           if (sameKey) throw new Error(`Kan ikke omdøbe ${from} til ${to} i denne browser`);
           const data = await (await handle.getFile()).arrayBuffer();
           moved = await writeData(toDir, dst.name, data);
+          // Er kilden rettet, mens kopien blev skrevet (fx gemt i Obsidian), fjernes kopien i
+          // stedet, og kilden bliver, som den er.
+          try {
+            await check(from, expect);
+          } catch (err) {
+            await toDir.removeEntry(dst.name).catch(() => {});
+            throw err;
+          }
           await fromDir.removeEntry(src.name);
         }
         await prune(src.dirs);
@@ -184,7 +199,8 @@
   };
 
   /* ---------- Status ---------- */
-  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], pendingRemovals: [], error: null };
+  // skippedReasons: sti → 'size' (for stor) eller 'encoding' (ikke UTF-8) for filerne i skipped.
+  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], error: null };
   const listeners = new Set();
   function setStatus(patch) {
     status = { ...status, ...patch };
@@ -202,8 +218,10 @@
   /* ---------- Kørsler ---------- */
   let holder = false; // dette vindue har låsen
   let channel = null;
-  let running = null; // løftet for køen af kørsler
+  let running = null; // løftet for køen
   let queued = null; // { full, allowRemovals } til næste kørsel
+  const ops = []; // ændringer af mappen og indstillingerne, der venter på deres tur i køen
+  let connected = false; // en mappe er valgt og forbundet (fra indstillingerne)
   let retries = 0;
   let changeTimer = null;
   let retryTimer = null;
@@ -211,20 +229,23 @@
   let observer = null;
   let observed = null;
 
-  // Kører sync nu eller lige efter den kørsel, der er i gang (ønskerne lægges sammen). Løftet
-  // opfyldes, når køen er tom. Kaster aldrig: udfaldet står i status.
-  function run({ full = false, allowRemovals = false } = {}) {
-    if (!holder) {
-      channel?.postMessage({ type: 'run', full, allowRemovals });
-      return Promise.resolve();
-    }
-    queued = { full: full || !!queued?.full, allowRemovals: allowRemovals || !!queued?.allowRemovals };
+  /* Én kø pr. vindue med låsen: ændringer (ops: connect, disconnect, setExcluded) og kørsler
+   * skiftes aldrig midt i hinanden. En ændring venter, til kørslen i gang er færdig, så en
+   * kørsel mod den gamle mappe ikke kan skrive i indekset, efter det er ryddet. Ændringerne
+   * går før ventende kørsler, så de kører med de nye indstillinger. Løftet opfyldes, når køen
+   * er tom. */
+  function pump() {
     if (!running) {
       running = (async () => {
-        while (queued) {
-          const next = queued;
-          queued = null;
-          await syncOnce(next);
+        while (ops.length || queued) {
+          if (ops.length) {
+            const { fn, resolve, reject } = ops.shift();
+            await fn().then(resolve, reject);
+          } else {
+            const next = queued;
+            queued = null;
+            await syncOnce(next);
+          }
         }
       })().finally(() => {
         running = null;
@@ -232,6 +253,68 @@
     }
     return running;
   }
+
+  // Kører sync nu eller efter det, der er i køen (ønskerne lægges sammen). Kaster aldrig:
+  // udfaldet står i status. I et vindue uden låsen bedes vinduet med låsen om at køre.
+  function run({ full = false, allowRemovals = false } = {}) {
+    if (!holder) {
+      channel?.postMessage({ type: 'run', full, allowRemovals });
+      return Promise.resolve();
+    }
+    queued = { full: full || !!queued?.full, allowRemovals: allowRemovals || !!queued?.allowRemovals };
+    return pump();
+  }
+
+  // Udfører en ændring (OPS) i køen og venter, til køen er tom. Et vindue uden låsen sender den
+  // til vinduet med låsen og venter ikke.
+  async function perform(name, args) {
+    if (!holder) {
+      if (!channel) throw new Error('Mappen bruges af et andet vindue');
+      channel.postMessage({ type: 'op', name, args });
+      return;
+    }
+    await new Promise((resolve, reject) => {
+      ops.push({ fn: () => OPS[name](...args), resolve, reject });
+      pump();
+    });
+    await running;
+  }
+
+  const OPS = {
+    /* Er det en anden mappe end den gemte, eller er resetIndex sat, glemmes indekset,
+     * sektionsmapperne og de ventende fjernelser: de handler om den anden mappe. Reserverede
+     * navne følger appens sprog i en ny mappe og bliver ellers. */
+    async connect(handle, { excluded, archive, tasks, resetIndex = false } = {}) {
+      const old = (await loadSettings()) || {};
+      const other = !!old.handle && !(await old.handle.isSameEntry(handle).catch(() => false));
+      const fresh = resetIndex || other || !old.handle;
+      const d = window.nineApp.folderDefaults();
+      if (resetIndex || other) await local().clear('files');
+      await saveSettings({
+        handle,
+        connected: true,
+        archive: archive ?? (fresh ? d.archive : old.archive ?? d.archive),
+        tasks: tasks ?? (fresh ? d.tasks : old.tasks ?? d.tasks),
+        excluded: excluded ?? old.excluded ?? [],
+        fallback: d.fallback,
+        conflict: d.conflict,
+        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [] } : {}),
+      });
+      connected = true;
+      setStatus({ state: 'ok', folderName: handle.name, skipped: [], skippedReasons: {}, pendingRemovals: [] });
+      queued = { full: true, allowRemovals: false }; // et ja til fjernelser gjaldt den gamle mappe
+    },
+    async disconnect() {
+      await saveSettings({ connected: false });
+      connected = false;
+      stopWatching();
+      setStatus({ state: 'off' });
+    },
+    async setExcluded(ids) {
+      await saveSettings({ excluded: [...ids] });
+      queued = { full: !!queued?.full, allowRemovals: false };
+    },
+  };
 
   async function permissionOf(handle) {
     if (typeof handle.queryPermission !== 'function') return 'granted';
@@ -243,7 +326,8 @@
     let settings;
     try {
       settings = await loadSettings();
-      if (!settings?.handle || !settings.connected) {
+      connected = !!settings?.handle && !!settings.connected;
+      if (!connected) {
         stopWatching();
         if (status.state !== 'off') setStatus({ state: 'off' });
         return;
@@ -263,7 +347,8 @@
       const fileCount = (await index.all()).size; // filerne, der hører til en note
       setStatus({
         state: result.pendingRemovals.length ? 'confirmRemovals' : 'ok',
-        lastSync: Date.now(), fileCount, skipped: result.skipped, pendingRemovals: result.pendingRemovals,
+        lastSync: Date.now(), fileCount, skipped: result.skipped, skippedReasons: result.skippedReasons,
+        pendingRemovals: result.pendingRemovals,
       });
     } catch (err) {
       if (err?.code === 'changed') {
@@ -342,11 +427,18 @@
         channel = new BroadcastChannel(LOCK);
         channel.onmessage = ({ data }) => {
           if (holder && data?.type === 'run') run(data);
+          else if (holder && data?.type === 'op' && OPS[data.name]) {
+            perform(data.name, data.args).catch((err) => console.warn('Mappe:', err));
+          }
           else if (holder && data?.type === 'hello') channel.postMessage({ type: 'status', status });
           else if (!holder && data?.type === 'status') setStatus(data.status);
         };
         channel.postMessage({ type: 'hello' });
       }
+      // Så changed() virker, allerede mens den første fulde afstemning kører.
+      loadSettings().then((s) => {
+        connected = !!s?.handle && !!s.connected;
+      }).catch(() => {});
       takeLock(() => {
         holder = true;
         run({ full: true });
@@ -365,46 +457,25 @@
       return { handle, sameAsBefore, fileCount: files.length };
     },
 
-    /* Gemmer mappen og kører den første afstemning. Er det en anden mappe end den gemte, eller
-     * er resetIndex sat, glemmes indekset, sektionsmapperne og de ventende fjernelser: de handler
-     * om den anden mappe. Reserverede navne følger appens sprog i en ny mappe og bliver ellers. */
-    async connect(handle, { excluded, archive, tasks, resetIndex = false } = {}) {
-      const old = (await loadSettings()) || {};
-      const other = !!old.handle && !(await old.handle.isSameEntry(handle).catch(() => false));
-      const fresh = resetIndex || other || !old.handle;
-      const d = window.nineApp.folderDefaults();
-      if (resetIndex || other) await local().clear('files');
-      await saveSettings({
-        handle,
-        connected: true,
-        archive: archive ?? (fresh ? d.archive : old.archive ?? d.archive),
-        tasks: tasks ?? (fresh ? d.tasks : old.tasks ?? d.tasks),
-        excluded: excluded ?? old.excluded ?? [],
-        fallback: d.fallback,
-        conflict: d.conflict,
-        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [] } : {}),
-      });
-      setStatus({ state: 'ok', folderName: handle.name });
-      await run({ full: true });
+    /* Gemmer mappen og kører den første afstemning (se OPS.connect). I et vindue uden låsen gør
+     * vinduet med låsen det; status kommer derfra. */
+    connect(handle, options = {}) {
+      return perform('connect', [handle, options]);
     },
 
     // Filerne og noterne bliver, hvor de er. Handle og indeks huskes, så samme mappe kan fortsætte.
-    async disconnect() {
-      await saveSettings({ connected: false });
-      stopWatching();
-      setStatus({ state: 'off' });
-      await run();
+    disconnect() {
+      return perform('disconnect', []);
     },
 
     // Kaldes, når en note eller sektion er gemt: afstemningen kører 2 sekunder efter sidste ændring.
     changed() {
-      if (!holder || status.state === 'off') return;
+      if (!holder || !connected) return;
       clearTimeout(changeTimer);
       changeTimer = setTimeout(() => run(), WRITE_DELAY);
     },
-
     status() {
-      return { ...status, skipped: [...status.skipped], pendingRemovals: [...status.pendingRemovals] };
+      return { ...status, skipped: [...status.skipped], skippedReasons: { ...status.skippedReasons }, pendingRemovals: [...status.pendingRemovals] };
     },
 
     onStatus(callback) {
@@ -426,9 +497,8 @@
       return run({ allowRemovals: true });
     },
 
-    async setExcluded(ids) {
-      await saveSettings({ excluded: [...ids] });
-      await run();
+    setExcluded(ids) {
+      return perform('setExcluded', [[...ids]]);
     },
 
     createFolder, // til test fra konsollen

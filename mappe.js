@@ -236,8 +236,10 @@
     const noteActions = [];
     const pendingRemovals = [];
 
-    // Filer for store til at blive læst. En fil, som 9Notes selv skrev, og som ikke er rørt, er ikke med.
-    const skipped = [...files].filter(([p, f]) => f.size > MAX_SIZE && f.hash !== index.get(p)?.hash).map(([p]) => p).sort();
+    // Filer for store til at blive læst, og filer, der ikke er UTF-8 (undecodable fra scan). En
+    // fil, som 9Notes selv skrev, og som ikke er rørt, er ikke med. De røres ikke, og deres noter
+    // venter; en fil, der springes over, regnes aldrig som forsvundet.
+    const skipped = [...files].filter(([p, f]) => (f.size > MAX_SIZE || f.undecodable) && f.hash !== index.get(p)?.hash).map(([p]) => p).sort();
     const untouchable = new Set(skipped);
 
     /* ---------- Indekset mod mappen ---------- */
@@ -612,7 +614,9 @@
    * - list() → { files: [{ path, mtime, size }], dirs: [mapper øverst] }. Springer over det,
    *   9Notes ignorerer (skjulte navne, filer, der ikke er md, CLAUDE.md og AGENTS.md øverst).
    *   size er bytes på disken, samme tal som write og move giver.
-   * - read(path) → tekst. Samme fil skal give samme tekst hver gang.
+   * - read(path) → tekst. Samme fil skal give samme tekst hver gang. Er filen ikke gyldig UTF-8,
+   *   kastes en fejl med code 'undecodable': så springes filen over i stedet for at blive læst
+   *   ind med erstatningstegn (og senere skrevet tilbage uden de oprindelige bytes).
    * - write(path, text, expect) → { mtime, size }. Opretter mapper.
    * - move(from, to, expect) → { mtime, size }. to må ikke findes.
    * - remove(path, expect). move og remove fjerner mappen over filen, hvis den bliver tom og
@@ -640,8 +644,9 @@
    * fra indekset, eller når full er sat (fx ved start, hvor en fil kan være ændret uden nyt
    * tidspunkt); ellers gælder indeksets kontrolsum. text er med, når indholdet er nyt eller
    * ændret. En fil over grænsen læses slet ikke: den får en kontrolsum, der aldrig passer med
-   * indekset, så planen springer den over (skipped). Kan mappen eller en fil ikke læses,
-   * afvises løftet. */
+   * indekset, så planen springer den over (skipped). Det samme gælder en fil, der ikke er UTF-8
+   * (read kaster code 'undecodable'): den får undecodable: true. Kan mappen eller en fil ellers
+   * ikke læses, afvises løftet. */
   async function scan(folder, index, { full = false } = {}) {
     const listing = await folder.list();
     const files = new Map();
@@ -652,7 +657,14 @@
       } else if (size > MAX_SIZE) {
         files.set(path, { mtime, size, hash: `ulæst:${size}:${mtime}` });
       } else {
-        const text = await folder.read(path);
+        let text;
+        try {
+          text = await folder.read(path);
+        } catch (err) {
+          if (err?.code !== 'undecodable') throw err;
+          files.set(path, { mtime, size, hash: `ulæst:${size}:${mtime}`, undecodable: true });
+          continue;
+        }
         const h = await hash(text);
         files.set(path, { mtime, size, hash: h, ...(e?.hash === h ? {} : { text }) });
       }
@@ -661,7 +673,8 @@
   }
 
   /* sync({ folder, index, app, settings, busyId, allowRemovals, now, full })
-   *   → { pendingRemovals, skipped, changed }.
+   *   → { pendingRemovals, skipped, skippedReasons, changed }. skippedReasons: sti → 'size'
+   *   (for stor) eller 'encoding' (ikke UTF-8) for hver fil i skipped.
    * index: { all() → Map, put(sti, post), delete(sti) }, gerne asynkrone.
    * app: { notes(), sections(), importNote(handling) → id, trashNote(id, baseUpdatedAt),
    *        createSection(mappe) → id, renameSection(id, mappe), saveSettings(ændringer) }.
@@ -841,7 +854,8 @@
     }
     if (failure) throw failure;
 
-    return { pendingRemovals: pending, skipped: result.skipped, changed: result.actions.length > 0 || settingsChanged };
+    const skippedReasons = Object.fromEntries(result.skipped.map((p) => [p, files.get(p)?.undecodable ? 'encoding' : 'size']));
+    return { pendingRemovals: pending, skipped: result.skipped, skippedReasons, changed: result.actions.length > 0 || settingsChanged };
   }
 
   const Mappe = { nameKey, safeName, uniqueName, sectionFolders, desiredPaths, syncFields, plan, hash, scan, sync };

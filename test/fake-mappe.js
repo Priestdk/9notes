@@ -1,7 +1,8 @@
 /* En mappe i hukommelsen med samme grænseflade som den rigtige (Folder i mappe.js), til testene.
- * files: Map<sti, { text, mtime, size? }> med alle filer, også dem, 9Notes ignorerer. Testene
- * retter i den direkte for at efterligne ændringer udefra. size overskriver tekstens længde
- * (til store filer). Mapper huskes for sig, så en mappe, som brugeren har tømt udefra, bliver
+ * files: Map<sti, { text, mtime, size?, undecodable? }> med alle filer, også dem, 9Notes
+ * ignorerer. Testene retter i den direkte for at efterligne ændringer udefra. size overskriver
+ * tekstens længde (til store filer). undecodable: filen er ikke UTF-8, så read kaster code
+ * 'undecodable' som den rigtige mappe. Mapper huskes for sig, så en mappe, som brugeren har tømt udefra, bliver
  * stående som på et rigtigt filsystem. Navne, der kun afviger i store og små bogstaver eller
  * Unicode-form, regnes som ens, som på macOS: at skrive eller flytte oven i sådan et navn er en
  * fejl her, så testene opdager det.
@@ -84,6 +85,7 @@ function createFakeFolder(initial = {}, clock = () => 0) {
     },
     async read(path) {
       if (!files.has(path)) throw new Error(`Findes ikke: ${path}`);
+      if (files.get(path).undecodable) throw Object.assign(new Error(`Ikke UTF-8: ${path}`), { code: 'undecodable' });
       return files.get(path).text;
     },
     async write(path, text, expect) {

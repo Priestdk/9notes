@@ -153,6 +153,39 @@ test("9Notes' egne skriverier læses ikke ind igen", async () => {
   assert.strictEqual(r.changed, false);
 });
 
+test('en fil, der ikke er UTF-8, springes over uden at stoppe resten', async () => {
+  const w = world({ notes: [note('a', 'A', { body: 'fra appen' })], files: { 'Latin.md': '# Latin\n', 'B.md': '# B\n\nfra Claude\n' } });
+  w.folder.files.get('Latin.md').undecodable = true;
+  const r1 = await w.run();
+  // B kommer ind, A skrives, og Latin.md bliver hverken læst ind eller rørt.
+  assert.deepStrictEqual(r1.skipped, ['Latin.md']);
+  assert.deepStrictEqual(r1.skippedReasons, { 'Latin.md': 'encoding' });
+  assert.ok(w.app.noteList.some((n) => n.html === '<h1>B</h1><p>fra Claude</p>'));
+  assert.ok(!w.app.noteList.some((n) => n.html.includes('Latin')));
+  assert.ok(w.folder.files.has('A.md'));
+  assert.ok(!w.folder.calls.some(([, p]) => p === 'Latin.md'));
+
+  // En kendt fil, der bliver til noget andet end UTF-8: noten venter, kommer ikke i papirkurven,
+  // og filen overskrives ikke, heller ikke når noten rettes i appen.
+  const a = w.app.noteList.find((n) => n.id === 'a');
+  w.folder.files.set('A.md', { text: '# A\n\nfra appen\n', mtime: w.clock(), undecodable: true });
+  Object.assign(a, { html: '<h1>A</h1><p>rettet</p>', updatedAt: w.clock() });
+  w.folder.calls.length = 0;
+  w.app.calls.length = 0;
+  const r2 = await w.run({ full: true });
+  assert.deepStrictEqual(r2.skipped, ['A.md', 'Latin.md']);
+  assert.deepStrictEqual(r2.pendingRemovals, []);
+  assert.deepStrictEqual(w.folder.calls, []);
+  assert.ok(!w.app.calls.some(([name]) => name === 'trashNote' || name === 'importNote'));
+  assert.strictEqual(a.html, '<h1>A</h1><p>rettet</p>');
+
+  // Bliver filen læselig igen, afstemmes den som andre.
+  w.folder.files.get('A.md').undecodable = false;
+  w.folder.files.get('A.md').mtime = w.clock();
+  const r3 = await w.run();
+  assert.deepStrictEqual(r3.skipped, ['Latin.md']);
+});
+
 test('en mappe, der ikke kan læses, giver en fejl og flytter intet', async () => {
   const notes = [note('a', 'A'), note('b', 'B')];
   const w = world({ notes });

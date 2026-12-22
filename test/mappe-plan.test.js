@@ -392,9 +392,26 @@ function mutate(world, random) {
       if (![...world.files.keys()].some((q) => Mappe.nameKey(q) === Mappe.nameKey(to))) {
         world.files.set(to, { text: pick([`# ${pick(TITLES)}\n\nny ${k}\n`, `\r\n* punkt ${k}\r\n`, '', `---\na: 1\n---\n# ${pick(TITLES)}\n`]), mtime: time(), ...(random() < 0.1 ? { size: 500000 } : {}) });
       }
-    } else if (r < 0.5 && paths.length) {
+    } else if (r < 0.46 && paths.length) {
       const p = pick(paths);
       world.files.set(`Kopi ${k}.md`, { ...world.files.get(p) });
+    } else if (r < 0.5 && world.index.size) {
+      // En fil flyttes udefra, og en ny fil får et navn, der kun afviger i store bogstaver eller
+      // Unicode-form fra den gamle sti (kun mulig, fordi den gamle er væk).
+      const old = pick([...world.index.keys()]);
+      const parts = old.split('/');
+      const name = parts.pop();
+      const variant = random() < 0.5 ? name.normalize('NFD') : name[0] === name[0].toLowerCase() ? name[0].toUpperCase() + name.slice(1) : name[0].toLowerCase() + name.slice(1);
+      const to = [...parts, variant].join('/');
+      if (world.files.has(old) && to !== old) {
+        world.files.set(`Flyttet ${k}.md`, world.files.get(old));
+        world.files.delete(old);
+        world.files.set(to, { text: pick(['', '---\ntags: x\n---\n', `# ${name.slice(0, -3)}\n\nbrugerens ${k}\n`]), mtime: time() });
+        // Noten får en titel, der kun afviger i store bogstaver, så den ønsker den gamle sti igen.
+        const owner = world.notes.find((n) => n.id === world.index.get(old).id);
+        const t = name.slice(0, -3);
+        if (owner && random() < 0.6) Object.assign(owner, { html: `<h1>${t[0] === t[0].toLowerCase() ? t[0].toUpperCase() : t[0].toLowerCase()}${t.slice(1)}</h1><p>retitel ${k}</p>`, updatedAt: time() });
+      }
     } else if (r < 0.62 && live.length) {
       Object.assign(pick(live), { html: `<h1>${pick(TITLES)}</h1><p>appen ${k}</p>`, updatedAt: time() });
     } else if (r < 0.68 && live.length) {
@@ -473,6 +490,9 @@ function checkSafety(s, result, label) {
       created.add(a.path);
       savedIds.add(a.ofId);
     } else if (a.type === 'write') {
+      // En eksisterende fil med samme navn (store bogstaver, Unicode-form) skal være notens egen, på præcis denne sti.
+      const same = [...s.files.keys()].filter((q) => Mappe.nameKey(q) === Mappe.nameKey(a.path));
+      assert.ok(same.every((q) => q === a.path && owner.get(q) === a.id), `write rammer ikke en andens fil: ${where}`);
       assert.ok(!exists(a.path) || mayChange(a.path, a.id), `write overskriver kun egne, uændrede filer: ${where}`);
       created.add(a.path);
     } else if (a.type === 'move') {
@@ -602,4 +622,23 @@ test('en tom eller titelløs fil tømmer ikke noten og bliver ikke overskrevet',
     const edited = { ...a, html: '<h1>A</h1><p>nyt</p>', updatedAt: 900 };
     assert.deepStrictEqual(plan({ notes: [edited], index: { 'A.md': { id: 'a', text: textOf(a) } }, files: { 'A.md': { text, mtime: 600 } } }).actions, [], JSON.stringify(text));
   }
+});
+
+test('en note flyttes aldrig over en fil, hvis navn kun afviger i store bogstaver eller Unicode-form', () => {
+  // Filen er flyttet udefra, og brugeren har lavet en tom Plan.md. Noten får ny titel.
+  const p = { id: 'p', html: '<h1>Plan</h1>', createdAt: 1, updatedAt: 900 };
+  const r = plan({ notes: [p], index: { 'plan.md': { id: 'p', text: '# plan\n' } }, files: { 'plan.md': null, 'X.md': '# plan\n', 'Plan.md': '' } });
+  assert.deepStrictEqual(r.actions, [
+    { type: 'link', id: 'p', path: 'X.md' },
+    { type: 'move', id: 'p', from: 'X.md', to: 'Plan 2.md' },
+    { type: 'write', id: 'p', path: 'Plan 2.md', text: '# Plan\n' },
+  ]);
+
+  // Samme med Café.md i NFC i indekset og en fil med kun frontmatter i NFD.
+  const nfc = 'Café.md'.normalize('NFC');
+  const nfd = 'Café.md'.normalize('NFD');
+  const c = { id: 'c', html: '<h1>Café</h1>', createdAt: 1, updatedAt: 900 };
+  const r2 = plan({ notes: [c], index: { [nfc]: { id: 'c', text: '# café\n' } }, files: { [nfc]: null, 'Y.md': '# café\n', [nfd]: '---\ntags: x\n---\n' } });
+  for (const a of r2.actions) for (const path of [a.path, a.to]) assert.notStrictEqual(path && Mappe.nameKey(path), Mappe.nameKey(nfc), JSON.stringify(a));
+  assert.strictEqual(r2.actions.find((a) => a.type === 'move').to, 'Café 2.md');
 });

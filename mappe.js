@@ -305,9 +305,11 @@
     /* ---------- Ledige navne ---------- */
     // Optaget: alle filer i mappen og alle stier i indekset, også dem, der er forsvundet, så en
     // ny fil aldrig får en sti, som en trash eller flytning i samme kørsel også handler om.
-    // En notes egen, forsvundne sti er dog ledig for den selv.
-    const taken = new Set([...state.files.keys(), ...index.keys()].map(nameKey));
-    const ownVanished = new Map([...index].filter(([p]) => !state.files.has(p)).map(([p, e]) => [nameKey(p), e.id]));
+    // En notes egen, forsvundne sti er dog ledig for den selv, men kun når ingen fil i mappen har
+    // samme navn (store og små bogstaver og Unicode-form regnes som ens).
+    const onDisk = new Set([...state.files.keys()].map(nameKey));
+    const taken = new Set([...onDisk, ...[...index.keys()].map(nameKey)]);
+    const ownVanished = new Map([...index].filter(([p]) => !onDisk.has(nameKey(p))).map(([p, e]) => [nameKey(p), e.id]));
     const claimed = new Set();
     const rootReserved = new Set([settings.archive, settings.tasks, ...dirs, ...vFolders.values()]
       .flatMap((f) => [f, `${f}.md`]).concat(RESERVED_FILES).map(nameKey));

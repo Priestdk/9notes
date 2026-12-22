@@ -197,6 +197,8 @@
    * - settings.pendingRemovals: stierne fra sidste kørsels pendingRemovals (sync gemmer dem).
    *   En forsvundet fil, som brugeren er spurgt om, bliver ved med at vente, til brugeren svarer
    *   ja (allowRemovals) eller filen dukker op igen, også hvis grænsen nu ville tillade den.
+   * - allowRemovals: stierne, brugeren har svaret ja til (listen, der blev vist). Kun de noter
+   *   kommer i papirkurven uden at vente; en fil, der er forsvundet siden, spørges der om igen.
    *
    * En forsvundet fil lægger kun noten i papirkurven, hvis noten ikke er rettet i appen siden
    * sidste afstemning (ny tekst eller titel; ny placering alene tæller ikke). En rettet note
@@ -226,7 +228,7 @@
    *   settings.sectionFolders efter kørslen, sammen med mapperne fra newSection. Under kørslen
    *   skal settings.sectionFolders have de gamle navne, så filerne kan findes og flyttes. */
   function plan(state) {
-    const { notes, sections, settings, index, busyId = null, allowRemovals = false, now } = state;
+    const { notes, sections, settings, index, busyId = null, allowRemovals = [], now } = state;
     const fallback = settings.fallback || 'Ny note';
     const label = settings.conflict || 'konflikt';
     const files = new Map([...state.files].filter(([p]) => !ignored(p, settings)));
@@ -494,11 +496,15 @@
       else trashes.push({ type: 'trash', id: e.id, path });
     }
 
-    const tooMany = trashes.length > MAX_REMOVALS || trashes.length > index.size / 4;
+    // Et ja gælder kun stierne, brugeren blev spurgt om. En fil, der er forsvundet siden, venter
+    // og tælles for sig mod grænsen, så den bliver spurgt om igen.
+    const approved = new Set(allowRemovals);
+    const unapproved = trashes.filter((t) => !approved.has(t.path)).length;
+    const tooMany = unapproved > MAX_REMOVALS || unapproved > index.size / 4;
     const asked = new Set(settings.pendingRemovals || []);
     for (const t of trashes) {
       const n = notesById.get(t.id);
-      if (!allowRemovals && (tooMany || asked.has(t.path))) {
+      if (!approved.has(t.path) && (tooMany || asked.has(t.path))) {
         pendingRemovals.push(t.path);
         if (n) hold.add(n.id);
         continue;
@@ -705,7 +711,7 @@
    * Kan mappen ikke læses, afvises løftet, før appen røres. Fejler en handling, stopper
    * kørslen, og fejlen sendes videre; indekset har kun de handlinger, der blev udført. Nye og
    * omdøbte sektioners mapper og pendingRemovals gemmes også, når kørslen stopper. */
-  async function sync({ folder, index, app, settings, busyId = null, allowRemovals = false, now, full = false }) {
+  async function sync({ folder, index, app, settings, busyId = null, allowRemovals = [], now, full = false }) {
     const map = await index.all();
     const { files, dirs } = await scan(folder, map, { full });
     // En fil, der er læst igen og har samme kontrolsum som i indekset, er kun blevet rørt (fx

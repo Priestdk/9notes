@@ -2445,12 +2445,13 @@ async function askFolderRemovals(again = false) {
   try {
     const n = st.pendingRemovals.length;
     const yes = await ask(txt.count('mappe_mange_vaek', n, { antal: n }), { okKey: 'flyt_til_papirkurv', danger: true, focusCancel: true });
-    // Svaret gælder kun de filer, spørgsmålet handlede om. Har listen ændret sig, mens boksen
+    // Svaret gælder kun de filer, spørgsmålet handlede om (listen sendes med, så en fil, der
+    // forsvinder bagefter, ikke kommer med i ja'et). Har listen ændret sig, mens boksen
     // stod åben (eller ventede i kø), spørges der igen om den nye.
     const now = window.NineMappe.status();
     const same = now.state === 'confirmRemovals' && [...now.pendingRemovals].sort().join('\n') === key;
     if (!yes) folderDeclined.add(key);
-    else if (same) { folderDeclined.delete(key); window.NineMappe.confirmRemovals(); }
+    else if (same) { folderDeclined.delete(key); window.NineMappe.confirmRemovals(st.pendingRemovals); }
     else askAgain = now.state === 'confirmRemovals';
   } finally {
     folderAsking = false;

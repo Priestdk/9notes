@@ -116,7 +116,9 @@ function world({ notes = [], sections = [], files = {} } = {}) {
     app: makeApp({ notes, sections, settings: settings(), now: () => clock.peek() }),
     index: makeIndex(),
   };
-  w.run = (more = {}) => Mappe.sync({ folder: w.folder, index: w.index, app: w.app, settings: w.app.settings, busyId: null, allowRemovals: false, now: clock(), ...more });
+  w.run = (more = {}) => Mappe.sync({ folder: w.folder, index: w.index, app: w.app, settings: w.app.settings, busyId: null, allowRemovals: [], now: clock(), ...more });
+  // Et ja til at fjerne alle kendte filer (allowRemovals er listen, brugeren har sagt ja til).
+  w.all = () => [...w.index.map.keys()];
   return w;
 }
 
@@ -192,7 +194,7 @@ test('en mappe, der ikke kan læses, giver en fejl og flytter intet', async () =
   await w.run();
   w.app.calls.length = 0;
   w.folder.failNextList();
-  await assert.rejects(w.run({ allowRemovals: true }), /kan ikke læses/);
+  await assert.rejects(w.run({ allowRemovals: w.all() }), /kan ikke læses/);
   assert.deepStrictEqual(w.app.calls, []);
   assert.deepStrictEqual(w.app.noteList.map((n) => n.trashedAt), [undefined, undefined]);
   assert.strictEqual(w.index.map.size, 2);
@@ -316,7 +318,7 @@ test('en fil, der venter på svar, venter stadig, når der er kommet nye filer t
   assert.deepStrictEqual(r.pendingRemovals, ['A.md']);
   assert.ok(!w.app.calls.some(([name]) => name === 'trashNote'));
   // Brugeren svarer ja.
-  r = await w.run({ allowRemovals: true });
+  r = await w.run({ allowRemovals: r.pendingRemovals });
   assert.deepStrictEqual(r.pendingRemovals, []);
   assert.deepStrictEqual(w.app.settings.pendingRemovals, []);
   assert.ok(w.app.noteList.find((n) => n.id === 'a').trashedAt);
@@ -328,7 +330,7 @@ test('en rettet note, hvis fil er slettet udefra, skrives igen', async () => {
   await w.run();
   w.folder.files.delete('A.md');
   Object.assign(a, { html: '<h1>A</h1><p>rettet</p>', updatedAt: w.clock() });
-  await w.run({ allowRemovals: true });
+  await w.run({ allowRemovals: w.all() });
   assert.ok(!a.trashedAt);
   assert.strictEqual(w.folder.files.get('A.md').text, '# A\n\nrettet\n');
   assert.deepStrictEqual([...w.index.map.keys()], ['A.md']);
@@ -427,7 +429,7 @@ test('en rettelse i appen lige før import eller papirkurv går ikke tabt', asyn
     w2.app.during = null;
     Object.assign(b, { html: '<h1>B</h1><p>rettet lige nu</p>', updatedAt: w2.clock() });
   };
-  await settle(w2, { allowRemovals: true });
+  await settle(w2, { allowRemovals: w2.all() });
   assert.ok(!b.trashedAt);
   assert.strictEqual(w2.folder.files.get('B.md').text, '# B\n\nrettet lige nu\n');
 });
@@ -613,7 +615,7 @@ test('egenskab: sync mister ingen tekst og er færdig efter én kørsel', async 
     const notes = Array.from({ length: 2 + Math.floor(random() * 4) }, (_, i) => note(`n${i}`, TITLES[i % TITLES.length], { body: `tekst ${i}`, createdAt: i }));
     const sections = random() < 0.6 ? [{ id: 's0', name: 'Arbejde', createdAt: 0 }] : [];
     const w = world({ notes, sections, files: random() < 0.5 ? { 'Gammel.md': '# Gammel\n\nfandtes\n' } : {} });
-    await w.run({ allowRemovals: true });
+    await w.run({ allowRemovals: w.all() });
     for (let round = 0; round < 4; round++) {
       const label = `frø ${seed}, runde ${round}`;
       mutate(w, random, `${seed}.${round}`);
@@ -636,7 +638,7 @@ test('egenskab: sync mister ingen tekst og er færdig efter én kørsel', async 
       // Nogle gange skriver brugeren i en note, eller sync spørger, før noter ryger i papirkurven.
       const live = w.app.noteList.filter((n) => !n.trashedAt && !n.deleted);
       const busyId = live.length && random() < 0.3 ? live[Math.floor(random() * live.length)].id : null;
-      const allowRemovals = random() < 0.7;
+      const allow = random() < 0.7;
       // Nogle gange ændres en fil udefra eller en note i appen, mens sync er i gang med en
       // handling. Sync stopper da med 'changed', og næste kørsel tager det med.
       const pick = (list) => list[Math.floor(random() * list.length)];
@@ -672,7 +674,7 @@ test('egenskab: sync mister ingen tekst og er færdig efter én kørsel', async 
       let first;
       for (let tries = 0; !first; tries++) {
         try {
-          first = await w.run({ busyId, allowRemovals });
+          first = await w.run({ busyId, allowRemovals: allow ? w.all() : [] });
         } catch (err) {
           if (err.code !== 'changed' || tries > 3) throw err;
         }
@@ -680,24 +682,24 @@ test('egenskab: sync mister ingen tekst og er færdig efter én kørsel', async 
       w.folder.during = null;
       w.app.during = null;
       // En ændring under en kørsel, der gik igennem, kommer med i den næste.
-      if (fired) first = await w.run({ busyId, allowRemovals });
+      if (fired) first = await w.run({ busyId, allowRemovals: allow ? w.all() : [] });
       const have = present(w);
       for (const [what, k] of wanted) assert.ok(have.has(k), `${label}: ${what} er bevaret`);
       // Filer, der venter på svar, bliver ved med at vente, også efter nye filer er skrevet.
       if (first.pendingRemovals.length) {
         const waiting = new Set(first.pendingRemovals.map((p) => w.index.map.get(p).id));
         w.app.calls.length = 0;
-        const next = await w.run({ allowRemovals: false });
+        const next = await w.run({ allowRemovals: [] });
         assert.ok(!w.app.calls.some(([name, id]) => name === 'trashNote' && waiting.has(id)), `${label}: venter stadig`);
         assert.ok(first.pendingRemovals.every((p) => next.pendingRemovals.includes(p)), `${label}: stadig på listen`);
       }
       // Brugeren forlader noten eller svarer ja.
-      if (busyId || first.pendingRemovals.length) await w.run({ allowRemovals: true });
+      if (busyId || first.pendingRemovals.length) await w.run({ allowRemovals: w.app.settings.pendingRemovals || [] });
 
       // Anden kørsel uden ændringer gør intet.
       w.app.calls.length = 0;
       w.folder.calls.length = 0;
-      const again = await w.run({ allowRemovals: true });
+      const again = await w.run({ allowRemovals: [] });
       assert.deepStrictEqual(w.app.calls, [], `${label}: appen røres ikke igen`);
       assert.deepStrictEqual(w.folder.calls, [], `${label}: mappen røres ikke igen`);
       assert.strictEqual(again.changed, false, label);
@@ -757,4 +759,22 @@ test('en fil, der kun har fået nyt tidspunkt, læses ikke igen og igen', async 
   await w.run();
   assert.deepStrictEqual(reads, []);
   assert.deepStrictEqual(w.app.calls.filter(([name]) => name !== 'saveSettings'), []);
+});
+
+test('et ja til fjernelser gælder kun de filer, brugeren blev spurgt om', async () => {
+  const notes = Array.from({ length: 20 }, (_, i) => note(`n${i}`, `Note ${i}`));
+  const w = world({ notes });
+  await w.run();
+  for (let i = 0; i < 12; i++) w.folder.files.delete(`Note ${i}.md`);
+  let r = await w.run();
+  const asked = r.pendingRemovals;
+  assert.strictEqual(asked.length, 12);
+  // Seks filer mere forsvinder, før brugeren svarer ja til de tolv.
+  for (let i = 12; i < 18; i++) w.folder.files.delete(`Note ${i}.md`);
+  w.app.calls.length = 0;
+  r = await w.run({ allowRemovals: asked });
+  const trashed = w.app.calls.filter(([name]) => name === 'trashNote').map(([, id]) => id).sort();
+  assert.deepStrictEqual(trashed, Array.from({ length: 12 }, (_, i) => `n${i}`).sort());
+  assert.deepStrictEqual(r.pendingRemovals, Array.from({ length: 6 }, (_, i) => `Note ${i + 12}.md`).sort());
+  assert.ok(w.app.noteList.filter((n) => n.trashedAt).length === 12);
 });

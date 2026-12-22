@@ -22,7 +22,7 @@ const sync = (n) => Mappe.syncFields(n);
  * files overskriver bagefter:
  * null fjerner filen, en tekst er filens nye indhold, et objekt giver også mtime eller size.
  * Som i Task 5 er text kun med, når filen er ny eller ændret i forhold til indekset. */
-function state({ notes = [], sections = [], synced = {}, files = {}, index = {}, dirs, busyId = null, allowRemovals = false, now = 1000, ...extra } = {}) {
+function state({ notes = [], sections = [], synced = {}, files = {}, index = {}, dirs, busyId = null, allowRemovals = [], now = 1000, ...extra } = {}) {
   const byId = new Map(notes.map((n) => [n.id, n]));
   const disk = new Map();
   const idx = new Map();
@@ -204,7 +204,7 @@ test('forsvundne filer: få giver trash, mange giver pendingRemovals', () => {
   assert.strictEqual(many.pendingRemovals.length, 11);
   assert.ok(many.pendingRemovals.includes('Note 10.md'));
 
-  const allowed = plan({ notes, synced, files: gone(11), allowRemovals: true });
+  const allowed = plan({ notes, synced, files: gone(11), allowRemovals: Object.keys(gone(11)) });
   assert.deepStrictEqual(types(allowed), Array(11).fill('trash'));
 
   // Mere end en fjerdedel af de kendte filer.
@@ -328,7 +328,9 @@ function apply(world, result) {
 }
 
 // Som scan i Task 5: text kun for nye og ændrede filer. Mapper uden filer findes ikke.
-function scan(world, { busyId = null, allowRemovals = true } = {}) {
+// allowRemovals true: et ja til alle kendte filer.
+function scan(world, { busyId = null, allowRemovals: allow = true } = {}) {
+  const allowRemovals = allow ? [...world.index.keys()] : [];
   const files = new Map([...world.files].map(([path, f]) => {
     const hash = H(f.text);
     const known = world.index.get(path)?.hash === hash;
@@ -544,7 +546,7 @@ test('egenskab: planen overskriver eller fjerner aldrig noget, der ikke er læst
       apply(world, result);
       checkNothingLost(before, world, `frø ${seed}, runde ${round}`);
       // En fil, der venter på svar, bliver ved med at vente, også når indekset er vokset.
-      if (result.pendingRemovals.length && !s.allowRemovals) {
+      if (result.pendingRemovals.length && !s.allowRemovals.length) {
         const again = Mappe.plan(scan(world, { allowRemovals: false }));
         for (const a of again.actions) assert.ok(!(a.type === 'trash' && result.pendingRemovals.includes(a.path)), `frø ${seed}, runde ${round}: ${a.path} venter stadig`);
         assert.ok(result.pendingRemovals.every((p) => again.pendingRemovals.includes(p)), `frø ${seed}, runde ${round}: stadig på listen`);
@@ -687,7 +689,7 @@ test('en forsvundet fil, der venter på svar, bliver ved med at vente', () => {
   assert.deepStrictEqual(r.actions, []);
   assert.deepStrictEqual(r.pendingRemovals, ['Note 0.md']);
   // Svarer brugeren ja, ryger den i papirkurven.
-  assert.deepStrictEqual(plan({ notes, synced, files, pendingRemovals: ['Note 0.md'], allowRemovals: true }).actions, [{ type: 'trash', id: 'n0', path: 'Note 0.md' }]);
+  assert.deepStrictEqual(plan({ notes, synced, files, pendingRemovals: ['Note 0.md'], allowRemovals: ['Note 0.md'] }).actions, [{ type: 'trash', id: 'n0', path: 'Note 0.md' }]);
   // Dukker filen op igen, venter intet.
   assert.deepStrictEqual(plan({ notes, synced, pendingRemovals: ['Note 0.md'] }), { actions: [], pendingRemovals: [], skipped: [], sectionFolders: {} });
 });

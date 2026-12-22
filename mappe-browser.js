@@ -219,7 +219,7 @@
   let holder = false; // dette vindue har låsen
   let channel = null;
   let running = null; // løftet for køen
-  let queued = null; // { full, allowRemovals } til næste kørsel
+  let queued = null; // { full, allowRemovals: stierne, brugeren har sagt ja til } til næste kørsel
   const ops = []; // ændringer af mappen og indstillingerne, der venter på deres tur i køen
   let connected = false; // en mappe er valgt og forbundet (fra indstillingerne)
   let retries = 0;
@@ -254,14 +254,16 @@
     return running;
   }
 
-  // Kører sync nu eller efter det, der er i køen (ønskerne lægges sammen). Kaster aldrig:
-  // udfaldet står i status. I et vindue uden låsen bedes vinduet med låsen om at køre.
-  function run({ full = false, allowRemovals = false } = {}) {
+  // Kører sync nu eller efter det, der er i køen (ønskerne lægges sammen, og et ja gælder
+  // stierne fra begge). Kaster aldrig: udfaldet står i status. I et vindue uden låsen bedes
+  // vinduet med låsen om at køre.
+  function run({ full = false, allowRemovals = [] } = {}) {
+    if (!Array.isArray(allowRemovals)) allowRemovals = []; // fx en besked fra en ældre udgave i et andet vindue
     if (!holder) {
-      channel?.postMessage({ type: 'run', full, allowRemovals });
+      channel?.postMessage({ type: 'run', full, allowRemovals: [...allowRemovals] });
       return Promise.resolve();
     }
-    queued = { full: full || !!queued?.full, allowRemovals: allowRemovals || !!queued?.allowRemovals };
+    queued = { full: full || !!queued?.full, allowRemovals: [...new Set([...(queued?.allowRemovals ?? []), ...allowRemovals])] };
     return pump();
   }
 
@@ -302,7 +304,7 @@
       });
       connected = true;
       setStatus({ state: 'ok', folderName: handle.name, skipped: [], skippedReasons: {}, pendingRemovals: [] });
-      queued = { full: true, allowRemovals: false }; // et ja til fjernelser gjaldt den gamle mappe
+      queued = { full: true, allowRemovals: [] }; // et ja til fjernelser gjaldt den gamle mappe
     },
     async disconnect() {
       await saveSettings({ connected: false });
@@ -312,7 +314,7 @@
     },
     async setExcluded(ids) {
       await saveSettings({ excluded: [...ids] });
-      queued = { full: !!queued?.full, allowRemovals: false };
+      queued = { full: !!queued?.full, allowRemovals: [] };
     },
   };
 
@@ -492,9 +494,11 @@
       if (state === 'granted') await run({ full: true });
     },
 
-    // Brugeren har sagt ja til, at noterne til de forsvundne filer kommer i papirkurven.
-    confirmRemovals() {
-      return run({ allowRemovals: true });
+    // Brugeren har sagt ja til, at noterne til de forsvundne filer kommer i papirkurven. paths er
+    // stierne, brugeren så. Kun de noter kommer i papirkurven; er flere filer forsvundet siden,
+    // spørges der om dem for sig.
+    confirmRemovals(paths) {
+      return run({ allowRemovals: [...paths] });
     },
 
     setExcluded(ids) {

@@ -586,3 +586,4 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   color: var(--secondary-brown-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
 }
 .folder-banner button:hover { background: var(--surface); }
+.folder-dialog .ask-buttons button:disabled { opacity: .35; cursor: default; }

@@ -80,8 +80,16 @@ const $ = (id) => document.getElementById(id);
 
 // Appens egen spørgeboks. Browserens prompt/confirm/alert viser sidens adresse øverst.
 // ask(tekst) → true/false. ask(tekst, { input: '' }) → den indtastede tekst eller null.
-// okKey: tekstnøgle til OK-knappen; danger: rød knap; alert: kun én knap.
-function ask(message, { input, type = 'text', min = '', okKey = 'ok', danger = false, alert = false } = {}) {
+// okKey: tekstnøgle til OK-knappen; danger: rød knap; alert: kun én knap; focusCancel: Annuller
+// får fokus (til spørgsmål, der dukker op af sig selv, så Enter ikke siger ja).
+// Der er kun én boks: kaldene stilles i kø, så hvert svar kun gælder sit eget spørgsmål.
+let askQueue = Promise.resolve();
+function ask(message, options) {
+  const answer = askQueue.then(() => showAsk(message, options));
+  askQueue = answer.catch(() => {});
+  return answer;
+}
+function showAsk(message, { input, type = 'text', min = '', okKey = 'ok', danger = false, alert = false, focusCancel = false } = {}) {
   const dlg = $('askDialog'), field = $('askInput');
   $('askText').textContent = message;
   field.hidden = input === undefined;
@@ -93,6 +101,7 @@ function ask(message, { input, type = 'text', min = '', okKey = 'ok', danger = f
   dlg.returnValue = '';
   dlg.showModal();
   if (!field.hidden) field.focus();
+  else if (focusCancel && !alert) $('askCancel').focus();
   return new Promise((resolve) => {
     dlg.addEventListener('close', () => {
       const ok = dlg.returnValue === 'ok';
@@ -2311,11 +2320,14 @@ async function renderFolderDialog() {
   }
   if (!connected) return;
   // Den første gemning efter Start: vent på en kørsel, der er færdig efter Start.
-  const saving = !!folderStartedAt && st.state === 'ok' && !(st.lastSync >= folderStartedAt);
+  // "Gemmer…" kun, mens mappen virker, og den første kørsel (efter Start) ikke er færdig.
+  // Ved manglende adgang eller fejl står kun navnet; problemlinjen nedenfor siger resten.
+  const saving = st.state === 'ok' && (folderStartedAt ? !(st.lastSync >= folderStartedAt) : !st.lastSync);
+  const name = `"${st.folderName ?? ''}"`;
   const time = st.lastSync ? new Date(st.lastSync).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
-  $('folderStatus').textContent = saving || !st.lastSync
-    ? `"${st.folderName ?? ''}" · ${txt('mappe_gemmer')}`
-    : txt.count('mappe_status', st.fileCount, { navn: st.folderName ?? '', tid: time, antal: st.fileCount });
+  $('folderStatus').textContent = saving ? `${name} · ${txt('mappe_gemmer')}`
+    : st.lastSync ? txt.count('mappe_status', st.fileCount, { navn: st.folderName ?? '', tid: time, antal: st.fileCount })
+    : name;
   const problem = st.state === 'needsPermission' ? txt('mappe_banner_adgang', { navn: st.folderName ?? '' })
     : st.state === 'error' ? txt('mappe_ikke_laest') : '';
   $('folderProblem').textContent = problem;
@@ -2383,16 +2395,25 @@ async function chooseFolder() {
   renderFolderDialog();
 }
 
-// Start: først sikkerhedskopien, så forbindelsen. Fejler kopien, forbindes intet.
+// Start: først sikkerhedskopien, så forbindelsen. Fejler kopien, forbindes intet. Knapperne
+// slås fra, mens kopien laves, så et dobbeltklik ikke starter to gange. Lukkes vinduet imens
+// (Escape), er valget væk (folderChoice), og der forbindes ikke.
 async function startFolder() {
   const c = folderChoice;
-  if (!c) return;
+  if (!c || c.starting) return;
+  c.starting = true;
+  const buttons = [$('folderStart'), $('folderCancel')];
+  for (const b of buttons) b.disabled = true;
   try {
     await downloadBackup();
   } catch (e) {
     ask(txt('mappe_kopi_fejl', { fejl: e?.message || String(e) }), { alert: true });
     return;
+  } finally {
+    c.starting = false;
+    for (const b of buttons) b.disabled = false;
   }
+  if (folderChoice !== c || !$('folderDialog').open) return;
   folderChoice = null;
   folderStartedAt = Date.now();
   renderFolderDialog();
@@ -2420,12 +2441,21 @@ async function askFolderRemovals(again = false) {
   const key = [...st.pendingRemovals].sort().join('\n');
   if (folderDeclined.has(key) && !again) return;
   folderAsking = true;
+  let askAgain = false;
   try {
-    const yes = await ask(txt.count('mappe_mange_vaek', st.pendingRemovals.length, { antal: st.pendingRemovals.length }), { okKey: 'flyt_til_papirkurv', danger: true });
-    if (yes) { folderDeclined.delete(key); window.NineMappe.confirmRemovals(); } else folderDeclined.add(key);
+    const n = st.pendingRemovals.length;
+    const yes = await ask(txt.count('mappe_mange_vaek', n, { antal: n }), { okKey: 'flyt_til_papirkurv', danger: true, focusCancel: true });
+    // Svaret gælder kun de filer, spørgsmålet handlede om. Har listen ændret sig, mens boksen
+    // stod åben (eller ventede i kø), spørges der igen om den nye.
+    const now = window.NineMappe.status();
+    const same = now.state === 'confirmRemovals' && [...now.pendingRemovals].sort().join('\n') === key;
+    if (!yes) folderDeclined.add(key);
+    else if (same) { folderDeclined.delete(key); window.NineMappe.confirmRemovals(); }
+    else askAgain = now.state === 'confirmRemovals';
   } finally {
     folderAsking = false;
   }
+  if (askAgain) askFolderRemovals(true);
 }
 
 function onFolderStatus(st) {

@@ -1,0 +1,438 @@
+/* Mappe på computeren: kobler afstemningen i mappe.js til en rigtig mappe i Chrome (File System
+ * Access API). Klassisk script, der skal indlæses efter md.js og mappe.js og før app.js.
+ * Giver den globale NineMappe. app.js kalder NineMappe.start(), når databasen er åben, og
+ * NineMappe.changed(), når en note eller sektion er gemt eller kommet fra skyen.
+ *
+ * Kun ét vindue ad gangen arbejder med mappen: det, der har Web Lock'en '9notes-mappe'. De andre
+ * vinduer beder det om at køre (BroadcastChannel) og viser dets status. Lukkes vinduet med låsen,
+ * overtager et af de andre den.
+ *
+ * Indstillingerne ligger i lageret settings under nøglen 'mappe':
+ * { handle, connected, archive, tasks, excluded, fallback, conflict, sectionFolders, pendingRemovals }.
+ * Indekset (sidste afstemning pr. fil) ligger i lageret files med stien som nøgle. */
+(function () {
+  'use strict';
+
+  const LOCK = '9notes-mappe';
+  const KEY = 'mappe';
+  const WRITE_DELAY = 2000; // skrivning ca. 2 sekunder efter sidste ændring
+  const WATCH_DELAY = 1000; // samler hændelser fra FileSystemObserver
+  const RETRY_DELAY = 2000; // en kørsel, der stoppede med 'changed', prøves igen
+  const MAX_RETRIES = 10; // derefter ventes der på næste udløser
+  const INTERVAL = 5 * 60 * 1000; // gennemgang hvert 5. minut
+  const RESERVED_FILES = ['CLAUDE.md', 'AGENTS.md'];
+
+  const nameKey = (name) => Mappe.nameKey(name);
+  const changedError = (what) => Object.assign(new Error(`Ændret undervejs: ${what}`), { code: 'changed' });
+  const isMissing = (err) => err && (err.name === 'NotFoundError' || err.name === 'TypeMismatchError');
+
+  /* ---------- Folder oven på FileSystemDirectoryHandle ----------
+   * Samme grænseflade og adfærd som test/fake-mappe.js (se Folder i mappe.js). tasks er
+   * opgavemappens navn: filerne i den læses ikke (planen ignorerer dem alligevel). */
+  function createFolder(root, { tasks } = {}) {
+    const split = (path) => {
+      const parts = path.split('/');
+      return { dirs: parts.slice(0, -1), name: parts[parts.length - 1] };
+    };
+    async function dirAt(parts, create) {
+      let dir = root;
+      for (const p of parts) dir = await dir.getDirectoryHandle(p, { create });
+      return dir;
+    }
+    async function dirOrNull(parts) {
+      try {
+        return await dirAt(parts, false);
+      } catch (err) {
+        if (isMissing(err)) return null;
+        throw err;
+      }
+    }
+    // Posten i mappen, der har samme navn, når store og små bogstaver og Unicode-form regnes som ens.
+    async function sameName(dir, name) {
+      for await (const [n, handle] of dir.entries()) if (nameKey(n) === nameKey(name)) return { name: n, handle };
+      return null;
+    }
+    // Kontrakten i mappe.js: { mtime, size } = filen skal være netop sådan; null = intet navn må
+    // findes; undefined = intet tjek. Passer det ikke, kastes 'changed', og intet er rørt.
+    async function check(path, expect) {
+      if (expect === undefined) return;
+      const { dirs, name } = split(path);
+      const dir = await dirOrNull(dirs);
+      const found = dir && (await sameName(dir, name));
+      let ok;
+      if (expect === null) ok = !found;
+      else if (found && found.name === name && found.handle.kind === 'file') {
+        const f = await found.handle.getFile();
+        ok = f.lastModified === expect.mtime && f.size === expect.size;
+      } else ok = false;
+      if (!ok) throw changedError(path);
+    }
+    // Tidspunkt og størrelse efter en skrivning. Har filen ikke det antal bytes, der blev skrevet,
+    // har nogen skrevet i den lige bagefter: mtime -1 får næste gennemgang til at læse den.
+    async function statOf(handle, bytes) {
+      const f = await handle.getFile();
+      return { mtime: bytes === undefined || f.size === bytes ? f.lastModified : -1, size: f.size };
+    }
+    async function writeData(dir, name, data) {
+      const handle = await dir.getFileHandle(name, { create: true });
+      // Chrome skriver i en midlertidig fil (navn.crswap) og bytter først ved close().
+      const w = await handle.createWritable();
+      try {
+        await w.write(data);
+        await w.close();
+      } catch (err) {
+        await w.abort().catch(() => {});
+        throw err;
+      }
+      return handle;
+    }
+    // Fjerner de mapper over filen, der er blevet tomme, men aldrig roden. removeEntry uden
+    // recursive fejler, hvis mappen ikke er tom, så en mappe med andre filer bliver stående.
+    async function prune(parts) {
+      for (let i = parts.length; i > 0; i--) {
+        try {
+          const parent = await dirAt(parts.slice(0, i - 1), false);
+          await parent.removeEntry(parts[i - 1]);
+        } catch {
+          return;
+        }
+      }
+    }
+
+    return {
+      // Hele mappen eller en fejl. En halv liste ville ligne forsvundne filer.
+      async list() {
+        const files = [];
+        const dirs = [];
+        async function walk(dir, prefix, top) {
+          for await (const [name, handle] of dir.entries()) {
+            if (name.startsWith('.')) continue;
+            if (handle.kind === 'directory') {
+              if (top) dirs.push(name);
+              if (top && tasks && nameKey(name) === nameKey(tasks)) continue;
+              await walk(handle, `${prefix}${name}/`, false);
+            } else if (/\.md$/i.test(name) && !(top && RESERVED_FILES.some((r) => nameKey(r) === nameKey(name)))) {
+              const f = await handle.getFile();
+              files.push({ path: prefix + name, mtime: f.lastModified, size: f.size });
+            }
+          }
+        }
+        await walk(root, '', true);
+        return { files, dirs };
+      },
+      // Teksten, som den står i filen, også med BOM (md.js fjerner den, når noten læses ind).
+      async read(path) {
+        const { dirs, name } = split(path);
+        try {
+          const f = await (await (await dirAt(dirs, false)).getFileHandle(name)).getFile();
+          return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await f.arrayBuffer());
+        } catch (err) {
+          throw Object.assign(new Error(`${path}: ${err.message}`), { name: err.name, path });
+        }
+      },
+      async write(path, text, expect) {
+        await check(path, expect);
+        const { dirs, name } = split(path);
+        const data = new TextEncoder().encode(text);
+        const handle = await writeData(await dirAt(dirs, true), name, data);
+        return statOf(handle, data.length);
+      },
+      async move(from, to, expect) {
+        await check(from, expect);
+        const src = split(from);
+        const dst = split(to);
+        const sameKey = nameKey(from) === nameKey(to);
+        // Målet må ikke findes (et kapløb med en anden, der lige har lavet filen).
+        if (!sameKey) await check(to, null);
+        const fromDir = await dirAt(src.dirs, false);
+        const handle = await fromDir.getFileHandle(src.name);
+        const toDir = await dirAt(dst.dirs, true);
+        let moved;
+        if (typeof handle.move === 'function') {
+          await handle.move(toDir, dst.name);
+          moved = await toDir.getFileHandle(dst.name);
+        } else {
+          // Uden move(): kopiér og fjern. Et navn, der kun skifter store og små bogstaver, ville
+          // her overskrive sig selv på macOS og derefter blive fjernet.
+          if (sameKey) throw new Error(`Kan ikke omdøbe ${from} til ${to} i denne browser`);
+          const data = await (await handle.getFile()).arrayBuffer();
+          moved = await writeData(toDir, dst.name, data);
+          await fromDir.removeEntry(src.name);
+        }
+        await prune(src.dirs);
+        return statOf(moved);
+      },
+      async remove(path, expect) {
+        await check(path, expect);
+        const { dirs, name } = split(path);
+        await (await dirAt(dirs, false)).removeEntry(name);
+        await prune(dirs);
+      },
+    };
+  }
+
+  /* ---------- Lokale lagre (via app.js) ---------- */
+  const local = () => window.nineApp.local;
+  const loadSettings = async () => (await local().get('settings', KEY)) || null;
+  const saveSettings = (patch) => local().merge('settings', KEY, patch);
+  const index = {
+    async all() {
+      return new Map((await local().getAll('files')).map(({ path, ...entry }) => [path, entry]));
+    },
+    put: (path, entry) => local().put('files', { ...entry, path }),
+    delete: (path) => local().delete('files', path),
+  };
+
+  /* ---------- Status ---------- */
+  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], pendingRemovals: [], error: null };
+  const listeners = new Set();
+  function setStatus(patch) {
+    status = { ...status, ...patch };
+    if (status.state !== 'error') status.error = null;
+    for (const cb of listeners) {
+      try {
+        cb(NineMappe.status());
+      } catch (err) {
+        console.warn('Mappe: fejl i onStatus', err);
+      }
+    }
+    if (holder) channel?.postMessage({ type: 'status', status });
+  }
+
+  /* ---------- Kørsler ---------- */
+  let holder = false; // dette vindue har låsen
+  let channel = null;
+  let running = null; // løftet for køen af kørsler
+  let queued = null; // { full, allowRemovals } til næste kørsel
+  let retries = 0;
+  let changeTimer = null;
+  let retryTimer = null;
+  let watchTimer = null;
+  let observer = null;
+  let observed = null;
+
+  // Kører sync nu eller lige efter den kørsel, der er i gang (ønskerne lægges sammen). Løftet
+  // opfyldes, når køen er tom. Kaster aldrig: udfaldet står i status.
+  function run({ full = false, allowRemovals = false } = {}) {
+    if (!holder) {
+      channel?.postMessage({ type: 'run', full, allowRemovals });
+      return Promise.resolve();
+    }
+    queued = { full: full || !!queued?.full, allowRemovals: allowRemovals || !!queued?.allowRemovals };
+    if (!running) {
+      running = (async () => {
+        while (queued) {
+          const next = queued;
+          queued = null;
+          await syncOnce(next);
+        }
+      })().finally(() => {
+        running = null;
+      });
+    }
+    return running;
+  }
+
+  async function permissionOf(handle) {
+    if (typeof handle.queryPermission !== 'function') return 'granted';
+    return handle.queryPermission({ mode: 'readwrite' });
+  }
+
+  async function syncOnce({ full, allowRemovals }) {
+    clearTimeout(retryTimer);
+    let settings;
+    try {
+      settings = await loadSettings();
+      if (!settings?.handle || !settings.connected) {
+        stopWatching();
+        if (status.state !== 'off') setStatus({ state: 'off' });
+        return;
+      }
+      if (status.folderName !== settings.handle.name) setStatus({ folderName: settings.handle.name });
+      if ((await permissionOf(settings.handle)) !== 'granted') {
+        setStatus({ state: 'needsPermission' });
+        return;
+      }
+      await watch(settings.handle);
+      const folder = createFolder(settings.handle, { tasks: settings.tasks });
+      const app = { ...window.nineApp.folderApp, saveSettings };
+      const result = await Mappe.sync({
+        folder, index, app, settings, busyId: window.nineApp.busyId(), allowRemovals, now: Date.now(), full,
+      });
+      retries = 0;
+      const fileCount = (await index.all()).size; // filerne, der hører til en note
+      setStatus({
+        state: result.pendingRemovals.length ? 'confirmRemovals' : 'ok',
+        lastSync: Date.now(), fileCount, skipped: result.skipped, pendingRemovals: result.pendingRemovals,
+      });
+    } catch (err) {
+      if (err?.code === 'changed') {
+        // Noten eller filen blev ændret undervejs: ikke en fejl, bare prøv igen om lidt. Et ja til
+        // fjernelser gælder kun den kørsel, brugeren sagde ja til; ellers spørges der igen.
+        if (++retries <= MAX_RETRIES) retryTimer = setTimeout(() => run({ full }), RETRY_DELAY);
+        return;
+      }
+      if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
+        const still = settings?.handle && (await permissionOf(settings.handle).catch(() => 'denied'));
+        if (still !== 'granted') {
+          setStatus({ state: 'needsPermission' });
+          return;
+        }
+      }
+      // Mappen kan ikke læses (fx under en synkronisering eller efter en flytning): pause til
+      // næste udløser. sync har ikke rørt noterne, når list() eller read() fejler.
+      console.warn('Mappe: afstemningen fejlede', err);
+      setStatus({ state: 'error', error: err?.message || String(err) });
+    }
+  }
+
+  /* ---------- Overvågning ---------- */
+  async function watch(handle) {
+    if (observed && (await observed.isSameEntry(handle).catch(() => false))) return;
+    stopWatching();
+    observed = handle;
+    if (typeof FileSystemObserver !== 'function') return;
+    try {
+      observer = new FileSystemObserver(() => {
+        clearTimeout(watchTimer);
+        watchTimer = setTimeout(() => run(), WATCH_DELAY);
+      });
+      await observer.observe(handle, { recursive: true });
+    } catch (err) {
+      console.warn('Mappe: kan ikke overvåge mappen; gennemgår den med faste mellemrum', err);
+      observer = null;
+    }
+  }
+  function stopWatching() {
+    observer?.disconnect();
+    observer = null;
+    observed = null;
+    clearTimeout(watchTimer);
+  }
+
+  // Holder låsen, så længe vinduet er åbent. Er den optaget, stilles der i kø, så dette vindue
+  // overtager, når vinduet med låsen lukkes.
+  function takeLock(onLock) {
+    const hold = () => new Promise(() => {});
+    if (!navigator.locks) {
+      onLock();
+      return;
+    }
+    navigator.locks.request(LOCK, { ifAvailable: true }, (lock) => {
+      if (lock) {
+        onLock();
+        return hold();
+      }
+      navigator.locks.request(LOCK, () => {
+        onLock();
+        return hold();
+      });
+    });
+  }
+
+  /* ---------- Grænsefladen ---------- */
+  const NineMappe = {
+    // Kun på computer i en browser, der kan vælge en mappe.
+    get supported() {
+      return typeof window.showDirectoryPicker === 'function' && !matchMedia('(max-width: 700px)').matches;
+    },
+
+    start() {
+      if (typeof BroadcastChannel === 'function') {
+        channel = new BroadcastChannel(LOCK);
+        channel.onmessage = ({ data }) => {
+          if (holder && data?.type === 'run') run(data);
+          else if (holder && data?.type === 'hello') channel.postMessage({ type: 'status', status });
+          else if (!holder && data?.type === 'status') setStatus(data.status);
+        };
+        channel.postMessage({ type: 'hello' });
+      }
+      takeLock(() => {
+        holder = true;
+        run({ full: true });
+      });
+      window.addEventListener('focus', () => run());
+      setInterval(() => run(), INTERVAL);
+    },
+
+    // Viser vælgeren. Skal kaldes fra et klik.
+    async choose() {
+      const handle = await window.showDirectoryPicker({ id: LOCK, mode: 'readwrite' });
+      const settings = await loadSettings();
+      const sameAsBefore = !!settings?.handle && (await settings.handle.isSameEntry(handle).catch(() => false));
+      const tasks = settings?.tasks ?? window.nineApp.folderDefaults().tasks;
+      const { files } = await createFolder(handle, { tasks }).list();
+      return { handle, sameAsBefore, fileCount: files.length };
+    },
+
+    /* Gemmer mappen og kører den første afstemning. Er det en anden mappe end den gemte, eller
+     * er resetIndex sat, glemmes indekset, sektionsmapperne og de ventende fjernelser: de handler
+     * om den anden mappe. Reserverede navne følger appens sprog i en ny mappe og bliver ellers. */
+    async connect(handle, { excluded, archive, tasks, resetIndex = false } = {}) {
+      const old = (await loadSettings()) || {};
+      const other = !!old.handle && !(await old.handle.isSameEntry(handle).catch(() => false));
+      const fresh = resetIndex || other || !old.handle;
+      const d = window.nineApp.folderDefaults();
+      if (resetIndex || other) await local().clear('files');
+      await saveSettings({
+        handle,
+        connected: true,
+        archive: archive ?? (fresh ? d.archive : old.archive ?? d.archive),
+        tasks: tasks ?? (fresh ? d.tasks : old.tasks ?? d.tasks),
+        excluded: excluded ?? old.excluded ?? [],
+        fallback: d.fallback,
+        conflict: d.conflict,
+        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [] } : {}),
+      });
+      setStatus({ state: 'ok', folderName: handle.name });
+      await run({ full: true });
+    },
+
+    // Filerne og noterne bliver, hvor de er. Handle og indeks huskes, så samme mappe kan fortsætte.
+    async disconnect() {
+      await saveSettings({ connected: false });
+      stopWatching();
+      setStatus({ state: 'off' });
+      await run();
+    },
+
+    // Kaldes, når en note eller sektion er gemt: afstemningen kører 2 sekunder efter sidste ændring.
+    changed() {
+      if (!holder || status.state === 'off') return;
+      clearTimeout(changeTimer);
+      changeTimer = setTimeout(() => run(), WRITE_DELAY);
+    },
+
+    status() {
+      return { ...status, skipped: [...status.skipped], pendingRemovals: [...status.pendingRemovals] };
+    },
+
+    onStatus(callback) {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+
+    // Beder om adgang igen. Skal kaldes fra et klik.
+    async grant() {
+      const settings = await loadSettings();
+      if (!settings?.handle) return;
+      const state = typeof settings.handle.requestPermission === 'function'
+        ? await settings.handle.requestPermission({ mode: 'readwrite' }) : 'granted';
+      if (state === 'granted') await run({ full: true });
+    },
+
+    // Brugeren har sagt ja til, at noterne til de forsvundne filer kommer i papirkurven.
+    confirmRemovals() {
+      return run({ allowRemovals: true });
+    },
+
+    async setExcluded(ids) {
+      await saveSettings({ excluded: [...ids] });
+      await run();
+    },
+
+    createFolder, // til test fra konsollen
+  };
+
+  window.NineMappe = NineMappe;
+})();

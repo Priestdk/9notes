@@ -5,7 +5,9 @@
  * rigtig sletning), så synkronisering kan tilføjes senere uden datamigrering. */
 // Databasens interne navn beholdes, så eksisterende noter ikke forsvinder.
 const DB_NAME = 'noter';
-const DB_VERSION = 3; // v2: opgavelister ('lists'); v3: notesektioner ('sections')
+// v2: opgavelister ('lists'); v3: notesektioner ('sections'); v4: mappe på computeren ('files'
+// med en post pr. fil og 'settings'). v4 tilføjer kun lagre og rører ingen eksisterende poster.
+const DB_VERSION = 4;
 let db;
 
 function openDB() {
@@ -17,6 +19,9 @@ function openDB() {
           req.result.createObjectStore(name, { keyPath: 'id' });
         }
       }
+      // Kun på denne computer; synkroniseres ikke (se mappe-browser.js).
+      if (!req.result.objectStoreNames.contains('files')) req.result.createObjectStore('files', { keyPath: 'path' });
+      if (!req.result.objectStoreNames.contains('settings')) req.result.createObjectStore('settings', { keyPath: 'key' });
     };
     // Et andet 9Notes-vindue med en ældre version holder databasen åben.
     req.onblocked = () => {
@@ -45,10 +50,11 @@ function run(store, mode, fn) {
 const getAll = (store) => run(store, 'readonly', (s) => s.getAll());
 // Lokal gemning uden sync (bruges til poster, der kommer fra en anden enhed).
 const putLocal = (store, obj) => run(store, 'readwrite', (s) => s.put(obj));
-// Al gemning går herigennem, så sync.js også får ændringen med.
+// Al gemning går herigennem, så sync.js og mappen på computeren også får ændringen med.
 const save = async (store, obj) => {
   await putLocal(store, obj);
   window.nineSync?.push(store, obj);
+  if (store === 'notes' || store === 'sections') window.NineMappe?.changed();
 };
 
 function newRecord(fields) {
@@ -2087,9 +2093,14 @@ async function applyRemote(store, rec) {
     target = Object.assign(local, rec);
   } else arr.push(rec);
   await putLocal(store, target);
+  scheduleRerender();
+  if (store === 'notes' || store === 'sections') window.NineMappe?.changed();
+  return true;
+}
+
+function scheduleRerender() {
   clearTimeout(rerenderTimer);
   rerenderTimer = setTimeout(rerenderAfterSync, 100);
-  return true;
 }
 
 /* Hver enhed har oprettet sin egen standardliste "Opgaver" (på enhedens sprog). Findes
@@ -2129,7 +2140,100 @@ async function rerenderAfterSync() {
   if (view === 'trash') renderTrash();
 }
 
-window.nineApp = { getAll, applyRemote };
+/* ---------- Mappe på computeren ----------
+ * Det, mappe-browser.js og Mappe.sync (mappe.js) bruger. Se kontrakten over sync i mappe.js. */
+const changedError = (id) => Object.assign(new Error(`Noten er ændret undervejs: ${id}`), { code: 'changed' });
+
+// Noten, brugeren skriver i: den åbne note, når editoren har fokus, eller når en gemning venter.
+const busyId = () => (document.activeElement === editor || pendingNote ? currentId : null);
+const isBusy = (id) => id === busyId() || id === pendingNote?.id;
+
+const folderApp = {
+  notes: async () => notes,
+  sections: async () => sections,
+
+  /* En ny note (uden id) eller en rettelse af en eksisterende fra en fil. Kun felterne i
+   * handlingen ændres. Er noten rettet, siden sync kiggede (baseUpdatedAt), eller skriver
+   * brugeren i den, ændres intet, og sync prøver igen senere. */
+  async importNote(a) {
+    if (!a.id) {
+      const note = newRecord({
+        html: a.html,
+        ...(a.frontmatter ? { frontmatter: a.frontmatter } : {}),
+        ...(a.sectionId ? { sectionId: a.sectionId } : {}),
+        ...(a.archived ? { archivedAt: a.updatedAt } : {}),
+        order: a.order, createdAt: a.createdAt, updatedAt: a.updatedAt,
+      });
+      notes.push(note);
+      await save('notes', note);
+      scheduleRerender();
+      return note.id;
+    }
+    const note = notes.find((n) => n.id === a.id);
+    if (!note || isBusy(a.id) || (a.baseUpdatedAt !== undefined && note.updatedAt !== a.baseUpdatedAt)) throw changedError(a.id);
+    const fields = { html: a.html, order: a.order, updatedAt: a.updatedAt };
+    if (a.frontmatter || note.frontmatter !== undefined) fields.frontmatter = a.frontmatter ?? null;
+    // I arkivet beholder noten sin sektion (som i planen), så den kommer samme sted hen igen.
+    const sectionId = a.archived ? note.sectionId ?? null : a.sectionId ?? null;
+    if ((note.sectionId ?? null) !== sectionId) fields.sectionId = sectionId;
+    if (a.archived && !note.archivedAt) fields.archivedAt = a.updatedAt;
+    if (!a.archived && note.archivedAt) fields.archivedAt = null;
+    Object.assign(note, fields);
+    if (note.id === currentId) refreshOpenNote();
+    await save('notes', note);
+    scheduleRerender();
+    return note.id;
+  },
+
+  async trashNote(id, baseUpdatedAt) {
+    const note = notes.find((n) => n.id === id);
+    if (!note || note.deleted || note.trashedAt) return;
+    if (isBusy(id) || (baseUpdatedAt !== undefined && note.updatedAt !== baseUpdatedAt)) throw changedError(id);
+    await moveToTrash('notes', note);
+    if (id === currentId) refreshOpenNote();
+    scheduleRerender();
+  },
+
+  async createSection(folder) {
+    const last = liveSections().at(-1);
+    const s = newRecord({ name: folder, order: last ? sectionOrder(last) + 1000 : Date.now() });
+    sections.push(s);
+    await save('sections', s);
+    scheduleRerender();
+    return s.id;
+  },
+
+  async renameSection(id, folder) {
+    const s = sections.find((x) => x.id === id);
+    if (!s) throw changedError(id);
+    Object.assign(s, { name: folder, updatedAt: Date.now() });
+    await save('sections', s);
+    scheduleRerender();
+  },
+};
+
+// Navne, når en mappe vælges. Arkiv og Opgaver ændres ikke bagefter (se mappe-browser.js).
+function folderDefaults() {
+  const en = document.documentElement.lang === 'en';
+  // TODO (Task 7): brug tekstnøglerne mappe_arkiv og mappe_opgaver, når de er i tekster.csv.
+  return { archive: 'Arkiv', tasks: 'Opgaver', fallback: txt('ny_note'), conflict: en ? 'conflict' : 'konflikt' };
+}
+
+// De lagre, der kun findes på denne computer ('files' og 'settings').
+const local = {
+  getAll,
+  get: (store, key) => run(store, 'readonly', (s) => s.get(key)),
+  put: putLocal,
+  delete: (store, key) => run(store, 'readwrite', (s) => s.delete(key)),
+  clear: (store) => run(store, 'readwrite', (s) => s.clear()),
+  // Fletter felterne ind i posten i én transaktion, så andre ændringer imens ikke går tabt.
+  merge: (store, key, patch) => run(store, 'readwrite', (s) => {
+    const r = s.get(key);
+    r.onsuccess = () => s.put({ ...(r.result || { [s.keyPath]: key }), ...patch });
+  }),
+};
+
+window.nineApp = { getAll, applyRemote, folderApp, busyId, folderDefaults, local };
 
 /* ---------- Opdateringsbesked ----------
  * Et fingeraftryk af appens filer gemmes. Er det ændret siden sidste start,
@@ -2226,9 +2330,12 @@ async function start() {
     navigator.serviceWorker.register('sw.js');
   }
   checkForNewVersion();
-  editor.addEventListener('blur', () => setTimeout(refreshOpenNote, 400));
+  // Når brugeren forlader noten, kan en ventende rettelse fra mappen komme ind.
+  editor.addEventListener('blur', () => { setTimeout(refreshOpenNote, 400); window.NineMappe?.changed(); });
   // Sync er en tilføjelse: fejler indlæsningen (fx offline), virker appen som før.
   import('./sync.js').catch((e) => console.warn('Sync ikke tilgængelig:', e));
+  // Mappen på computeren er også en tilføjelse: uden den virker appen som før.
+  try { window.NineMappe?.start(); } catch (e) { console.warn('Mappe ikke tilgængelig:', e); }
   window.addEventListener('blur', reloadIfUpdated);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') reloadIfUpdated();

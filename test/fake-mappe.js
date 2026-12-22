@@ -1,0 +1,98 @@
+/* En mappe i hukommelsen med samme grænseflade som den rigtige (Folder i mappe.js), til testene.
+ * files: Map<sti, { text, mtime, size? }> med alle filer, også dem, 9Notes ignorerer. Testene
+ * retter i den direkte for at efterligne ændringer udefra. size overskriver tekstens længde
+ * (til store filer). Mapper huskes for sig, så en mappe, som brugeren har tømt udefra, bliver
+ * stående som på et rigtigt filsystem. Navne, der kun afviger i store og små bogstaver eller
+ * Unicode-form, regnes som ens, som på macOS: at skrive eller flytte oven i sådan et navn er en
+ * fejl her, så testene opdager det. */
+const Mappe = require('../mappe.js');
+
+const RESERVED_FILES = ['CLAUDE.md', 'AGENTS.md'];
+const bytes = (text) => Buffer.byteLength(text);
+const parentsOf = (path) => {
+  const parts = path.split('/');
+  return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
+};
+
+// Det, list() springer over: skjulte navne, filer, der ikke er md, og CLAUDE.md og AGENTS.md øverst.
+// Opgavemappen kender mappen ikke; den sorterer planen fra.
+function ignored(path) {
+  const parts = path.split('/');
+  if (parts.some((p) => p.startsWith('.')) || !/\.md$/i.test(path)) return true;
+  return parts.length === 1 && RESERVED_FILES.some((f) => Mappe.nameKey(f) === Mappe.nameKey(path));
+}
+
+function createFakeFolder(initial = {}, clock = () => 0) {
+  const files = new Map();
+  const dirs = new Set();
+  let failList = false;
+
+  const sameName = (path) => [...files.keys()].find((p) => Mappe.nameKey(p) === Mappe.nameKey(path));
+  const makeDirs = (path) => parentsOf(path).forEach((d) => dirs.add(d));
+  // Fjerner mapperne over stien, der er blevet tomme, men aldrig roden.
+  function pruneDirs(path) {
+    for (const dir of parentsOf(path).reverse()) {
+      const prefix = `${dir}/`;
+      const inUse = [...files.keys(), ...dirs].some((p) => p.startsWith(prefix));
+      if (inUse) return;
+      dirs.delete(dir);
+    }
+  }
+  const stat = (path) => {
+    const f = files.get(path);
+    return { mtime: f.mtime, size: f.size ?? bytes(f.text) };
+  };
+
+  for (const [path, text] of Object.entries(initial)) {
+    files.set(path, { text, mtime: clock() });
+    makeDirs(path);
+  }
+
+  return {
+    files,
+    failNextList() {
+      failList = true;
+    },
+    async list() {
+      if (failList) {
+        failList = false;
+        throw new Error('Mappen kan ikke læses');
+      }
+      const all = [...files.keys()];
+      const tops = [...dirs, ...all.flatMap(parentsOf)].filter((d) => !d.includes('/') && !d.startsWith('.'));
+      return {
+        files: all.filter((p) => !ignored(p)).map((path) => ({ path, ...stat(path) })),
+        dirs: [...new Set(tops)],
+      };
+    },
+    async read(path) {
+      if (!files.has(path)) throw new Error(`Findes ikke: ${path}`);
+      return files.get(path).text;
+    },
+    async write(path, text) {
+      const other = sameName(path);
+      if (other !== undefined && other !== path) throw new Error(`Navnet er optaget: ${path} (${other})`);
+      files.set(path, { text, mtime: clock() });
+      makeDirs(path);
+      return stat(path);
+    },
+    async move(from, to) {
+      if (!files.has(from)) throw new Error(`Findes ikke: ${from}`);
+      const other = sameName(to);
+      if (other !== undefined && other !== from) throw new Error(`Navnet er optaget: ${to} (${other})`);
+      const f = files.get(from);
+      files.delete(from);
+      files.set(to, f); // en flytning beholder filens tidspunkt
+      makeDirs(to);
+      pruneDirs(from);
+      return stat(to);
+    },
+    async remove(path) {
+      if (!files.has(path)) throw new Error(`Findes ikke: ${path}`);
+      files.delete(path);
+      pruneDirs(path);
+    },
+  };
+}
+
+module.exports = { createFakeFolder };

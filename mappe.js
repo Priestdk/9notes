@@ -1,6 +1,7 @@
 /* Mappe: noterne som md-filer i en mappe, brugeren vælger. Her findes filnavne, de stier,
- * noterne skal have, og planen for, hvad en afstemning skal gøre. Rene funktioner; bruges af
- * app.js og testene (require). Kræver md.js. */
+ * noterne skal have, og planen for, hvad en afstemning skal gøre (rene funktioner), og til sidst
+ * scan og sync, der udfører planen mod en mappe-grænseflade. Bruges af app.js og testene
+ * (require). Kræver md.js. */
 (function (root) {
   const Md = typeof module !== 'undefined' && module.exports ? require('./md.js') : root.Md;
 
@@ -589,7 +590,165 @@
     return { actions: [...sectionActions, ...fileActions, ...noteActions], pendingRemovals, skipped, sectionFolders: folders };
   }
 
-  const Mappe = { nameKey, safeName, uniqueName, sectionFolders, desiredPaths, syncFields, plan };
+  /* ---------- Gennemgang og udførelse ----------
+   *
+   * Folder er grænsefladen til mappen (mappe-browser.js i browseren, test/fake-mappe.js i
+   * testene). Alle stier er relative og bruger "/".
+   * - list() → { files: [{ path, mtime, size }], dirs: [mapper øverst] }. Springer over det,
+   *   9Notes ignorerer (skjulte navne, filer, der ikke er md, CLAUDE.md og AGENTS.md øverst).
+   * - read(path) → tekst. write(path, text) → { mtime, size } og opretter mapper.
+   * - move(from, to) → { mtime, size }. remove(path). Begge fjerner mappen over filen, hvis den
+   *   bliver tom og ikke er roden. */
+
+  const subtle = typeof crypto !== 'undefined' && crypto.subtle ? crypto.subtle : require('node:crypto').webcrypto.subtle;
+
+  // SHA-256 af teksten (UTF-8) som hex.
+  async function hash(text) {
+    const digest = await subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  /* scan(folder, index) → { files: Map<sti, { mtime, size, hash, text? }>, dirs }. index er
+   * Map<sti, post> som i plan. En fil læses kun, når tidspunkt eller størrelse afviger fra
+   * indekset; ellers gælder indeksets kontrolsum. text er med, når indholdet er nyt eller ændret.
+   * En fil over grænsen læses slet ikke: den får en kontrolsum, der aldrig passer med indekset,
+   * så planen springer den over (skipped). Kan mappen eller en fil ikke læses, afvises løftet. */
+  async function scan(folder, index) {
+    const listing = await folder.list();
+    const files = new Map();
+    for (const { path, mtime, size } of listing.files) {
+      const e = index.get(path);
+      if (e && e.mtime === mtime && e.size === size) {
+        files.set(path, { mtime, size, hash: e.hash });
+      } else if (size > MAX_SIZE) {
+        files.set(path, { mtime, size, hash: `ulæst:${size}:${mtime}` });
+      } else {
+        const text = await folder.read(path);
+        const h = await hash(text);
+        files.set(path, { mtime, size, hash: h, ...(e?.hash === h ? {} : { text }) });
+      }
+    }
+    return { files, dirs: listing.dirs };
+  }
+
+  /* sync({ folder, index, app, settings, busyId, allowRemovals, now })
+   *   → { pendingRemovals, skipped, changed }.
+   * index: { all() → Map, put(sti, post), delete(sti) }, gerne asynkrone.
+   * app: { notes(), sections(), importNote(handling) → id, trashNote(id),
+   *        createSection(mappe) → id, renameSection(id, mappe), saveSettings(settings) }.
+   * importNote får import-handlingen med sectionId slået op (også for en sektion, der lige er
+   * oprettet), og for en konfliktkopi en handling med type 'conflict', id null og
+   * createdAt, order og updatedAt = now. Uden id opretter den en ny note; ellers retter den
+   * noten. trashNote skal tåle en note, der allerede er i papirkurven eller ikke findes.
+   *
+   * Kører scan, plan og så handlingerne i rækkefølge, præcis som planen forventer (se plan).
+   * Efter hver handling får indekset filens nye kontrolsum, tidspunkt og størrelse, så 9Notes
+   * kan genkende sine egne skriverier. Note-felterne (syncFields) tages fra den udgave af
+   * noten, handlingen skrev, læste ind eller forbandt, aldrig fra noten, som den er bagefter:
+   * brugeren kan have skrevet videre imens, og den tekst er ikke kommet i filen.
+   * Kan mappen ikke læses, afvises løftet, før appen røres. Fejler en handling, stopper
+   * kørslen, og fejlen sendes videre; indekset har kun de handlinger, der blev udført. */
+  async function sync({ folder, index, app, settings, busyId = null, allowRemovals = false, now }) {
+    const map = await index.all();
+    const { files, dirs } = await scan(folder, map);
+    // Et øjebliksbillede: noterne i appen kan ændre sig, mens handlingerne udføres.
+    const notes = (await app.notes()).map((n) => ({ ...n }));
+    const sections = (await app.sections()).map((s) => ({ ...s }));
+    const result = plan({ notes, sections, settings, index: map, files, dirs, busyId, allowRemovals, now });
+
+    // Udgaven af hver note, som handlingerne kender den: øjebliksbilledet plus det, der er læst ind.
+    const versions = new Map(notes.map((n) => [n.id, n]));
+    const folderId = new Map(Object.entries(settings.sectionFolders || {}).map(([id, f]) => [nameKey(f), id]));
+    const resolve = (a) => a.sectionId ?? (a.sectionFolder ? folderId.get(nameKey(a.sectionFolder)) ?? null : null);
+    const created = {};
+
+    // Én post pr. note: idets andre poster fjernes.
+    async function put(path, id, entry) {
+      if (id === null || id === undefined) throw new Error(`Ingen note til ${path}`);
+      for (const [p, e] of map) {
+        if (e.id === id && p !== path) {
+          map.delete(p);
+          await index.delete(p);
+        }
+      }
+      const next = { id, ...entry };
+      map.set(path, next);
+      await index.put(path, next);
+    }
+    async function remove(path) {
+      map.delete(path);
+      await index.delete(path);
+    }
+    const scanned = (path) => {
+      const f = files.get(path);
+      if (!f) throw new Error(`Filen er ikke i mappen: ${path}`);
+      return { hash: f.hash, mtime: f.mtime, size: f.size };
+    };
+
+    for (const a of result.actions) {
+      if (a.type === 'newSection') {
+        const id = await app.createSection(a.folder);
+        folderId.set(nameKey(a.folder), id);
+        created[id] = a.folder;
+      } else if (a.type === 'renameSection') {
+        await app.renameSection(a.id, a.folder);
+        folderId.set(nameKey(a.folder), a.id);
+      } else if (a.type === 'import') {
+        const action = { ...a, sectionId: resolve(a) };
+        const id = (await app.importNote(action)) ?? a.id;
+        const version = { ...(versions.get(id) ?? {}), id, html: a.html, frontmatter: a.frontmatter, updatedAt: a.updatedAt };
+        versions.set(id, version);
+        await put(a.path, id, { ...scanned(a.path), ...syncFields(version) });
+      } else if (a.type === 'conflict') {
+        const action = { ...a, id: null, sectionId: resolve(a), createdAt: now, order: now, updatedAt: now };
+        const id = await app.importNote(action);
+        const version = { id, html: a.html, frontmatter: a.frontmatter, updatedAt: now };
+        versions.set(id, version);
+        if (a.path) {
+          const text = Md.noteToFile(version);
+          const stat = await folder.write(a.path, text);
+          await put(a.path, id, { hash: await hash(text), ...stat, ...syncFields(version) });
+        }
+      } else if (a.type === 'write') {
+        const version = versions.get(a.id);
+        // Teksten er lavet af denne udgave. Passer de ikke sammen, er der en fejl i planen, og
+        // indekset ville huske en tekst, der ikke er i filen.
+        if (!version || Md.noteToFile(version) !== a.text) throw new Error(`Uventet tekst til ${a.path}`);
+        const stat = await folder.write(a.path, a.text);
+        await put(a.path, a.id, { hash: await hash(a.text), ...stat, ...syncFields(version) });
+      } else if (a.type === 'move') {
+        const e = map.get(a.from);
+        if (!e) throw new Error(`Filen er ikke i indekset: ${a.from}`);
+        const stat = await folder.move(a.from, a.to);
+        await remove(a.from);
+        // Note-felterne følger med: noten er ikke skrevet, blot flyttet.
+        const { id, hash: h, mtime, size, ...noteFields } = e;
+        await put(a.to, a.id ?? id, { ...noteFields, hash: h, ...stat });
+      } else if (a.type === 'remove') {
+        await folder.remove(a.path);
+        await remove(a.path);
+      } else if (a.type === 'trash') {
+        const n = versions.get(a.id);
+        if (n && !n.deleted && !n.trashedAt) await app.trashNote(a.id);
+        await remove(a.path);
+      } else if (a.type === 'link') {
+        await put(a.path, a.id, { ...scanned(a.path), ...syncFields(versions.get(a.id)) });
+      } else {
+        throw new Error(`Ukendt handling: ${a.type}`);
+      }
+    }
+
+    // Sektionsmapperne gemmes først nu; under kørslen skulle de gamle navne gælde.
+    const folders = { ...result.sectionFolders, ...created };
+    const old = settings.sectionFolders || {};
+    const keys = new Set([...Object.keys(folders), ...Object.keys(old)]);
+    const foldersChanged = [...keys].some((k) => folders[k] !== old[k]);
+    if (foldersChanged) await app.saveSettings({ ...settings, sectionFolders: folders });
+
+    return { pendingRemovals: result.pendingRemovals, skipped: result.skipped, changed: result.actions.length > 0 || foldersChanged };
+  }
+
+  const Mappe = { nameKey, safeName, uniqueName, sectionFolders, desiredPaths, syncFields, plan, hash, scan, sync };
   if (typeof module !== 'undefined' && module.exports) module.exports = Mappe;
   else root.Mappe = Mappe;
 })(typeof self !== 'undefined' ? self : this);

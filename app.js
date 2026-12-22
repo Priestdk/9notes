@@ -693,6 +693,8 @@ function closeMenu() {
 
 function toggleMenu() {
   const open = $('moreMenu').hidden;
+  // Mappe på computeren: kun på computer i en browser, der kan vælge en mappe.
+  $('folderNav').hidden = !window.NineMappe?.supported;
   $('moreMenu').hidden = !open;
   $('moreBtn').setAttribute('aria-expanded', String(open));
 }
@@ -2215,8 +2217,7 @@ const folderApp = {
 // Navne, når en mappe vælges. Arkiv og Opgaver ændres ikke bagefter (se mappe-browser.js).
 function folderDefaults() {
   const en = document.documentElement.lang === 'en';
-  // TODO (Task 7): brug tekstnøglerne mappe_arkiv og mappe_opgaver, når de er i tekster.csv.
-  return { archive: 'Arkiv', tasks: 'Opgaver', fallback: txt('ny_note'), conflict: en ? 'conflict' : 'konflikt' };
+  return { archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), conflict: en ? 'conflict' : 'konflikt' };
 }
 
 // De lagre, der kun findes på denne computer ('files' og 'settings').
@@ -2234,6 +2235,231 @@ const local = {
 };
 
 window.nineApp = { getAll, applyRemote, folderApp, busyId, folderDefaults, local };
+
+/* ---------- Mappe på computeren: menupunkt, vindue og banner ----------
+ * Vinduet har tre tilstande: ingen mappe valgt, valgt før start og forbundet. Det, der vises,
+ * kommer fra NineMappe.status(), for connect, setExcluded og disconnect udføres måske af et
+ * andet vindue (det med låsen), og at kaldet er færdigt, betyder ikke, at mappen er forbundet. */
+let folderChoice = null; // { handle, sameAsBefore, fileCount, excluded: Set } mellem valg og Start
+let folderStartedAt = 0; // tidspunktet for Start; indtil en kørsel er færdig derefter, gemmes der
+let folderAsking = false;
+const folderDeclined = new Set(); // ventende fjernelser, brugeren har sagt nej til i denne session
+
+const folderSettings = async () => (await local.get('settings', 'mappe')) || {};
+
+// Sikkerhedskopi af alt (også papirkurv, arkiv og slettede poster) som JSON i Overførsler.
+async function downloadBackup() {
+  const [n, t, l, s] = await Promise.all(['notes', 'tasks', 'lists', 'sections'].map(getAll));
+  const data = JSON.stringify({ app: '9Notes', createdAt: new Date().toISOString(), notes: n, tasks: t, lists: l, sections: s }, null, 1);
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `9Notes-sikkerhedskopi-${day}.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+// Antal noter, der får en fil: ikke i papirkurven, med en titel og ikke i en sektion, der er holdt ude.
+function folderNoteCount(excluded) {
+  const live = new Set(liveSections().map((s) => s.id));
+  return notes.filter((n) => !n.deleted && !n.trashedAt && Md.title(n.html)
+    && !(live.has(n.sectionId) && excluded.has(n.sectionId))).length;
+}
+
+const folderSaveText = (excluded) => {
+  const n = folderNoteCount(excluded);
+  return txt.count('mappe_vil_gemme', n, { antal: n });
+};
+
+// Afkrydsningsfelter for sektionerne. onToggle(id, checked, box) bestemmer, hvad der sker.
+function renderFolderSections(box, excluded, onToggle) {
+  box.replaceChildren();
+  const secs = liveSections();
+  box.hidden = !secs.length;
+  if (!secs.length) return;
+  const head = Object.assign(document.createElement('div'), { className: 'remind-label', textContent: txt('mappe_sektioner') });
+  const list = Object.assign(document.createElement('div'), { className: 'folder-sections' });
+  for (const s of secs) {
+    const label = document.createElement('label');
+    const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !excluded.has(s.id) });
+    cb.addEventListener('change', () => onToggle(s, cb.checked, cb));
+    label.append(cb, document.createTextNode(s.name));
+    list.append(label);
+  }
+  box.append(head, list);
+}
+
+async function renderFolderDialog() {
+  const st = window.NineMappe.status();
+  const connected = st.state !== 'off' || !!folderStartedAt;
+  $('folderIntro').hidden = !!folderChoice || connected;
+  $('folderReady').hidden = !folderChoice;
+  $('folderConnected').hidden = !!folderChoice || !connected;
+  if (folderChoice) {
+    const c = folderChoice;
+    $('folderReadyText').textContent = txt.count('mappe_klar', c.fileCount, { navn: c.handle.name, antal: c.fileCount });
+    $('folderWillSave').textContent = folderSaveText(c.excluded);
+    $('folderWillFetch').textContent = txt.count('mappe_vil_hente', c.fileCount, { antal: c.fileCount });
+    $('folderWillFetch').hidden = !c.fileCount;
+    renderFolderSections($('folderReadySections'), c.excluded, (s, on) => {
+      if (on) c.excluded.delete(s.id); else c.excluded.add(s.id);
+      $('folderWillSave').textContent = folderSaveText(c.excluded);
+    });
+    return;
+  }
+  if (!connected) return;
+  // Den første gemning efter Start: vent på en kørsel, der er færdig efter Start.
+  const saving = !!folderStartedAt && st.state === 'ok' && !(st.lastSync >= folderStartedAt);
+  const time = st.lastSync ? new Date(st.lastSync).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
+  $('folderStatus').textContent = saving || !st.lastSync
+    ? `"${st.folderName ?? ''}" · ${txt('mappe_gemmer')}`
+    : txt.count('mappe_status', st.fileCount, { navn: st.folderName ?? '', tid: time, antal: st.fileCount });
+  const problem = st.state === 'needsPermission' ? txt('mappe_banner_adgang', { navn: st.folderName ?? '' })
+    : st.state === 'error' ? txt('mappe_ikke_laest') : '';
+  $('folderProblem').textContent = problem;
+  $('folderProblem').title = st.state === 'error' ? st.error || '' : '';
+  $('folderProblem').hidden = !problem;
+  $('folderGrant').hidden = st.state !== 'needsPermission';
+
+  // Filer, der er sprunget over: for store eller ikke UTF-8. "Vis" folder stierne ud.
+  const skipped = $('folderSkipped');
+  const open = new Set([...skipped.querySelectorAll('details[open]')].map((d) => d.dataset.reason));
+  skipped.replaceChildren();
+  const skipText = {
+    size: (n) => txt.count('mappe_for_store', n, { antal: n }),
+    encoding: (n) => txt.count('mappe_ikke_utf8', n, { antal: n }),
+  };
+  for (const [reason, text] of Object.entries(skipText)) {
+    const paths = st.skipped.filter((p) => (st.skippedReasons[p] || 'size') === reason);
+    if (!paths.length) continue;
+    const det = Object.assign(document.createElement('details'), { className: 'folder-skipped', open: open.has(reason) });
+    det.dataset.reason = reason;
+    const sum = document.createElement('summary');
+    sum.append(`${text(paths.length)} `, Object.assign(document.createElement('span'), { className: 'folder-show', textContent: txt('mappe_vis') }));
+    const ul = document.createElement('ul');
+    for (const p of paths) ul.append(Object.assign(document.createElement('li'), { textContent: p }));
+    det.append(sum, ul);
+    skipped.append(det);
+  }
+
+  const excluded = new Set((await folderSettings()).excluded || []);
+  renderFolderSections($('folderSections'), excluded, async (s, on, cb) => {
+    if (!on && !await ask(txt('mappe_fjern_sektion_spoerg', { navn: s.name }), { okKey: 'mappe_fjern', danger: true })) {
+      cb.checked = true;
+      return;
+    }
+    const now = new Set((await folderSettings()).excluded || []);
+    if (on) now.delete(s.id); else now.add(s.id);
+    try { await window.NineMappe.setExcluded([...now]); } catch (e) { cb.checked = !on; folderError(e); }
+  });
+}
+
+const folderError = (e) => ask(txt('mappe_fejl', { fejl: e?.message || String(e) }), { alert: true });
+
+function openFolderDialog() {
+  closeMenu();
+  folderChoice = null;
+  const dlg = $('folderDialog');
+  renderFolderDialog();
+  if (!dlg.open) dlg.showModal();
+  askFolderRemovals(true);
+}
+
+// Viser mappevælgeren (skal ske fra et klik) og derefter tilstanden "valgt før start".
+async function chooseFolder() {
+  let choice;
+  try {
+    choice = await window.NineMappe.choose();
+  } catch (e) {
+    if (e?.name !== 'AbortError') folderError(e);
+    return;
+  }
+  const settings = await folderSettings();
+  // Samme mappe som før: de sektioner, der var holdt ude, er det stadig.
+  const excluded = new Set(settings.handle ? settings.excluded || [] : []);
+  folderChoice = { ...choice, excluded };
+  renderFolderDialog();
+}
+
+// Start: først sikkerhedskopien, så forbindelsen. Fejler kopien, forbindes intet.
+async function startFolder() {
+  const c = folderChoice;
+  if (!c) return;
+  try {
+    await downloadBackup();
+  } catch (e) {
+    ask(txt('mappe_kopi_fejl', { fejl: e?.message || String(e) }), { alert: true });
+    return;
+  }
+  folderChoice = null;
+  folderStartedAt = Date.now();
+  renderFolderDialog();
+  try {
+    await window.NineMappe.connect(c.handle, { excluded: [...c.excluded] });
+  } catch (e) {
+    folderStartedAt = 0;
+    renderFolderDialog();
+    folderError(e);
+  }
+}
+
+// Banneret øverst, når adgangen til mappen er væk.
+function updateFolderBanner(st) {
+  const show = st.state === 'needsPermission';
+  if (show) $('folderBannerText').textContent = txt('mappe_banner_adgang', { navn: st.folderName ?? '' });
+  $('folderBanner').hidden = !show;
+}
+
+/* Mange filer væk på én gang: spørg, før noterne kommer i papirkurven. Kun i det vindue, man
+ * ser, og kun én gang pr. sæt filer; åbnes vinduet Mappe på computeren, spørges der igen. */
+async function askFolderRemovals(again = false) {
+  const st = window.NineMappe.status();
+  if (st.state !== 'confirmRemovals' || folderAsking || document.visibilityState !== 'visible') return;
+  const key = [...st.pendingRemovals].sort().join('\n');
+  if (folderDeclined.has(key) && !again) return;
+  folderAsking = true;
+  try {
+    const yes = await ask(txt.count('mappe_mange_vaek', st.pendingRemovals.length, { antal: st.pendingRemovals.length }), { okKey: 'flyt_til_papirkurv', danger: true });
+    if (yes) { folderDeclined.delete(key); window.NineMappe.confirmRemovals(); } else folderDeclined.add(key);
+  } finally {
+    folderAsking = false;
+  }
+}
+
+function onFolderStatus(st) {
+  if (folderStartedAt && st.state !== 'off' && (st.state !== 'ok' || st.lastSync >= folderStartedAt)) folderStartedAt = 0;
+  updateFolderBanner(st);
+  if ($('folderDialog').open) renderFolderDialog();
+  askFolderRemovals();
+}
+
+function wireFolder() {
+  const M = window.NineMappe;
+  if (!M) return;
+  $('folderNav').addEventListener('click', openFolderDialog);
+  $('folderChoose').addEventListener('click', chooseFolder);
+  $('folderChange').addEventListener('click', chooseFolder);
+  $('folderStart').addEventListener('click', startFolder);
+  $('folderCancel').addEventListener('click', () => { folderChoice = null; renderFolderDialog(); if (M.status().state === 'off') $('folderDialog').close(); });
+  $('folderDisconnect').addEventListener('click', async () => {
+    try { await M.disconnect(); } catch (e) { folderError(e); }
+  });
+  const grant = () => M.grant().catch(folderError);
+  $('folderGrant').addEventListener('click', grant);
+  $('folderBannerGrant').addEventListener('click', grant);
+  $('folderDialog').addEventListener('close', () => { folderChoice = null; });
+  // Et klik på baggrunden (uden for boksen, ikke på dens kant) lukker vinduet.
+  $('folderDialog').addEventListener('click', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    if (e.target === e.currentTarget && outside) e.currentTarget.close();
+  });
+  document.addEventListener('visibilitychange', () => askFolderRemovals());
+  M.onStatus(onFolderStatus);
+  onFolderStatus(M.status());
+}
 
 /* ---------- Opdateringsbesked ----------
  * Et fingeraftryk af appens filer gemmes. Er det ændret siden sidste start,
@@ -2335,7 +2561,7 @@ async function start() {
   // Sync er en tilføjelse: fejler indlæsningen (fx offline), virker appen som før.
   import('./sync.js').catch((e) => console.warn('Sync ikke tilgængelig:', e));
   // Mappen på computeren er også en tilføjelse: uden den virker appen som før.
-  try { window.NineMappe?.start(); } catch (e) { console.warn('Mappe ikke tilgængelig:', e); }
+  try { wireFolder(); window.NineMappe?.start(); } catch (e) { console.warn('Mappe ikke tilgængelig:', e); }
   window.addEventListener('blur', reloadIfUpdated);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') reloadIfUpdated();

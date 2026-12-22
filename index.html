@@ -16,6 +16,8 @@
 </head>
 <body>
   <div id="updateBanner" class="update-banner" role="status" data-t="opdateret" hidden></div>
+  <!-- Mappe på computeren: adgangen er væk (fx efter en genstart af browseren) -->
+  <div id="folderBanner" class="update-banner folder-banner" role="status" hidden><span id="folderBannerText"></span><button id="folderBannerGrant" data-t="mappe_giv_adgang"></button></div>
 
   <aside class="sidebar">
     <div class="brand"><!-- Arket fra app-ikonet uden flise; linjerne har bjælkens farve --><svg class="brand-mark" viewBox="355 285 490 610" width="20" height="24" aria-hidden="true"><path class="sheet" transform="translate(360,290)" d="M40,0 H360 L480,120 V560 A40,40 0 0 1 440,600 H40 A40,40 0 0 1 0,560 V40 A40,40 0 0 1 40,0 Z"/><path class="fold" transform="translate(720,290)" d="M0,0 V120 H120 Z"/><rect class="line" x="450" y="500" width="300" height="36" rx="18"/><rect class="line" x="450" y="590" width="300" height="36" rx="18"/><rect class="line" x="450" y="680" width="300" height="36" rx="18"/><rect class="line" x="450" y="770" width="200" height="36" rx="18"/></svg>9Notes
@@ -25,6 +27,8 @@
         <button class="nav-item" role="menuitem" id="remindersNav"><span data-t="paamindelser"></span> <span class="count" id="remindersCount"></span></button>
         <button class="nav-item" role="menuitem" id="archiveNav"><span data-t="arkiv"></span> <span class="count" id="archiveCount"></span></button>
         <button class="nav-item" role="menuitem" id="trashNav"><span data-t="papirkurv"></span> <span class="count" id="trashCount"></span></button>
+        <!-- Kun på computer i en browser, der kan vælge en mappe (NineMappe.supported) -->
+        <button class="nav-item" role="menuitem" id="folderNav" hidden><span data-t="mappe_menu"></span></button>
         <button class="sync-status" id="syncStatus" hidden></button>
       </div>
     </div>
@@ -174,6 +178,50 @@
       <div class="ask-buttons">
         <button value="ok" class="ask-ok" data-t="saet_paamindelse"></button>
         <button value="cancel" data-t="annuller"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Mappe på computeren: tre tilstande (ikke valgt, valgt før start, forbundet). Indholdet
+       skiftes i app.js ud fra NineMappe.status(). -->
+  <dialog id="folderDialog" class="ask-dialog folder-dialog" data-t-aria="mappe_menu">
+    <form method="dialog">
+      <h2 class="remind-title" data-t="mappe_menu"></h2>
+      <!-- 1: ingen mappe valgt -->
+      <div id="folderIntro">
+        <p class="ask-text" data-t="mappe_intro"></p>
+        <div class="ask-buttons">
+          <button type="button" class="ask-ok" id="folderChoose" data-t="mappe_vaelg"></button>
+          <button value="cancel" data-t="annuller"></button>
+        </div>
+      </div>
+      <!-- 2: mappen er valgt, men intet er sket endnu -->
+      <div id="folderReady" hidden>
+        <p class="ask-text folder-plan-head" id="folderReadyText"></p>
+        <ul class="folder-plan">
+          <li data-t="mappe_vil_kopi"></li>
+          <li id="folderWillSave"></li>
+          <li id="folderWillFetch"></li>
+        </ul>
+        <div class="folder-sections-box" id="folderReadySections"></div>
+        <div class="ask-buttons">
+          <button type="button" class="ask-ok" id="folderStart" data-t="mappe_start"></button>
+          <button type="button" id="folderCancel" data-t="annuller"></button>
+        </div>
+      </div>
+      <!-- 3: forbundet -->
+      <div id="folderConnected" hidden>
+        <p class="folder-status" id="folderStatus"></p>
+        <p class="folder-status folder-problem" id="folderProblem" hidden></p>
+        <button type="button" class="folder-grant" id="folderGrant" data-t="mappe_giv_adgang" hidden></button>
+        <div id="folderSkipped"></div>
+        <div class="folder-sections-box" id="folderSections"></div>
+        <p class="folder-tip" data-t="mappe_login_tip"></p>
+        <div class="ask-buttons">
+          <button value="cancel" class="ask-ok" data-t="luk"></button>
+          <button type="button" id="folderChange" data-t="mappe_skift"></button>
+          <button type="button" id="folderDisconnect" data-t="mappe_afbryd"></button>
+        </div>
       </div>
     </form>
   </dialog>

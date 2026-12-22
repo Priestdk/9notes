@@ -131,3 +131,38 @@ andet_tidspunkt;Foran feltet med et andet tidspunkt i vælgeren;Andet:;Other:
 saet_paamindelse;Knap i vælgeren til påmindelser;Sæt påmindelse;Set reminder
 aabn_link;Link-ikonet ved en opgave med en webadresse (skærmlæser);Åbn link;Open link
 aabn_link_tip;Værktøjstip på et link i en note og på link-ikonet ved en opgave;Åbn {url};Open {url}
+luk;Knap i vinduet Mappe på computeren;Luk;Close
+mappe_menu;⋯-menuen og titel på vinduet;Mappe på computeren;Folder on this computer
+mappe_intro;Vinduet, før en mappe er valgt;9Notes kan gemme alle noter som md-filer i en mappe på din computer. Så kan fx Claude læse og skrive dem, og det, der bliver skrevet i filerne, kommer ind i 9Notes. Filerne er originalen.;9Notes can save all your notes as md files in a folder on your computer. Then Claude, for example, can read and write them, and whatever is written in the files comes into 9Notes. The files are the original.
+mappe_vaelg;Knap, der viser mappevælgeren;Vælg mappe…;Choose folder…
+mappe_klar_1;Mappen er valgt, før start. {navn} er mappens navn, {antal} md-filerne i den (ental);"Mappen ""{navn}"" har 1 md-fil. 9Notes vil";"The folder ""{navn}"" has 1 md file. 9Notes will"
+mappe_klar_n;Mappen er valgt, før start. {navn} er mappens navn, {antal} md-filerne i den;"Mappen ""{navn}"" har {antal} md-filer. 9Notes vil";"The folder ""{navn}"" has {antal} md files. 9Notes will"
+mappe_vil_kopi;Punkt under mappe_klar;hente en sikkerhedskopi af alt i 9Notes ned;download a backup of everything in 9Notes
+mappe_vil_gemme_1;Punkt under mappe_klar. {antal} er noterne (ental);gemme 1 note som fil;save 1 note as a file
+mappe_vil_gemme_n;Punkt under mappe_klar. {antal} er noterne;gemme {antal} noter som filer;save {antal} notes as files
+mappe_vil_hente_1;Punkt under mappe_klar. {antal} er filerne (ental);hente filen ind som note;bring the file in as a note
+mappe_vil_hente_n;Punkt under mappe_klar. {antal} er filerne;hente de {antal} filer ind som noter;bring the {antal} files in as notes
+mappe_sektioner;Overskrift over sektionernes afkrydsningsfelter;Sektioner, der skal med:;Sections to include:
+mappe_start;Knap, der laver sikkerhedskopien og forbinder mappen;Start;Start
+mappe_gemmer;Vinduet, mens den første gemning står på;Gemmer noterne i mappen…;Saving the notes to the folder…
+mappe_status_1;Forbundet. {navn} er mappen, {tid} klokkeslættet, {antal} filerne (ental);"""{navn}"" · opdateret kl. {tid} · 1 fil";"""{navn}"" · updated at {tid} · 1 file"
+mappe_status_n;Forbundet. {navn} er mappen, {tid} klokkeslættet, {antal} filerne;"""{navn}"" · opdateret kl. {tid} · {antal} filer";"""{navn}"" · updated at {tid} · {antal} files"
+mappe_for_store_1;Forbundet. {antal} er de filer, der er over grænsen (ental);1 fil er for stor til at komme med.;1 file is too large to include.
+mappe_for_store_n;Forbundet. {antal} er de filer, der er over grænsen;{antal} filer er for store til at komme med.;{antal} files are too large to include.
+mappe_ikke_utf8_1;Forbundet. {antal} er de filer, der ikke er UTF-8 (ental);1 fil kan ikke læses, fordi den ikke er gemt som UTF-8.;1 file can't be read because it isn't saved as UTF-8.
+mappe_ikke_utf8_n;Forbundet. {antal} er de filer, der ikke er UTF-8;{antal} filer kan ikke læses, fordi de ikke er gemt som UTF-8.;{antal} files can't be read because they aren't saved as UTF-8.
+mappe_vis;Fold listen over sprungne filer ud;Vis;Show
+mappe_ikke_laest;Forbundet, men mappen kan ikke læses;Mappen kan ikke læses lige nu. 9Notes holder pause, og intet flyttes til papirkurven.;The folder can't be read right now. 9Notes is pausing, and nothing is moved to the trash.
+mappe_login_tip;Tip i vinduet, når mappen er forbundet;Vil du have, at filer fra fx Claude når frem til mobilen, selvom du ikke har åbnet 9Notes? Så lad 9Notes starte, når du logger ind på computeren: skriv chrome://apps i Chrome, højreklik på 9Notes, og vælg, at den skal starte ved login.;Want files from Claude, for example, to reach your phone even when 9Notes isn't open? Then let 9Notes start when you log in to your computer: type chrome://apps in Chrome, right-click 9Notes and choose to start it at login.
+mappe_skift;Knap, når mappen er forbundet;Skift mappe…;Change folder…
+mappe_afbryd;Knap, når mappen er forbundet;Afbryd forbindelsen;Disconnect
+mappe_banner_adgang;Banner øverst og i vinduet. {navn} er mappen;"9Notes har ikke adgang til mappen ""{navn}"".";"9Notes doesn't have access to the folder ""{navn}""."
+mappe_giv_adgang;Knap i banneret og i vinduet;Giv adgang;Grant access
+mappe_mange_vaek_1;Spørgsmål, når mange filer er væk. {antal} er filerne (ental);1 fil er forsvundet fra mappen. Skal noten til den i papirkurven?;1 file has disappeared from the folder. Move its note to the trash?
+mappe_mange_vaek_n;Spørgsmål, når mange filer er væk. {antal} er filerne;{antal} filer er forsvundet fra mappen på én gang. Skal noterne til dem i papirkurven?;{antal} files have disappeared from the folder at once. Move their notes to the trash?
+mappe_fjern_sektion_spoerg;Spørgsmål, når fluebenet ved en sektion fjernes. {navn} er sektionen;"Fjern filerne fra sektionen ""{navn}"" fra mappen? Noterne bliver i 9Notes.";"Remove the files of the section ""{navn}"" from the folder? The notes stay in 9Notes."
+mappe_fjern;Knap i mappe_fjern_sektion_spoerg;Fjern filerne;Remove files
+mappe_kopi_fejl;Fejl før start. {fejl} er fejlen;Sikkerhedskopien kunne ikke laves, så mappen er ikke forbundet. {fejl};The backup couldn't be made, so the folder isn't connected. {fejl}
+mappe_fejl;Fejl ved valg eller ændring af mappen. {fejl} er fejlen;Det lykkedes ikke: {fejl};That didn't work: {fejl}
+mappe_arkiv;Navn på mappen med arkiverede noter (vælges efter sproget, når mappen vælges);Arkiv;Archive
+mappe_opgaver;Navn på mappen med opgavelister (vælges efter sproget, når mappen vælges);Opgaver;Tasks

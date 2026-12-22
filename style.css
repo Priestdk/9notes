@@ -555,3 +555,34 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 #pinNote, #archiveNote, #deleteNote { display: inline-flex; align-items: center; justify-content: center; }
 #pinNote.on { background: none; color: var(--secondary-brown); }
 #pinNote.on:hover { background: var(--surface-muted); }
+
+/* Mappe på computeren: vinduet bygger på spørgeboksen, banneret på den lille besked. */
+.folder-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 16px); overflow-y: auto; }
+.folder-dialog .ask-buttons { flex-wrap: wrap; margin-top: var(--space-4); }
+.folder-plan-head { margin-bottom: var(--space-1); }
+.folder-plan { margin: 0 0 var(--space-2); padding-left: 20px; font-size: 15px; line-height: 22px; }
+.folder-status { margin: 0 0 var(--space-2); color: var(--ink-muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.folder-problem { color: var(--ink); }
+.folder-tip { margin: var(--space-4) 0 0; color: var(--ink-muted); font-size: 13px; line-height: 18px; }
+.folder-sections { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.folder-sections label { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
+.folder-sections input { width: 16px; height: 16px; margin: 0; accent-color: var(--secondary-brown); }
+.folder-grant {
+  margin-bottom: var(--space-2); padding: var(--space-1) var(--space-4); border: 1px solid var(--line);
+  border-radius: var(--radius-md); background: var(--surface); color: var(--ink);
+}
+.folder-grant:hover { background: var(--surface-muted); }
+.folder-skipped { margin: 0 0 var(--space-2); color: var(--ink-muted); font-size: 13px; line-height: 18px; }
+.folder-skipped summary { list-style: none; cursor: pointer; }
+.folder-skipped summary::-webkit-details-marker { display: none; }
+.folder-show { color: var(--secondary-brown-dark); text-decoration: underline; text-underline-offset: 2px; }
+.folder-skipped[open] .folder-show { display: none; }
+.folder-skipped ul { margin: var(--space-1) 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+/* Banneret har en knap og tager derfor imod klik, i modsætning til de andre beskeder. */
+.folder-banner { display: flex; align-items: center; gap: var(--space-2); padding: 3px 4px 3px 14px; pointer-events: auto; z-index: 26; }
+.folder-banner[hidden] { display: none; }
+.folder-banner button {
+  padding: 2px 10px; border: 0; border-radius: 999px; background: none;
+  color: var(--secondary-brown-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
+}
+.folder-banner button:hover { background: var(--surface); }

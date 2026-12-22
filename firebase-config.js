@@ -17,4 +17,4 @@ export const vapidKey = 'BPfe4kLNxFfOIDcPs4oXXTdyG8OYrdD6Nr9Nid8wnu-NQiqIOiehv0F
 // Broens offentlige nøgle til låste noter. Ikke hemmelig; den private ligger i Googles Secret Manager.
 // Den står her, så appen ikke kan narres til at give nøglen til andre end den rigtige bro.
 // Står den som null, vises valget "Claude må læse og ændre mine noter" ikke.
-export const bridgeKey = null;
+export const bridgeKey = 'BCPiooEJvOzsh1Nez1HeXccoP5zlVs6oMZ8IUZnpzEg7TnncvjLIq82Fv1pJJ/Sb/7ALVPe9V67dHzGWDwpAAMc=';

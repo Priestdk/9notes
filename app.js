@@ -2126,9 +2126,13 @@ async function dedupeDefaultLists() {
   for (const l of remove) await moveToTrash('lists', l);
 }
 
-// Den åbne note opdateres kun, når der ikke bliver skrevet i den.
+// Editoren har fokus i et vindue, der selv har fokus (se busyId).
+const editorFocused = () => document.hasFocus() && document.activeElement === editor;
+
+// Den åbne note opdateres kun, når der ikke bliver skrevet i den. Samme regel som busyId, så en
+// rettelse fra mappen, der er kommet ind, mens vinduet var uden fokus, også vises i editoren.
 function refreshOpenNote() {
-  if (document.activeElement === editor || pendingNote) return;
+  if (editorFocused() || pendingNote) return;
   const note = notes.find((n) => n.id === currentId);
   if (!note) return;
   // En arkiveret note, der er åbnet fra arkivet, bliver stående.
@@ -2156,7 +2160,9 @@ async function rerenderAfterSync() {
 const changedError = (id) => Object.assign(new Error(`Noten er ændret undervejs: ${id}`), { code: 'changed' });
 
 // Noten, brugeren skriver i: den åbne note, når editoren har fokus, eller når en gemning venter.
-const busyId = () => (document.activeElement === editor || pendingNote ? currentId : null);
+// Er brugeren skiftet til et andet program (fx Obsidian), er vinduet uden fokus, selv om
+// editoren stadig er document.activeElement; så kan en rettelse udefra komme ind.
+const busyId = () => (editorFocused() || pendingNote ? currentId : null);
 const isBusy = (id) => id === busyId() || id === pendingNote?.id;
 
 const folderApp = {
@@ -2594,6 +2600,9 @@ async function start() {
   // Mappen på computeren er også en tilføjelse: uden den virker appen som før.
   try { wireFolder(); window.NineMappe?.start(); } catch (e) { console.warn('Mappe ikke tilgængelig:', e); }
   window.addEventListener('blur', reloadIfUpdated);
+  // Forlader brugeren vinduet med markøren i noten, er noten ikke længere i brug (se busyId):
+  // en afstemning henter en rettelse udefra, uden at brugeren skal komme tilbage først.
+  window.addEventListener('blur', () => { if (document.activeElement === editor) window.NineMappe?.changed(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') reloadIfUpdated();
   });

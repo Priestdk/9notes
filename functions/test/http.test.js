@@ -43,7 +43,7 @@ const initialize = (path, headers = {}) => fetch(base + path, {
 test('nøgle i adressen: opret, vis og markér som færdig', async () => {
   const client = await connect(`/${KEY}/mcp`);
   const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['flyt_note', 'gendan', 'laeg_i_papirkurv', 'laes_note', 'marker_faerdig', 'omdoeb', 'opret_liste', 'opret_note', 'opret_opgave', 'opret_sektion', 'ret_note', 'ret_opgave', 'soeg_noter', 'tilfoej_til_note', 'vis_links', 'vis_noter', 'vis_opgaver', 'vis_papirkurv', 'vis_sektioner']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['flyt_note', 'gendan', 'laeg_i_papirkurv', 'laes_note', 'marker_faerdig', 'omdoeb', 'opret_liste', 'opret_note', 'opret_opgave', 'opret_sektion', 'ret_note', 'ret_opgave', 'soeg_noter', 'tilfoej_til_note', 'vis_links', 'vis_noter', 'vis_opgaver', 'vis_papirkurv', 'vis_sektioner', 'vis_vejledning']);
   assert.deepEqual(tools.find((t) => t.name === 'opret_opgave').inputSchema.required, ['tekst']);
   assert.match(client.getInstructions(), /9Notes/);
 
@@ -149,7 +149,7 @@ test('ret, flyt, omdøb, papirkurv og gendan gennem MCP', async () => {
 test('nøgle i headeren og adressen med /ninemcp/ foran virker også', async () => {
   for (const [path, headers] of [['/mcp', { authorization: `Bearer ${KEY}` }], [`/ninemcp/${KEY}/mcp`, {}], [`/${KEY}`, {}]]) {
     const client = await connect(path, headers);
-    assert.equal((await client.listTools()).tools.length, 19);
+    assert.equal((await client.listTools()).tools.length, 20);
     await client.close();
   }
 });

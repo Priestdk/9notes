@@ -1,4 +1,5 @@
 /* Papirkurven i 9Notes, som i app.js: trashedAt sættes og fjernes. Intet slettes permanent herfra. */
+import { tjekVejledning } from './vejledning.js';
 import { isLive, nyTid, OpgaveFejl, GYLDIGT_ID } from './opgaver.js';
 
 const STORES = { note: 'notes', opgave: 'tasks', liste: 'lists' };
@@ -10,21 +11,23 @@ function tjek(type, id) {
 const ikkeFundet = (type) => new OpgaveFejl(`Der findes ikke en ${type} med det id i 9Notes. `
   + `Brug ${type === 'note' ? 'vis_noter eller soeg_noter' : 'vis_opgaver'} for at finde det rigtige id, eller vis_papirkurv, hvis den ligger i papirkurven.`);
 
-export async function laegIPapirkurv(lager, { type, id } = {}) {
+export async function laegIPapirkurv(lager, { type, id, vejledning_aftalt } = {}) {
   tjek(type, id);
   return lager.ret(STORES[type], id, (rec) => {
     if (!rec || rec.deleted) throw ikkeFundet(type);
     const svar = { i_papirkurv: true, type, id };
+    if (type === 'note') tjekVejledning(vejledning_aftalt, rec.html);
     if (rec.trashedAt) return { svar: { ...svar, bemaerkning: 'Den lå allerede i papirkurven.' } };
     return { aendringer: { trashedAt: Date.now(), updatedAt: nyTid(rec), ...(rec.archivedAt && { archivedAt: null }) }, svar };
   });
 }
 
-export async function gendan(lager, { type, id } = {}) {
+export async function gendan(lager, { type, id, vejledning_aftalt } = {}) {
   tjek(type, id);
   return lager.ret(STORES[type], id, async (rec, hent) => {
     if (!rec || rec.deleted) throw ikkeFundet(type);
     const svar = { gendannet: true, type, id };
+    if (type === 'note') tjekVejledning(vejledning_aftalt, rec.html);
     if (type === 'opgave' && rec.listId) {
       const liste = await hent('lists', rec.listId);
       if (liste && !isLive(liste)) svar.bemaerkning = `Listen "${liste.name}" ligger i papirkurven, så opgaven kan først ses, når listen også gendannes (id ${liste.id}).`;

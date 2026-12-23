@@ -1,7 +1,7 @@
 // Netværk først, cache som reserve: appen virker offline, men henter altid nyeste version når den kan.
 importScripts('sprog.js', 'krypto.js');
-const CACHE = '9notes-v54';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'push.js', 'firebase-config.js', 'sprog.js', 'links.js', 'md.js', 'net.js', 'soeg.js', 'graf.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'tekster.csv', 'manifest.webmanifest', 'manifest-mac.webmanifest',
+const CACHE = '9notes-v55';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'sync.js', 'push.js', 'firebase-config.js', 'sprog.js', 'links.js', 'md.js', 'net.js', 'vejledning.js', 'soeg.js', 'graf.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'tekster.csv', 'manifest.webmanifest', 'manifest-mac.webmanifest',
   'assets/9notes-ikon.svg', 'assets/9notes-192.png', 'assets/9notes-512.png', 'assets/9notes-1024.png',
   'assets/9notes-maskable-192.png', 'assets/9notes-maskable-512.png', 'assets/9notes-mac-512.png', 'assets/9notes-ios-1024.png', 'assets/9notes-ikon-lille.svg', 'assets/number9-logo.svg', 'assets/number9-logo-hvid.svg',
   'fonts/Outfit-Variable-latin.woff2', 'fonts/Outfit-Variable-latin-ext.woff2'];

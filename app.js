@@ -566,6 +566,46 @@ async function createNote() {
   await save('notes', note);
 }
 
+/* Vejledning til AI fra ⋯-menuen: en almindelig note, der kendes på titlen (se vejledning.js).
+ * Ligger den i arkivet eller papirkurven, kan den hentes tilbage; ellers kan den oprettes med en
+ * starttekst i sektionen "Om mig". Intet oprettes eller flyttes, før brugeren har sagt ja. */
+async function openGuide() {
+  closeMenu();
+  const how = { titleOf: Md.title, key: Net.key };
+  const found = Vejledning.find(notes, how);
+  let note = found.note;
+  if (found.state === 'many') { ask(txt('vejl_flere', { antal: found.count, titel: Vejledning.titleIn(document.documentElement.lang) }), { alert: true }); return; }
+  if (!note) {
+    const old = notes.filter((n) => !n.deleted && Vejledning.isTitle(Md.title(n.html), Net.key)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (old) {
+      if (!await ask(txt(old.trashedAt ? 'vejl_i_papirkurv' : 'vejl_i_arkiv'), { okKey: 'gendan' })) return;
+      Object.assign(old, { trashedAt: null, archivedAt: null, updatedAt: Date.now() });
+      note = old;
+    } else {
+      if (!await ask(txt('vejl_opret_spoerg'), { okKey: 'vejl_opret' })) return;
+      note = newRecord({ html: Md.fileToNote(Vejledning.startText(document.documentElement.lang)).html, sectionId: (await aboutSection()).id });
+      notes.push(note);
+    }
+    await save('notes', note);
+    renderTrashCount();
+  }
+  setView('note');
+  openNote(note.id);
+  go('detail');
+}
+
+// Sektionen til det, AI lærer om brugeren. Den oprettes sidst, hvis den ikke findes.
+async function aboutSection() {
+  const name = txt('vejl_sektion');
+  const have = liveSections().find((s) => s.name.trim().toLowerCase() === name.toLowerCase());
+  if (have) return have;
+  const last = liveSections().at(-1);
+  const s = newRecord({ name, order: last ? sectionOrder(last) + 1000 : Date.now() });
+  sections.push(s);
+  await save('sections', s);
+  return s;
+}
+
 function focusEditorStart() {
   editor.focus();
   const range = document.createRange();
@@ -2568,6 +2608,7 @@ function wireEvents() {
     if (more) { searchAll[more.dataset.more] = true; renderSearch(); $('searchInput').focus(); }
     else if (hit) openHit(hit);
   });
+  $('guideNav').addEventListener('click', openGuide);
   $('graphNav').addEventListener('click', () => openGraph(noteOnScreen()));
   $('mentionsGraph').addEventListener('click', () => openGraph(currentId));
   $('graphClose').addEventListener('click', () => $('graphDialog').close());
@@ -3020,7 +3061,7 @@ const listApp = {
 // Navne, når en mappe vælges. Arkiv og Opgaver ændres ikke bagefter (se mappe-browser.js).
 function folderDefaults() {
   const en = document.documentElement.lang === 'en';
-  return { archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), sectionFallback: txt('mappe_sektion'), listFallback: txt('ny_liste'), conflict: en ? 'conflict' : 'konflikt' };
+  return { lang: en ? 'en' : 'da', archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), sectionFallback: txt('mappe_sektion'), listFallback: txt('ny_liste'), conflict: en ? 'conflict' : 'konflikt' };
 }
 
 // De lagre, der kun findes på denne computer ('files' og 'settings').
@@ -3097,13 +3138,42 @@ function renderFolderSections(box, excluded, onToggle) {
 
 // Fluebenet, der bestemmer, om opgavelisterne er med. tasks er navnet på deres mappe.
 function renderFolderLists(box, tasks, checked, onToggle) {
+  renderFolderCheck(box, txt('mappe_lister', { navn: tasks }), checked, onToggle);
+}
+
+function renderFolderCheck(box, text, checked, onToggle) {
   const label = document.createElement('label');
   const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked });
   cb.addEventListener('change', () => onToggle(cb.checked, cb));
-  label.append(cb, document.createTextNode(txt('mappe_lister', { navn: tasks })));
+  label.append(cb, document.createTextNode(text));
   const row = Object.assign(document.createElement('div'), { className: 'folder-sections' });
   row.append(label);
   box.replaceChildren(row);
+}
+
+/* Vejledningen til AI i CLAUDE.md og AGENTS.md. Findes en af filerne i forvejen, spørges der, før
+ * 9Notes føjer noget til den. */
+async function toggleFolderGuide(on, cb) {
+  try {
+    if (on) {
+      const files = await window.NineMappe.guideFiles();
+      const filer = files.join(', ');
+      if (filer && !await ask(txt('vejl_findes_spoerg', { filer }), { okKey: 'vejl_tilfoej' })) { cb.checked = false; return; }
+    }
+    await window.NineMappe.setGuide(on);
+    renderFolderDialog();
+  } catch (e) {
+    cb.checked = !on;
+    folderError(e);
+  }
+}
+
+function renderFolderGuide(on, states) {
+  renderFolderCheck($('folderGuide'), txt('vejl_mappe'), on, toggleFolderGuide);
+  const named = (state) => Object.keys(states).filter((f) => states[f] === state).join(', ');
+  const edited = named('edited'), failed = named('error');
+  $('folderGuideProblem').textContent = [edited && txt('vejl_rettet', { filer: edited }), failed && txt('vejl_fejl', { filer: failed })].filter(Boolean).join(' ');
+  $('folderGuideProblem').hidden = !on || !(edited || failed);
 }
 
 // Vinduet før Start: hvad der sker med opgavelisterne.
@@ -3186,6 +3256,7 @@ async function renderFolderDialog() {
   const settings = await folderSettings();
   const tasksName = settings.tasks || folderDefaults().tasks;
   renderFolderLists($('folderLists'), tasksName, !!settings.lists, (on, cb) => toggleFolderLists(on, cb, tasksName));
+  renderFolderGuide(!!settings.guide?.on, st.guide || {});
   const excluded = new Set(settings.excluded || []);
   renderFolderSections($('folderSections'), excluded, async (s, on, cb) => {
     if (!on && !await ask(txt('mappe_fjern_sektion_spoerg', { navn: s.name }), { okKey: 'mappe_fjern', danger: true })) {
@@ -3359,7 +3430,7 @@ function wireFolder() {
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'soeg.js', 'graf.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'vejledning.js', 'soeg.js', 'graf.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);

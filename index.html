@@ -29,6 +29,7 @@
         <button class="nav-item" role="menuitem" id="remindersNav"><span data-t="paamindelser"></span> <span class="count" id="remindersCount"></span></button>
         <button class="nav-item" role="menuitem" id="archiveNav"><span data-t="arkiv"></span> <span class="count" id="archiveCount"></span></button>
         <button class="nav-item" role="menuitem" id="trashNav"><span data-t="papirkurv"></span> <span class="count" id="trashCount"></span></button>
+        <button class="nav-item" role="menuitem" id="guideNav"><span data-t="vejl"></span></button>
         <!-- Kun på computer i en browser, der kan vælge en mappe (NineMappe.supported) -->
         <button class="nav-item" role="menuitem" id="folderNav" hidden><span data-t="mappe_menu"></span></button>
         <button class="nav-item" role="menuitem" id="lockNav"><span data-t="fortrolighed"></span></button>
@@ -274,6 +275,9 @@
         <div id="folderSkipped"></div>
         <div class="folder-sections-box" id="folderSections"></div>
         <div class="folder-lists" id="folderLists"></div>
+        <div class="folder-lists" id="folderGuide"></div>
+        <p class="folder-status" data-t="vejl_mappe_om"></p>
+        <p class="folder-status folder-problem" id="folderGuideProblem" hidden></p>
         <p class="folder-tip" data-t="mappe_login_tip"></p>
         <div class="ask-buttons">
           <button value="cancel" class="ask-ok" data-t="luk"></button>
@@ -366,6 +370,7 @@
   <script src="links.js"></script>
   <script src="md.js"></script>
   <script src="net.js"></script>
+  <script src="vejledning.js"></script>
   <script src="soeg.js"></script>
   <script src="graf.js"></script>
   <script src="mappe.js"></script>

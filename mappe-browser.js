@@ -1,5 +1,5 @@
 /* Mappe på computeren: kobler afstemningen i mappe.js til en rigtig mappe i Chrome (File System
- * Access API). Klassisk script, der skal indlæses efter md.js, mappe.js og opgaver.js og før app.js.
+ * Access API). Klassisk script, der skal indlæses efter md.js, net.js, vejledning.js, mappe.js og opgaver.js og før app.js.
  * Giver den globale NineMappe. app.js kalder NineMappe.start(), når databasen er åben, og
  * NineMappe.changed(), når en note, sektion, liste eller opgave er gemt eller kommet fra skyen.
  *
@@ -9,7 +9,9 @@
  *
  * Indstillingerne ligger i lageret settings under nøglen 'mappe':
  * { handle, connected, archive, tasks, lists, excluded, fallback, sectionFallback, listFallback, conflict,
- *   sectionFolders, pendingRemovals, pendingLists }. lists: opgavelisterne er med (tasks er mappens navn).
+ *   sectionFolders, pendingRemovals, pendingLists, guide }. lists: opgavelisterne er med (tasks er mappens navn).
+ * guide: vejledningen til AI i CLAUDE.md og AGENTS.md: { on, files: { navn: det, 9Notes skrev sidst },
+ *   force: [navne, brugeren lige har valgt til] } (se vejledning.js).
  * Indekset (sidste afstemning pr. fil) ligger i lageret files med stien som nøgle, både for noter
  * og opgavelister (se Opgaver.splitIndex). */
 (function () {
@@ -26,7 +28,7 @@
   const ACK_DELAY = 5000; // så længe ventes der på, at vinduet med låsen svarer
   const PROGRESS_DELAY = 250; // så ofte sendes fremdriften højst
   const INTERVAL = 5 * 60 * 1000; // gennemgang hvert 5. minut
-  const RESERVED_FILES = ['CLAUDE.md', 'AGENTS.md'];
+  const RESERVED_FILES = Vejledning.FILES;
 
   const nameKey = (name) => Mappe.nameKey(name);
   const changedError = (what) => Object.assign(new Error(`Ændret undervejs: ${what}`), { code: 'changed' });
@@ -157,6 +159,14 @@
           throw Object.assign(new Error(`${path}: ikke UTF-8`), { code: 'undecodable', path });
         }
       },
+      // CLAUDE.md eller AGENTS.md øverst: { path, text, stat }. Findes den ikke, er text og stat null.
+      async top(name) {
+        const found = await sameName(root, name);
+        if (!found) return { path: name, text: null, stat: null };
+        if (found.handle.kind !== 'file') throw new Error(`${found.name} er en mappe`);
+        const f = await found.handle.getFile();
+        return { path: found.name, text: await this.read(found.name), stat: { mtime: f.lastModified, size: f.size } };
+      },
       async write(path, text, expect) {
         await check(path, expect);
         const { dirs, name } = split(path);
@@ -231,8 +241,8 @@
   // pendingRemovals: stierne til alle forsvundne filer, der ventes svar om; pendingLists er dem af
   // dem, der er opgavelister. skippedReasons: sti → 'size' (for stor), 'encoding' (ikke UTF-8) eller 'unreadable' (kan ikke
   // læses lige nu) for filerne i skipped. failures: fejl i træk. progress: { done, total } under
-  // en kørsel, ellers null.
-  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], pendingLists: [], error: null, failures: 0, progress: null };
+  // en kørsel, ellers null. guide: CLAUDE.md og AGENTS.md → 'ok', 'edited' (rettet af andre) eller 'error'.
+  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], pendingLists: [], guide: {}, error: null, failures: 0, progress: null };
   const listeners = new Set();
   function setStatus(patch) {
     status = { ...status, ...patch };
@@ -381,7 +391,7 @@
         sectionFallback: d.sectionFallback,
         listFallback: d.listFallback,
         conflict: d.conflict,
-        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [], pendingLists: [] } : {}),
+        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [], pendingLists: [], guide: null } : {}),
       });
       connected = true;
       setStatus({ state: 'ok', folderName: handle.name, skipped: [], skippedReasons: {}, pendingRemovals: [], pendingLists: [] });
@@ -398,11 +408,58 @@
       await saveSettings({ lists: !!on, listFallback: window.nineApp.folderDefaults().listFallback, ...(on ? {} : { pendingLists: [] }) });
       queued = { full: true, allowRemovals: [] };
     },
+    // Slås vejledningen fra, fjerner næste kørsel kun det, 9Notes selv har skrevet.
+    async setGuide(on) {
+      const files = (await loadSettings())?.guide?.files ?? {};
+      await saveSettings({ guide: { on: !!on, files, force: on ? [...RESERVED_FILES] : [] } });
+      queued = { full: !!queued?.full, allowRemovals: [] };
+    },
     async setExcluded(ids) {
       await saveSettings({ excluded: [...ids] });
       queued = { full: !!queued?.full, allowRemovals: [] };
     },
   };
+
+  /* Skriver eller fjerner vejledningen i CLAUDE.md og AGENTS.md. Kører efter noterne, så stien til
+   * brugerens regler er kendt. En fejl i en af filerne må ikke stoppe noterne; der prøves igen i
+   * næste kørsel. Mangler adgangen til mappen, går fejlen videre. */
+  async function syncGuide(folder, settings) {
+    const guide = settings.guide;
+    if (!guide || (!guide.on && !Object.keys(guide.files).length)) return {};
+    const found = Vejledning.find(await window.nineApp.folderApp.notes(), { titleOf: Md.title, key: Net.key });
+    const rules = found.note && [...Opgaver.splitIndex(await index.all()).notes].find(([, e]) => e.id === found.note.id)?.[0];
+    const next = Vejledning.block({
+      lang: window.nineApp.folderDefaults().lang, archive: settings.archive, tasks: settings.tasks, lists: !!settings.lists,
+      rules: rules || null, missing: found.note ? 'outside' : found.state,
+    });
+    const files = { ...guide.files };
+    let force = guide.force || [];
+    const states = {};
+    for (const name of RESERVED_FILES) {
+      try {
+        const file = await folder.top(name);
+        if (guide.on) {
+          const r = Vejledning.insert(file.text, next, files[name], force.includes(name));
+          if (r.state === 'write') await folder.write(file.path, r.text, file.stat);
+          if (r.rec) files[name] = r.rec;
+          states[name] = r.state === 'edited' ? 'edited' : 'ok';
+          force = force.filter((f) => f !== name);
+        } else if (files[name]) {
+          const r = Vejledning.remove(file.text, files[name]);
+          if (r.state === 'write') await folder.write(file.path, r.text, file.stat);
+          if (r.state === 'delete') await folder.remove(file.path, file.stat);
+          delete files[name];
+        }
+      } catch (err) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') throw err;
+        console.warn(`Mappe: vejledningen i ${name}`, err);
+        states[name] = 'error';
+      }
+    }
+    const saved = { on: guide.on, files, force };
+    if (JSON.stringify(saved) !== JSON.stringify(guide)) await saveSettings({ guide: saved });
+    return states;
+  }
 
   async function permissionOf(handle) {
     if (typeof handle.queryPermission !== 'function') return 'granted';
@@ -440,6 +497,7 @@
       const listResult = settings.lists
         ? await Opgaver.sync({ folder, index, app: { ...window.nineApp.listApp, saveSettings }, settings, allowRemovals, now: Date.now(), full })
         : { pendingRemovals: [], skipped: [], skippedReasons: {}, fileCount: 0 };
+      const guide = await syncGuide(folder, settings);
       retries = 0;
       // Filerne, der hører til en note eller en opgaveliste.
       const fileCount = Opgaver.splitIndex(await index.all()).notes.size + listResult.fileCount;
@@ -448,7 +506,7 @@
         state: pendingRemovals.length ? 'confirmRemovals' : 'ok',
         lastSync: Date.now(), fileCount,
         skipped: [...result.skipped, ...listResult.skipped], skippedReasons: { ...result.skippedReasons, ...listResult.skippedReasons },
-        pendingRemovals, pendingLists: listResult.pendingRemovals, progress: null,
+        pendingRemovals, pendingLists: listResult.pendingRemovals, guide, progress: null,
       });
     } catch (err) {
       if (status.progress) setStatus({ progress: null });
@@ -584,7 +642,7 @@
       changeTimer = setTimeout(() => run(), WRITE_DELAY);
     },
     status() {
-      return { ...status, skipped: [...status.skipped], skippedReasons: { ...status.skippedReasons }, pendingRemovals: [...status.pendingRemovals], pendingLists: [...(status.pendingLists || [])] };
+      return { ...status, skipped: [...status.skipped], skippedReasons: { ...status.skippedReasons }, pendingRemovals: [...status.pendingRemovals], pendingLists: [...(status.pendingLists || [])], guide: { ...status.guide } };
     },
 
     onStatus(callback) {
@@ -619,6 +677,22 @@
     // Tager opgavelisterne med i mappen eller holder op med det.
     setLists(on) {
       return perform('setLists', [!!on]);
+    },
+
+    // Lægger vejledningen til AI i CLAUDE.md og AGENTS.md eller fjerner den igen.
+    setGuide(on) {
+      return perform('setGuide', [!!on]);
+    },
+
+    // De af filerne til vejledningen, der findes i forvejen med noget i.
+    async guideFiles() {
+      const folder = createFolder((await loadSettings()).handle);
+      const names = [];
+      for (const name of RESERVED_FILES) {
+        const file = await folder.top(name);
+        if (file.text?.trim()) names.push(file.path);
+      }
+      return names;
     },
 
     setExcluded(ids) {

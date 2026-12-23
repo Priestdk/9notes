@@ -9,6 +9,7 @@ import { isLive, nyTid, sammeNavn, aendretTekst, tjekUaendret, OpgaveFejl, GYLDI
 import { hentAlle, find } from './lister.js';
 import { MAKS_NOTE_BYTES } from './lager.js';
 import { dag, kortDato } from './tid.js';
+import { tjekVejledning } from './vejledning.js';
 
 const noteOrder = (n) => n.order ?? n.updatedAt; // samme rækkefølge som i appen
 
@@ -47,12 +48,13 @@ export function htmlTilLinjer(html, { punkter = false } = {}) {
     .split('\n').map((s) => s.trim()).filter(Boolean);
 }
 
-export async function opretNote(lager, { titel, indhold, sektion } = {}) {
+export async function opretNote(lager, { titel, indhold, sektion, vejledning_aftalt } = {}) {
   const title = String(titel ?? '').trim();
   const body = tekstTilHtml(indhold ?? '');
   if (!body) throw new OpgaveFejl('Noten skal have et indhold.');
   // En titel bliver første linje som Overskrift 1, ligesom en ny note i appen.
   const html = (title ? `<h1>${escape(title)}</h1>` : '') + body;
+  tjekVejledning(vejledning_aftalt, html);
 
   const valgt = String(sektion ?? '').trim() ? find(await hentAlle(lager, 'sektion'), 'sektion', sektion) : null;
 
@@ -164,7 +166,7 @@ async function tjekStorrelse(lager, note) {
 /* Tilføjer tekst til en note uden at ændre det, der står i forvejen: den gamle HTML skæres
  * kun over ét sted, og det nye sættes ind imellem. Kun html og updatedAt skrives, i en
  * transaktion, så en samtidig rettelse fra appen ikke går tabt. */
-export async function tilfoejTilNote(lager, { id, indhold, placering = 'top' } = {}) {
+export async function tilfoejTilNote(lager, { id, indhold, placering = 'top', vejledning_aftalt } = {}) {
   if (!['top', 'bund'].includes(placering)) throw new OpgaveFejl('placering skal være "top" eller "bund".');
   tjekId(id);
   const ny = tekstTilHtml(indhold ?? '');
@@ -175,6 +177,7 @@ export async function tilfoejTilNote(lager, { id, indhold, placering = 'top' } =
     const gammel = String(note.html ?? '');
     const i = placering === 'bund' ? gammel.length : efterTitel(gammel);
     const html = gammel.slice(0, i) + ny + gammel.slice(i);
+    tjekVejledning(vejledning_aftalt, gammel, html);
     const efter = { ...note, html, updatedAt: nyTid(note) };
     await tjekStorrelse(lager, efter);
     return { aendringer: { html, updatedAt: efter.updatedAt }, svar: { tilfoejet: true, id: note.id, titel: titelPaa(html), placering, aendret: aendretTekst(efter) } };
@@ -228,7 +231,7 @@ const blodt = (s) => s.replaceAll('\u00a0', ' '); // samme længde, så pladsern
 
 /* Erstatter ét stykke af notens md-tekst. Resten af noten går gennem md og tilbage, og det er
  * på forhånd kontrolleret, at den ikke ændrer sig af det. */
-export async function retNote(lager, { id, aendret, gammel, ny } = {}) {
+export async function retNote(lager, { id, aendret, gammel, ny, vejledning_aftalt } = {}) {
   tjekId(id);
   const [fra, til] = [linjeskift(gammel), linjeskift(ny)];
   if (!fra) throw new OpgaveFejl('Angiv den tekst, der skal erstattes, i gammel.');
@@ -248,6 +251,7 @@ export async function retNote(lager, { id, aendret, gammel, ny } = {}) {
     if (steder.length > 1) throw new OpgaveFejl(`Teksten i gammel findes ${steder.length} steder i noten. Tag mere af teksten omkring med, så den kun findes ét sted.`);
 
     const rettet = Md.fileToNote(md.slice(0, steder[0]) + til + md.slice(steder[0] + fra.length));
+    tjekVejledning(vejledning_aftalt, note.html, rettet.html);
     if (!harTekst(rettet.html)) throw new OpgaveFejl('Noten ville blive tom. Brug laeg_i_papirkurv, hvis den skal væk.');
     const nu = Date.now();
     const aendringer = { html: rettet.html, updatedAt: nyTid(note) };
@@ -301,7 +305,7 @@ export async function visLinks(lager, { id } = {}) {
 
 /* ---------- Flyt og søg ---------- */
 
-export async function flytNote(lager, { id, sektion, arkiveret: arkiv } = {}) {
+export async function flytNote(lager, { id, sektion, arkiveret: arkiv, vejledning_aftalt } = {}) {
   tjekId(id);
   if (sektion === undefined && arkiv === undefined) throw new OpgaveFejl('Angiv en sektion eller arkiveret.');
   const alle = await hentAlle(lager, 'sektion');
@@ -316,6 +320,7 @@ export async function flytNote(lager, { id, sektion, arkiveret: arkiv } = {}) {
       const s = await hent('sections', valgt.id);
       if (!s || !isLive(s)) throw new OpgaveFejl('Sektionen er lige blevet slettet. Intet er ændret.');
     }
+    tjekVejledning(vejledning_aftalt, note.html);
     const felter = {};
     if (valgt !== undefined && (note.sectionId ?? null) !== (valgt?.id ?? null)) felter.sectionId = valgt?.id ?? null;
     if (arkiv !== undefined && !!note.archivedAt !== arkiv) felter.archivedAt = arkiv ? Date.now() : null;

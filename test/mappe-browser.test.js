@@ -96,7 +96,7 @@ function openWindow(shared, { ackDelay } = {}) {
   };
   win.window = win.self = win;
   vm.createContext(win);
-  for (const f of ['md.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), win);
+  for (const f of ['md.js', 'net.js', 'vejledning.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), win);
   return win;
 }
 const makeShared = (extra) => ({ channels: [], locked: false, waiting: null, settings: undefined, files: new Map(), notes: [], lists: [], tasks: [], ...extra });
@@ -243,4 +243,72 @@ test('opgavelisterne kommer kun med, når de er slået til, og bliver liggende, 
   assert.strictEqual(tree(root).Opgaver['Indkøb.md'], '# Indkøb\n\n- [ ] Mælk\n');
   await m.setLists(true);
   assert.strictEqual(tree(root).Opgaver['Indkøb.md'], '# Indkøb\n\n- [ ] Ost\n');
+});
+
+const RULES = { id: 'r', html: '<h1>Vejledning til AI</h1><p>Søg først.</p>', createdAt: 1, updatedAt: 1 };
+
+test('vejledningen lægges kun i mappen, når den er slået til, og fjernes igen', async () => {
+  const shared = makeShared({ notes: [{ ...RULES }] });
+  const { NineMappe: m } = openWindow(shared);
+  const root = makeDir('Noter', { 'CLAUDE.md': '# Mine egne\n' });
+  m.start();
+  await m.connect(root);
+  assert.deepStrictEqual(Object.keys(tree(root)).sort(), ['CLAUDE.md', 'Vejledning til AI.md']);
+  assert.strictEqual(tree(root)['CLAUDE.md'], '# Mine egne\n');
+  assert.deepStrictEqual([...await m.guideFiles()], ['CLAUDE.md']);
+
+  await m.setGuide(true);
+  assert.ok(tree(root)['CLAUDE.md'].startsWith('# Mine egne\n'));
+  assert.ok(tree(root)['AGENTS.md'].includes('`Vejledning til AI.md`'));
+  assert.deepStrictEqual({ ...m.status().guide }, { 'CLAUDE.md': 'ok', 'AGENTS.md': 'ok' });
+  assert.strictEqual(m.status().fileCount, 1); // de to filer er ikke noter
+  const mtime = root.kids.get('AGENTS.md').mtime;
+  await m.confirmRemovals([]);
+  assert.strictEqual(root.kids.get('AGENTS.md').mtime, mtime); // skrives kun, når noget er ændret
+
+  shared.notes[0].trashedAt = 9;
+  shared.notes[0].updatedAt = 9;
+  await m.confirmRemovals([]);
+  assert.ok(!tree(root)['AGENTS.md'].includes('Vejledning til AI.md'));
+
+  await m.setGuide(false);
+  assert.deepStrictEqual(tree(root), { 'CLAUDE.md': '# Mine egne\n' });
+  assert.deepStrictEqual({ ...m.status().guide }, {});
+});
+
+test('en rettet vejledning eller en fil, der ikke kan læses, røres ikke og stopper ikke noterne', async () => {
+  const shared = makeShared({ notes: [{ ...RULES }] });
+  const { NineMappe: m } = openWindow(shared);
+  const root = makeDir('Noter');
+  m.start();
+  await m.connect(root);
+  await m.setGuide(true);
+  const file = root.kids.get('CLAUDE.md');
+  file.data = Buffer.from(file.data.toString().replace('`Arkiv/`', '`Andet/`'));
+  file.mtime++;
+  root.kids.get('AGENTS.md').data = Buffer.from([0xff, 0xfe]);
+  shared.notes.push({ id: 'n', html: '<h1>Ny</h1>', createdAt: 1, updatedAt: 1 });
+  await m.confirmRemovals([]);
+  assert.deepStrictEqual({ ...m.status().guide }, { 'CLAUDE.md': 'edited', 'AGENTS.md': 'error' });
+  assert.strictEqual(m.status().state, 'ok');
+  assert.ok(tree(root)['Ny.md'] && tree(root)['CLAUDE.md'].includes('`Andet/`'));
+  await m.setGuide(false);
+  assert.ok(tree(root)['CLAUDE.md'].includes('`Andet/`'));
+  await m.setGuide(true); // brugeren har valgt den igen
+  assert.ok(tree(root)['CLAUDE.md'].includes('`Arkiv/`'));
+});
+
+test('en ny mappe får ikke vejledningen af sig selv, men den samme mappe beholder valget', async () => {
+  const shared = makeShared({ notes: [{ ...RULES }] });
+  const { NineMappe: m } = openWindow(shared);
+  const root = makeDir('Noter'), other = makeDir('Andre');
+  m.start();
+  await m.connect(root);
+  await m.setGuide(true);
+  await m.disconnect();
+  root.kids.delete('CLAUDE.md');
+  await m.connect(root);
+  assert.ok(tree(root)['CLAUDE.md']);
+  await m.connect(other);
+  assert.deepStrictEqual(Object.keys(tree(other)), ['Vejledning til AI.md']);
 });

@@ -313,3 +313,16 @@ graf_aabn;Knap ved den valgte note i grafen;Åbn;Open
 graf_ind;Zoomknap i grafen;Zoom ind;Zoom in
 graf_ud;Zoomknap i grafen;Zoom ud;Zoom out
 graf_hele;Zoomknap i grafen;Vis det hele;Show everything
+vejl;Punkt i ⋯-menuen;Vejledning til AI;Guide for AI
+vejl_opret_spoerg;Spørgsmål, når noten med vejledningen ikke findes;"Vil du oprette noten ""Vejledning til AI""? Her bestemmer du, hvad Claude og andre AI-værktøjer må gøre i dine noter. Den kommer i sektionen ""Om mig"" med et forslag, du kan rette i.";"Create the note ""Guide for AI""? It is where you decide what Claude and other AI tools may do in your notes. It goes in the section ""About me"" with a suggestion you can edit."
+vejl_opret;Knap i vejl_opret_spoerg;Opret;Create
+vejl_sektion;Navnet på sektionen med det, AI lærer om brugeren;Om mig;About me
+vejl_i_papirkurv;Spørgsmål, når noten med vejledningen ligger i papirkurven;Vejledningen ligger i papirkurven, så den gælder ikke lige nu. Vil du hente den tilbage?;The guide is in the trash, so it doesn't apply right now. Do you want to bring it back?
+vejl_i_arkiv;Spørgsmål, når noten med vejledningen ligger i arkivet;Vejledningen ligger i arkivet, så den gælder ikke lige nu. Vil du hente den tilbage?;The guide is in the archive, so it doesn't apply right now. Do you want to bring it back?
+vejl_flere;Besked, når flere noter har vejledningens titel. {antal} er noterne, {titel} titlen;"Du har {antal} noter, der hedder ""{titel}"". Ingen af dem gælder, før der kun er én. Søg efter titlen, og giv de andre et nyt navn.";"You have {antal} notes called ""{titel}"". None of them apply until there is only one. Search for the title and rename the others."
+vejl_mappe;Afkrydsningsfelt i vinduet Mappe på computeren;Vejledning til AI (CLAUDE.md og AGENTS.md);Guide for AI (CLAUDE.md and AGENTS.md)
+vejl_mappe_om;Under afkrydsningsfeltet vejl_mappe;De to filer forklarer AI-værktøjer, hvordan mappen er bygget op, og henviser til dine regler. Reglerne er en aftale, ikke en lås: et program med adgang til mappen kan rette alt i den.;The two files explain to AI tools how the folder is organised and point to your rules. The rules are an agreement, not a lock: a program with access to the folder can change everything in it.
+vejl_findes_spoerg;Spørgsmål, når en af filerne findes i forvejen. {filer} er filnavnene;Mappen har allerede {filer}. 9Notes tilføjer sin egen del og lader resten være. Vil du fortsætte?;The folder already has {filer}. 9Notes adds its own part and leaves the rest as it is. Continue?
+vejl_tilfoej;Knap i vejl_findes_spoerg;Tilføj;Add
+vejl_rettet;I vinduet, når andre har rettet 9Notes' del af filen. {filer} er filnavnene;9Notes' del af {filer} er rettet uden for 9Notes og bliver ikke opdateret. Fjern fluebenet, og sæt det igen for at skrive den forfra.;9Notes' part of {filer} was changed outside 9Notes and is no longer updated. Untick the box and tick it again to write it anew.
+vejl_fejl;I vinduet, når filen ikke kan læses eller skrives. {filer} er filnavnene;{filer} kan ikke læses eller skrives lige nu. 9Notes prøver igen.;{filer} can't be read or written right now. 9Notes will try again.

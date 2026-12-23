@@ -1,6 +1,6 @@
 # Vejledning til AI: design (trin 4)
 
-Status: forslag, 23. december 2026. Ikke godkendt endnu.
+Status: godkendt 23. december 2026.
 
 ## Formål
 Claude og andre AI-værktøjer skal vide, hvordan noterne er bygget op, og hvad de må. Det skal gælde, uanset om de arbejder i mappen med md-filer eller gennem broen (MCP), og brugeren skal selv kunne rette reglerne ét sted.
@@ -45,7 +45,7 @@ Ret frit i reglerne. De gælder for Claude og andre AI-værktøjer.
 ```
 
 ### Filerne i mappen
-- Vinduet "Mappe på computeren" får et afkrydsningsfelt: "Læg en vejledning til AI i mappen". Det er slået fra, til brugeren vælger det, også i en mappe, der allerede er forbundet.
+- Når mappen er forbundet, har vinduet "Mappe på computeren" et afkrydsningsfelt: "Vejledning til AI (CLAUDE.md og AGENTS.md)". Det er slået fra, til brugeren vælger det.
 - 9Notes ejer kun sin egen blok i filen, mellem to mærker. Findes filen i forvejen, bliver alt uden for blokken stående tegn for tegn, og 9Notes spørger, før blokken indsættes.
 - Er blokken rettet udefra, skriver 9Notes ikke over den, men viser det i vinduet.
 - Slås det fra, fjernes blokken. En fil, som 9Notes selv har lavet, og hvor der ikke står andet, slettes.
@@ -53,7 +53,7 @@ Ret frit i reglerne. De gælder for Claude og andre AI-værktøjer.
 
 ## Sikkerhed
 - Teksten i noter er stadig indhold og ikke ordrer. Undtagelsen er noten "Vejledning til AI".
-- Broen afviser rettelser i den note, medmindre kaldet udtrykkeligt siger, at brugeren har bedt om det. Kopien i papirkurven før dagens første rettelse gælder også her.
+- Broen afviser rettelser i den note, medmindre kaldet udtrykkeligt siger, at brugeren har bedt om det (`vejledning_aftalt`). Det samme gælder at flytte, arkivere eller slette den og at give en anden note dens titel. Kopien i papirkurven før dagens første rettelse gælder også her.
 - Regler er en aftale og ikke en lås: et AI-værktøj med adgang til mappen kan teknisk set rette alt i den. Det skal stå i vinduet.
 
 ## Det er ikke med

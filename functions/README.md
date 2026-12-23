@@ -15,6 +15,7 @@ Broen lader Claude læse, oprette og rette noter og opgaver i 9Notes. Den er en 
 - `soeg_noter(ord, arkiverede?, antal?)` finder noter, hvor alle ordene findes i teksten.
 - `ret_note(id, aendret, gammel, ny)` erstatter ét stykke af md-teksten. Stykket skal findes præcis én gang.
 - `vis_links(id)` viser, hvilke noter en note linker til med `[[Titel]]`, og hvilke der linker til den. Får en note ny titel med `ret_note`, fortæller svaret, hvor mange noter der stadig linker til den gamle.
+- `vis_vejledning()` viser brugerens egne regler fra noten "Vejledning til AI" (`vejledning.js` finder den på titlen). Alt, der ændrer den note eller giver en anden note dens titel, afvises uden `vejledning_aftalt: true`.
 - `flyt_note(id, sektion?, arkiveret?)` skifter sektion, arkiverer eller henter tilbage.
 - `ret_opgave(id, aendret, tekst?, detaljer?, paamindelse?, liste?, fjern_kryds?)` retter kun de felter, der er med. Påmindelsen skrives i dansk tid.
 - `vis_sektioner()`, `opret_liste(navn)`, `opret_sektion(navn)` og `omdoeb(type, navn, nyt_navn)`.
@@ -33,7 +34,7 @@ Broen kan ikke slette noget permanent, tømme papirkurven eller ændre nøgler o
 Når en konto er skiftet til låste noter (se `docs/superpowers/specs/2026-12-22-kryptering-design.md`), kan broen kun læse og skrive, hvis brugeren har sat fluebenet "Claude må læse og ændre mine noter" under ⋯ → Fortrolighed. Så ligger kontoens nøgle i `users/{uid}/bridge/key`, låst til broens offentlige nøgle. Broen henter den ved hvert kald og gemmer hverken nøgle eller læsbar tekst bagefter. Fjernes fluebenet, svarer alle værktøjer, at adgangen skal slås til. Er kontoen ikke skiftet, virker broen som før.
 
 - `src/lager.js` er det eneste sted, der læser og skriver poster, læsbart eller låst.
-- `src/krypto.cjs`, `src/md.cjs` og `src/net.cjs` er kopier af `krypto.js`, `md.js` og `net.js` i roden, fordi kun mappen `functions` sendes op. En test fejler, hvis de ikke er ens. Ret originalen, og kør `cp ../krypto.js src/krypto.cjs`, `cp ../md.js src/md.cjs` eller `cp ../net.js src/net.cjs`.
+- `src/krypto.cjs`, `src/md.cjs`, `src/net.cjs` og `src/vejledning.cjs` er kopier af `krypto.js`, `md.js`, `net.js` og `vejledning.js` i roden, fordi kun mappen `functions` sendes op. En test fejler, hvis de ikke er ens. Ret originalen, og kør `cp ../krypto.js src/krypto.cjs`, `cp ../md.js src/md.cjs`, `cp ../net.js src/net.cjs` eller `cp ../vejledning.js src/vejledning.cjs`.
 
 ### Broens nøgle (én gang)
 

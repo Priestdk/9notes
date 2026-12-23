@@ -7,13 +7,14 @@ Broen lader Claude læse, oprette og rette noter og opgaver i 9Notes. Den er en 
 - `opret_opgave(tekst, detaljer?, liste?)` opretter en opgave. Uden liste havner den i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 - `vis_opgaver(liste?, faerdige?)` viser åbne opgaver med id, påmindelse og `aendret`, grupperet efter liste. `faerdige: true` viser de færdige i stedet.
 - `marker_faerdig(id)` markerer en opgave som færdig.
-- `opret_note(indhold, titel?)` opretter en note. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
+- `opret_note(indhold, titel?, sektion?)` opretter en note, eventuelt i en sektion. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
 - `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag. Arkiverede noter og noter i papirkurven vises ikke.
 - `laes_note(id, format?)` viser id, titel og hele notens tekst. Hver linje er et afsnit, og punkter starter med "- ". Med `format: "md"` vises noten som den md-tekst, `ret_note` arbejder på. Arkiverede noter kan også læses.
 - `tilfoej_til_note(id, indhold, placering?)` tilføjer tekst til en note. `top` (standard) sætter den lige under titlen, `bund` sidst i noten. Teksten omsættes som i `opret_note`. Den gamle HTML bevares tegn for tegn, også formatering, tabeller og billeder: den skæres kun over ét sted. Det sker i en Firestore-transaktion, der kun skriver `html` og `updatedAt`, så `sync.js` henter ændringen på alle enheder. Bliver noten større end Firestores grænse på 1 MiB pr. dokument, afvises tilføjelsen, og noten er uændret.
 
 - `soeg_noter(ord, arkiverede?, antal?)` finder noter, hvor alle ordene findes i teksten.
 - `ret_note(id, aendret, gammel, ny)` erstatter ét stykke af md-teksten. Stykket skal findes præcis én gang.
+- `vis_links(id)` viser, hvilke noter en note linker til med `[[Titel]]`, og hvilke der linker til den. Får en note ny titel med `ret_note`, fortæller svaret, hvor mange noter der stadig linker til den gamle.
 - `flyt_note(id, sektion?, arkiveret?)` skifter sektion, arkiverer eller henter tilbage.
 - `ret_opgave(id, aendret, tekst?, detaljer?, paamindelse?, liste?, fjern_kryds?)` retter kun de felter, der er med. Påmindelsen skrives i dansk tid.
 - `vis_sektioner()`, `opret_liste(navn)`, `opret_sektion(navn)` og `omdoeb(type, navn, nyt_navn)`.
@@ -32,7 +33,7 @@ Broen kan ikke slette noget permanent, tømme papirkurven eller ændre nøgler o
 Når en konto er skiftet til låste noter (se `docs/superpowers/specs/2026-12-22-kryptering-design.md`), kan broen kun læse og skrive, hvis brugeren har sat fluebenet "Claude må læse og ændre mine noter" under ⋯ → Fortrolighed. Så ligger kontoens nøgle i `users/{uid}/bridge/key`, låst til broens offentlige nøgle. Broen henter den ved hvert kald og gemmer hverken nøgle eller læsbar tekst bagefter. Fjernes fluebenet, svarer alle værktøjer, at adgangen skal slås til. Er kontoen ikke skiftet, virker broen som før.
 
 - `src/lager.js` er det eneste sted, der læser og skriver poster, læsbart eller låst.
-- `src/krypto.cjs` og `src/md.cjs` er kopier af `krypto.js` og `md.js` i roden, fordi kun mappen `functions` sendes op. En test fejler, hvis de ikke er ens. Ret originalen, og kør `cp ../krypto.js src/krypto.cjs` eller `cp ../md.js src/md.cjs`.
+- `src/krypto.cjs`, `src/md.cjs` og `src/net.cjs` er kopier af `krypto.js`, `md.js` og `net.js` i roden, fordi kun mappen `functions` sendes op. En test fejler, hvis de ikke er ens. Ret originalen, og kør `cp ../krypto.js src/krypto.cjs`, `cp ../md.js src/md.cjs` eller `cp ../net.js src/net.cjs`.
 
 ### Broens nøgle (én gang)
 

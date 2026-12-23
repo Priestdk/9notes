@@ -64,6 +64,8 @@ function newRecord(fields) {
 
 // Levende poster: hverken slettet permanent (deleted), i papirkurven (trashedAt) eller arkiveret (archivedAt, kun noter).
 const isLive = (r) => !r.deleted && !r.trashedAt && !r.archivedAt;
+// Noter, man kan linke til: også de arkiverede.
+const inUse = (n) => !n.deleted && !n.trashedAt;
 
 /* ---------- Tilstand ---------- */
 let notes = [];
@@ -80,7 +82,7 @@ const $ = (id) => document.getElementById(id);
 
 // Appens egen spørgeboks. Browserens prompt/confirm/alert viser sidens adresse øverst.
 // ask(tekst) → true/false. ask(tekst, { input: '' }) → den indtastede tekst eller null.
-// okKey: tekstnøgle til OK-knappen; danger: rød knap; alert: kun én knap; focusCancel: Annuller
+// okKey og cancelKey: tekstnøgler til knapperne; danger: rød knap; alert: kun én knap; focusCancel: Annuller
 // får fokus (til spørgsmål, der dukker op af sig selv, så Enter ikke siger ja).
 // Der er kun én boks: kaldene stilles i kø, så hvert svar kun gælder sit eget spørgsmål.
 let askQueue = Promise.resolve();
@@ -89,7 +91,7 @@ function ask(message, options) {
   askQueue = answer.catch(() => {});
   return answer;
 }
-function showAsk(message, { input, type = 'text', min = '', okKey = 'ok', danger = false, alert = false, focusCancel = false } = {}) {
+function showAsk(message, { input, type = 'text', min = '', okKey = 'ok', danger = false, alert = false, focusCancel = false, cancelKey = 'annuller' } = {}) {
   const dlg = $('askDialog'), field = $('askInput');
   $('askText').textContent = message;
   field.hidden = input === undefined;
@@ -98,6 +100,7 @@ function showAsk(message, { input, type = 'text', min = '', okKey = 'ok', danger
   $('askOk').textContent = txt(okKey);
   $('askOk').classList.toggle('danger', danger);
   $('askCancel').hidden = alert;
+  $('askCancel').textContent = txt(cancelKey);
   dlg.returnValue = '';
   dlg.showModal();
   if (!field.hidden) field.focus();
@@ -139,6 +142,7 @@ function remember() {
 }
 
 function setView(v) {
+  if (v !== 'notes' && v !== 'note') leaveNote();
   view = v;
   queueMicrotask(remember);
   // 'notes': hele notelisten med datoer + editoren. 'note': kun editoren (noten er valgt i sidepanelet).
@@ -190,8 +194,37 @@ function back() {
 window.addEventListener('popstate', (e) => {
   const depth = Math.min(e.state?.depth || 0, screens.length - 1);
   screens.length = depth + 1;
+  const step = trail[depth];
+  trail.length = Math.min(trail.length, depth);
+  if (screens[depth] !== 'detail') leaveNote();
+  if (step && notes.some((n) => n.id === step.id && inUse(n))) {
+    if (view !== step.view) setView(step.view);
+    openNote(step.id);
+  }
   setScreen(screens[depth]);
+  updateReturn();
 });
+
+/* Et link til en anden note er også et skridt i historikken, på computer og mobil: trail[dybde] er
+ * noten, man kom fra, og to den, linket førte til. */
+const trail = [];
+function visitNote(id) {
+  if (id === currentId) { $('noteScroll').scrollTop = 0; return; }
+  const depth = screens.length - 1;
+  trail.length = depth;
+  trail[depth] = { id: currentId, view: view === 'notes' ? 'notes' : 'note', to: id };
+  screens.push('detail');
+  history.pushState({ depth: depth + 1 }, '');
+  editor.blur(); // på mobil åbner tastaturet ikke, før man selv trykker i noten
+  if (view !== 'notes' && view !== 'note') setView('note');
+  openNote(id);
+  setScreen('detail');
+}
+
+// På computeren vises tilbage-knappen kun i en note, man er kommet til ad et link.
+function updateReturn() {
+  document.body.classList.toggle('can-return', !!trail.length && trail[trail.length - 1]?.to === currentId);
+}
 
 /* ---------- Opgavelister ---------- */
 // Rækkefølgen styres af order; ældre poster uden order bruger tidspunkterne.
@@ -502,6 +535,8 @@ function buildNoteList(list, compact) {
 }
 
 function openNote(id) {
+  const changed = id !== currentId;
+  if (changed) { leaveNote(); closeLinkMenu(); }
   currentId = id;
   remember();
   const note = notes.find((n) => n.id === id);
@@ -509,6 +544,10 @@ function openNote(id) {
   fixNestedBlocks(); // vises rigtigt; gemmes først, når noten rettes
   linkifyEditor();
   editor.hidden = !note;
+  $('noteScroll').hidden = !note;
+  if (changed) $('noteScroll').scrollTop = 0;
+  renderMentions();
+  updateReturn();
   updatePinButton();
   $('toolbar').hidden = !note;
   $('emptyEditor').hidden = !!note;
@@ -554,34 +593,71 @@ function cleanHtml(html) {
   return div.innerHTML;
 }
 
-/* Webadresser i noten vises som links, der åbner i browseren. De laves kun i visningen:
- * noten gemmes som ren tekst. Teksten, markøren står i, røres ikke, før man går videre. */
+/* Webadresser og [[links]] til andre noter vises som links. De laves kun i visningen: noten gemmes
+ * som ren tekst. Teksten, markøren står i, røres ikke, før man går videre. */
+function textLinks(text) {
+  const own = Net.find(text);
+  const web = Links.find(text).filter((l) => !own.some((o) => l.start < o.end && o.start < l.end));
+  return [...own, ...web].sort((a, b) => a.start - b.start);
+}
+
+function makeLink(text, l, net) {
+  const a = document.createElement('a');
+  if (l.href) {
+    a.href = l.href; a.target = '_blank'; a.rel = 'noopener';
+    a.title = txt('aabn_link_tip', { url: l.href });
+    a.textContent = text.slice(l.start, l.end);
+    return a;
+  }
+  a.href = '#';
+  a.className = 'note-link';
+  markMissing(a, l, net);
+  const mark = (from, to) => {
+    const s = document.createElement('span');
+    s.className = 'link-mark'; s.textContent = text.slice(from, to);
+    return s;
+  };
+  a.append(mark(l.start, l.from), text.slice(l.from, l.to), mark(l.to, l.end));
+  return a;
+}
+
+function markMissing(a, l, net) {
+  const missing = !net.ids(l.target).length;
+  a.classList.toggle('missing', missing);
+  a.title = txt(missing ? 'note_mangler_tip' : 'aabn_note_tip', { titel: l.target });
+}
+
 function linkifyEditor() {
+  const net = network();
   const sel = document.getSelection();
   const busy = document.activeElement === editor && sel.rangeCount ? sel.focusNode : null;
   // Et link, hvis tekst er rettet, får ny adresse eller bliver til tekst igen.
   editor.querySelectorAll('a').forEach((a) => {
     if (a.contains(busy)) return;
-    const l = Links.find(a.textContent);
-    if (l.length === 1 && l[0].start === 0 && l[0].end === a.textContent.length) a.href = l[0].href;
-    else a.replaceWith(...a.childNodes);
+    const text = a.textContent;
+    const found = textLinks(text);
+    const l = found.length === 1 && found[0].end - found[0].start === text.length ? found[0] : null;
+    const own = a.classList.contains('note-link');
+    if (l?.href && !own) { a.href = l.href; return; }
+    // Fed eller kursiv inde i linket bevares, så længe linket er helt.
+    if (l && !l.href && own) { markMissing(a, l, net); return; }
+    a.querySelectorAll('.link-mark').forEach((s) => s.replaceWith(...s.childNodes));
+    a.replaceWith(...a.childNodes);
   });
+  // Tekststykker, der lå hver for sig, samles, så et nyt link kan findes i dem.
+  for (const block of editor.children) if (!block.contains(busy)) block.normalize();
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) {
     const n = walker.currentNode;
-    if (n !== busy && !n.parentElement.closest('a') && Links.find(n.data).length) nodes.push(n);
+    if (n !== busy && !n.parentElement.closest('a') && textLinks(n.data).length) nodes.push(n);
   }
   for (const n of nodes) {
     const frag = document.createDocumentFragment();
     let at = 0;
-    for (const l of Links.find(n.data)) {
+    for (const l of textLinks(n.data)) {
       if (l.start > at) frag.append(n.data.slice(at, l.start));
-      const a = document.createElement('a');
-      a.href = l.href; a.target = '_blank'; a.rel = 'noopener';
-      a.title = txt('aabn_link_tip', { url: l.href });
-      a.textContent = n.data.slice(l.start, l.end);
-      frag.append(a);
+      frag.append(makeLink(n.data, l, net));
       at = l.end;
     }
     if (at < n.data.length) frag.append(n.data.slice(at));
@@ -589,11 +665,263 @@ function linkifyEditor() {
   }
 }
 
+/* ---------- Links til andre noter ----------
+ * net.js finder [[links]] i teksten og ved, hvem der linker til hvem. Oversigten ligger kun i
+ * hukommelsen; netCache gør, at kun rettede noter læses igen. */
+const netCache = new Map();
+let fileNames = new Map(); // noternes filnavne på denne computer, når en mappe er valgt
+const network = () => Net.build(notes.filter(inUse), { titleOf: Md.title, names: fileNames, cache: netCache });
+
+async function readFileNames() {
+  try {
+    fileNames = new Map((await getAll('files')).filter((f) => f.id).map((f) => [f.id, f.path.slice(f.path.lastIndexOf('/') + 1).replace(/\.md$/i, '')]));
+  } catch { /* uden filnavne virker links på titlen */ }
+}
+
+const sectionName = (n) => sections.find((s) => s.id === n.sectionId && isLive(s))?.name || '';
+const noteInfo = (n) => [sectionName(n), n.archivedAt ? txt('arkiv') : ''].filter(Boolean).join(' · ');
+
+function renderMentions() {
+  const found = currentId ? network().mentions(currentId) : [];
+  const items = found.map((m) => ({ ...m, note: notes.find((n) => n.id === m.id) }))
+    .sort((a, b) => noteOrder(b.note) - noteOrder(a.note));
+  $('mentions').hidden = !items.length;
+  $('mentionsTitle').textContent = txt.count('naevnt', items.length);
+  $('mentionsList').replaceChildren(...items.map((m) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    const title = document.createElement('strong'), text = document.createElement('span');
+    b.dataset.id = m.id;
+    title.textContent = [Md.title(m.note.html) || txt('ny_note'), m.note.archivedAt ? txt('arkiv') : ''].filter(Boolean).join(' · ');
+    text.textContent = m.text;
+    b.append(title, text); li.append(b);
+    return li;
+  }));
+}
+
+// En ny note, som et link skal pege på. Den lægges i samme sektion som den note, man er i.
+async function createLinked(title) {
+  const h1 = document.createElement('h1');
+  h1.textContent = title;
+  const note = newRecord({ html: h1.outerHTML });
+  const from = notes.find((n) => n.id === currentId);
+  if (from && sectionName(from)) note.sectionId = from.sectionId;
+  notes.push(note);
+  await save('notes', note);
+  renderNoteList();
+  return note;
+}
+
+async function followLink(a) {
+  const target = Net.find(a.textContent)[0]?.target;
+  if (!target) return;
+  const ids = network().ids(target);
+  if (ids.length > 1) { openLinkMenu({ mode: 'follow', ids, rect: a.getBoundingClientRect() }); return; }
+  if (ids.length) { visitNote(ids[0]); return; }
+  const title = Net.lastPart(target).trim();
+  if (await ask(txt('note_mangler', { titel: title }), { okKey: 'opret' })) visitNote((await createLinked(title)).id);
+}
+
+/* Har noten fået en ny titel, spørges der om links til den gamle, når man forlader noten.
+ * Uden et ja ændres ingen andre noter. */
+let titleBefore = null; // { id, title }: titlen, før man begyndte at skrive
+async function leaveNote() {
+  const before = titleBefore;
+  titleBefore = null;
+  const note = before && notes.find((n) => n.id === before.id);
+  if (!note || !inUse(note) || !Net.key(before.title)) return;
+  const title = Md.title(note.html);
+  if (!Net.key(title) || Net.key(title) === Net.key(before.title)) return;
+  const net = network();
+  if (net.ids(before.title).some((id) => id !== note.id)) return; // en anden note har stadig den titel
+  const others = net.linkingTo(before.title).filter((id) => id !== note.id);
+  if (!others.length) return;
+  const vars = { fra: Net.name(before.title), til: Net.name(title) };
+  if (!await ask(txt.count('ret_links', others.length, vars), { okKey: 'ret_links_knap', cancelKey: 'nej', focusCancel: true })) return;
+  await flushSave();
+  for (const n of notes.filter(inUse)) {
+    const html = Net.rename(n.html, before.title, title);
+    if (html === n.html) continue;
+    // order: noten beholder sin plads på listen, for brugeren har ikke selv skrevet i den.
+    Object.assign(n, { html, order: noteOrder(n), updatedAt: Math.max(Date.now(), n.updatedAt + 1) });
+    await save('notes', n);
+  }
+  refreshOpenNote(true);
+  renderMentions();
+  renderNoteList();
+}
+
+/* ---------- Listen med noter at linke til ----------
+ * mode 'type': man har skrevet [[ og skriver videre i noten. 'select': tekst er markeret, og der
+ * søges i feltet på listen. 'follow': flere noter har den titel, et link peger på. */
+let linkMenu = null;
+let linkDismissed = null; // stedet, hvor listen er lukket med Esc
+
+// Det halve link, markøren står i: fra [[ til markøren og et eventuelt ]] efter den.
+function typedLink() {
+  const sel = getSelection();
+  const node = sel.focusNode;
+  if (document.activeElement !== editor || !sel.isCollapsed || node?.nodeType !== 3 || !editor.contains(node)) return null;
+  const m = /(^|[^!])\[\[([^\[\]|#^\n]{0,100})$/.exec(node.data.slice(0, sel.focusOffset));
+  if (!m) return null;
+  const rest = /^[^\[\]|\n]*(\|[^\[\]\n]*)?\]\]/.exec(node.data.slice(sel.focusOffset));
+  return { node, start: m.index + m[1].length, end: sel.focusOffset + (rest ? rest[0].length : 0), query: m[2], alias: rest?.[1] || '' };
+}
+
+function onTyped() {
+  const t = typedLink();
+  if (!t) { linkDismissed = null; if (linkMenu?.mode === 'type') closeLinkMenu(); return; }
+  if (linkDismissed?.node === t.node && linkDismissed.start === t.start) return;
+  const range = document.createRange();
+  range.setStart(t.node, t.start); range.setEnd(t.node, t.start + 2);
+  openLinkMenu({ mode: 'type', query: t.query, rect: range.getBoundingClientRect() });
+}
+
+function linkChoices({ mode, ids, query = '' }) {
+  const item = (n) => ({ id: n.id, title: Md.title(n.html), info: noteInfo(n) });
+  if (mode === 'follow') return ids.map((id) => item(notes.find((n) => n.id === id))).map((i) => ({ ...i, info: [i.info, formatDate(notes.find((n) => n.id === i.id).updatedAt)].filter(Boolean).join(' · ') }));
+  const words = Net.key(query).split(' ').filter(Boolean);
+  const starts = (i) => (words.length && Net.key(i.title).startsWith(words[0]) ? 0 : 1);
+  const found = notes.filter((n) => isLive(n) && n.id !== currentId)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((n) => ({ n, key: Net.key(netCache.get(n.id)?.title ?? Md.title(n.html)) }))
+    .filter(({ key }) => key && words.every((w) => key.includes(w)))
+    .map(({ n }) => item(n))
+    .sort((a, b) => starts(a) - starts(b));
+  const exact = found.some((i) => Net.key(i.title) === Net.key(query));
+  const title = query.trim();
+  return [...found.slice(0, 6), ...(words.length && !exact ? [{ create: title, title: txt('link_opret', { titel: title }), info: '' }] : [])];
+}
+
+function openLinkMenu(menu) {
+  const items = linkChoices(menu);
+  if (!items.length && menu.mode !== 'select') { closeLinkMenu(); return; }
+  linkMenu = { ...menu, items, at: 0 };
+  $('linkQuery').hidden = menu.mode !== 'select';
+  $('linkItems').replaceChildren(...items.map((i, at) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'nav-item'; b.dataset.at = at; b.tabIndex = -1;
+    b.setAttribute('role', 'option');
+    const name = document.createElement('span'), info = document.createElement('small');
+    name.className = 'nav-name'; name.textContent = i.title; info.textContent = i.info;
+    b.append(name, info);
+    return b;
+  }));
+  $('linkMenu').hidden = false;
+  markChoice(0);
+  placeLinkMenu(menu.rect);
+}
+
+function markChoice(at) {
+  const all = [...$('linkItems').children];
+  if (!all.length) return;
+  linkMenu.at = (at + all.length) % all.length;
+  all.forEach((b, i) => b.setAttribute('aria-selected', String(i === linkMenu.at)));
+  all[linkMenu.at].scrollIntoView({ block: 'nearest' });
+}
+
+// Under linket, hvis der er plads over tastaturet og formateringslinjen, og ellers over det.
+function placeLinkMenu(r) {
+  const menu = $('linkMenu'), m = menu.getBoundingClientRect();
+  const bar = mobile.matches ? $('formatBar').getBoundingClientRect() : null;
+  const bottom = (bar?.height ? bar.top : (window.visualViewport?.height ?? innerHeight)) - 4;
+  const top = r.bottom + 4 + m.height > bottom ? Math.max(8, r.top - 4 - m.height) : r.bottom + 4;
+  Object.assign(menu.style, { left: `${Math.max(8, Math.min(r.left, innerWidth - m.width - 8))}px`, top: `${top}px` });
+}
+
+function closeLinkMenu() {
+  linkMenu = null;
+  window.CSS?.highlights?.delete('link-text');
+  $('linkMenu').hidden = true;
+}
+
+async function chooseLink(at = linkMenu?.at) {
+  const { mode, items, range } = linkMenu || {};
+  const item = items?.[at];
+  if (!item) return;
+  if (mode === 'follow') { closeLinkMenu(); visitNote(item.id); return; }
+  const title = item.create ?? item.title;
+  const name = Net.name(title);
+  let place = range, text = `[[${name}]]`;
+  if (mode === 'type') {
+    const t = typedLink();
+    if (!t) { closeLinkMenu(); return; }
+    place = { start: [t.node, t.start], end: [t.node, t.end] };
+    text = `[[${name}${t.alias}]]`;
+  } else {
+    // Den markerede tekst bliver stående. Er den titlen, er der ikke brug for en anden tekst.
+    const [, before, label, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(range.text);
+    const same = Net.key(label) === Net.key(title) && Net.name(label) === label;
+    text = `${before}[[${same ? label : `${name}|${label}`}]]${after}`;
+    editor.focus({ preventScroll: true });
+    place = { start: pointAt(range.start, true), end: pointAt(range.end, false) };
+  }
+  closeLinkMenu();
+  if (item.create) await createLinked(item.create);
+  getSelection().setBaseAndExtent(...place.start, ...place.end);
+  // Linket sættes ind færdigt og i ét skridt, så ⌘Z fjerner det igen.
+  const holder = document.createElement('div');
+  const l = Net.find(text)[0];
+  holder.append(text.slice(0, l.start), makeLink(text, l, network()), text.slice(l.end));
+  document.execCommand('insertHTML', false, holder.innerHTML);
+  plainSpaces();
+  scheduleSave();
+  closeLinkMenu();
+}
+
+// Chrome laver mellemrummet ved siden af det indsatte link om til et hårdt mellemrum.
+function plainSpaces() {
+  const node = getSelection().focusNode;
+  const a = (node?.nodeType === 1 ? node : node?.parentElement)?.closest('a.note-link') || (node?.previousSibling?.matches?.('a.note-link') ? node.previousSibling : null);
+  const [before, after] = [a?.previousSibling, a?.nextSibling];
+  if (before?.nodeType === 3 && /\S\u00a0$/.test(before.data)) before.replaceData(before.length - 1, 1, ' ');
+  if (after?.nodeType === 3 && /^\u00a0\S/.test(after.data)) after.replaceData(0, 1, ' ');
+}
+
+// Linkknappen: markeret tekst bliver til linkets tekst; ellers skrives [[, og listen åbner.
+function insertLink() {
+  const sel = getSelection();
+  if (document.activeElement !== editor || !sel.rangeCount) { editor.focus(); getSelection().selectAllChildren(editor); getSelection().collapseToEnd(); }
+  const range = getSelection().getRangeAt(0);
+  if ([range.startContainer, range.endContainer].some((n) => (n.parentElement || n).closest('a'))) return;
+  const text = range.toString();
+  const block = (n) => (n.nodeType === 1 ? n : n.parentElement).closest('p, h1, h2, h3, h4, li, td, div');
+  if (text.trim() && !/[\[\]|\n]/.test(text) && block(range.startContainer) === block(range.endContainer)) {
+    const start = textOffset(range.startContainer, range.startOffset);
+    const query = text.trim();
+    openLinkMenu({ mode: 'select', query, rect: range.getBoundingClientRect(), range: { start, end: start + text.length, text } });
+    // Mens feltet har fokus, viser browseren ikke selv, hvad der er markeret i noten.
+    if (window.CSS?.highlights) CSS.highlights.set('link-text', new Highlight(range.cloneRange()));
+    $('linkQuery').value = query;
+    $('linkQuery').focus({ preventScroll: true });
+    $('linkQuery').select();
+    return;
+  }
+  getSelection().collapseToEnd();
+  document.execCommand('insertText', false, '[[');
+}
+
+// Taster, mens listen er åben. Giver true, når tasten er brugt.
+function onLinkKey(e) {
+  if (!linkMenu || e.isComposing) return false;
+  if (e.key === 'ArrowDown') markChoice(linkMenu.at + 1);
+  else if (e.key === 'ArrowUp') markChoice(linkMenu.at - 1);
+  else if (e.key === 'Enter' || e.key === 'Tab') chooseLink();
+  else if (e.key === 'Escape') {
+    const { mode, range } = linkMenu;
+    linkDismissed = mode === 'type' ? typedLink() : null;
+    closeLinkMenu();
+    if (mode === 'select') { editor.focus({ preventScroll: true }); getSelection().setBaseAndExtent(...pointAt(range.start, true), ...pointAt(range.end, false)); }
+  } else return false;
+  e.preventDefault();
+  return true;
+}
+
 let saveTimer = null;
 let pendingNote = null;
 function scheduleSave() {
   const note = notes.find((n) => n.id === currentId);
   if (!note) return;
+  if (titleBefore?.id !== note.id) titleBefore = { id: note.id, title: Md.title(note.html) };
   stripStyles(editor); // ændrer ikke markøren
   fixNestedLists();
   fixNestedBlocks();
@@ -602,7 +930,7 @@ function scheduleSave() {
   note.order = note.updatedAt; // en rettet note hopper op øverst
   clearTimeout(saveTimer);
   pendingNote = note;
-  saveTimer = setTimeout(() => { flushSave(); renderNoteList(); linkifyEditor(); }, 300);
+  saveTimer = setTimeout(() => { flushSave(); renderNoteList(); linkifyEditor(); renderMentions(); }, 300);
 }
 
 // Gemmer en ventende note med det samme (fx før en automatisk opdatering).
@@ -1177,6 +1505,7 @@ function fixNestedLists() {
 }
 
 function onEditorKeydown(e) {
+  if (onLinkKey(e)) return;
   // Enter i et tomt underpunkt rykker det et niveau ud, som i andre noteapps.
   if (e.key === 'Enter' && !e.shiftKey) {
     const li = selectedItems()[0];
@@ -1946,12 +2275,26 @@ function wireEvents() {
   });
 
 
-  editor.addEventListener('input', scheduleSave);
-  // Et tryk på et link åbner adressen i browseren.
+  editor.addEventListener('input', () => { scheduleSave(); onTyped(); });
+  document.addEventListener('selectionchange', () => { if (linkMenu?.mode === 'type') onTyped(); });
+  $('noteScroll').addEventListener('scroll', () => { if (linkMenu?.mode === 'type') onTyped(); else if (linkMenu) closeLinkMenu(); });
+  // På touch må et tryk på et link ikke åbne tastaturet.
+  editor.addEventListener('mousedown', (e) => { if (mobile.matches && e.target.closest('a.note-link')) e.preventDefault(); });
+  $('linkItems').addEventListener('mousedown', (e) => e.preventDefault());
+  $('linkItems').addEventListener('click', (e) => { const b = e.target.closest('[data-at]'); if (b) chooseLink(Number(b.dataset.at)); });
+  $('linkQuery').addEventListener('input', (e) => openLinkMenu({ ...linkMenu, query: e.target.value }));
+  $('linkQuery').addEventListener('keydown', onLinkKey);
+  document.addEventListener('pointerdown', (e) => {
+    if (linkMenu && !e.target.closest(linkMenu.mode === 'type' ? '#linkMenu, #editor' : '#linkMenu')) closeLinkMenu();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && linkMenu?.mode === 'follow') closeLinkMenu(); });
+  $('mentionsList').addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) visitNote(b.dataset.id); });
+  // Et tryk på et link åbner noten eller adressen i browseren.
   editor.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
     if (!a || !editor.contains(a)) return;
     e.preventDefault();
+    if (a.classList.contains('note-link')) { followLink(a); return; }
     window.open(a.href, '_blank', 'noopener');
   });
   // Indsæt altid som ren tekst, så kun de tilladte formater findes i noterne.
@@ -1978,19 +2321,20 @@ function wireEvents() {
   const tap = (el, fn) => el.addEventListener('mousedown', (e) => { e.preventDefault(); fn(e); });
   tap($('indent'), () => indent(false));
   tap($('outdent'), () => indent(true));
+  tap($('insertLink'), insertLink);
   tap($('insertTable'), insertTable);
   document.querySelectorAll('[data-table]').forEach((b) => tap(b, () => tableAction(b.dataset.table)));
 
   // Mobil: formateringen ligger i en linje lige over tastaturet, mens man skriver.
   const placeFormatBar = () => {
-    if (mobile.matches) editor.after($('formatBar'));
+    if (mobile.matches) $('noteScroll').after($('formatBar'));
     else $('toolbar').querySelector('.back-btn').after($('formatBar'));
   };
   placeFormatBar();
   mobile.addEventListener('change', placeFormatBar);
   const editingCheck = () => setTimeout(() => {
     const a = document.activeElement;
-    document.body.classList.toggle('editing', a === editor || $('formatBar').contains(a));
+    document.body.classList.toggle('editing', a === editor || a === $('linkQuery') || $('formatBar').contains(a));
   });
   document.addEventListener('focusin', editingCheck);
   document.addEventListener('focusout', editingCheck);
@@ -2133,33 +2477,38 @@ async function dedupeDefaultLists() {
 }
 
 // Editoren har fokus i et vindue, der selv har fokus (se busyId).
-const editorFocused = () => document.hasFocus() && document.activeElement === editor;
+// Feltet på linklisten hører med: man er midt i at sætte et link ind i noten.
+const editorFocused = () => document.hasFocus() && (document.activeElement === editor || document.activeElement === $('linkQuery'));
 
 // Markørens plads som antal tegn fra editorens start, eller null, når den ikke står i editoren.
 function caretOffset() {
   const sel = getSelection();
   if (document.activeElement !== editor || !sel.rangeCount || !editor.contains(sel.focusNode)) return null;
+  return textOffset(sel.focusNode, sel.focusOffset);
+}
+function textOffset(node, offset) {
   const range = document.createRange();
   range.selectNodeContents(editor);
-  range.setEnd(sel.focusNode, sel.focusOffset);
+  range.setEnd(node, offset);
   return range.toString().length;
 }
-function placeCaret(offset) {
+// Stedet, hvor tegn nummer offset står. next: på grænsen mellem to tekststykker vælges det sidste.
+function pointAt(offset, next) {
   const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-  let left = offset;
-  let last = null;
+  let left = offset, last = null;
   for (let n; (n = walker.nextNode()); left -= n.length) {
     last = n;
-    if (left <= n.length) break;
+    if (next ? left < n.length : left <= n.length) break;
   }
-  if (last) getSelection().collapse(last, Math.min(left, last.length));
-  else getSelection().collapse(editor, 0);
+  return last ? [last, Math.min(left, last.length)] : [editor, 0];
 }
+function placeCaret(offset) { getSelection().collapse(...pointAt(offset, false)); }
 
 // Den åbne note opdateres kun, når der ikke bliver skrevet i den. Samme regel som busyId, så en
 // rettelse fra mappen, der er kommet ind, mens vinduet var uden fokus, også vises i editoren.
-function refreshOpenNote() {
-  if (editorFocused() || pendingNote) return;
+// force: noten er rettet her i appen (links til en ny titel) og skal vises, også med markøren i den.
+function refreshOpenNote(force = false) {
+  if (force !== true && (editorFocused() || pendingNote)) return;
   const note = notes.find((n) => n.id === currentId);
   if (!note) return;
   // En arkiveret note, der er åbnet fra arkivet, bliver stående.
@@ -2175,10 +2524,12 @@ function refreshOpenNote() {
 
 async function rerenderAfterSync() {
   await dedupeDefaultLists();
+  await readFileNames();
   if (!liveLists().some((l) => l.id === currentListId)) currentListId = liveLists()[0]?.id ?? null;
   renderNoteList();
   renderLists();
   refreshOpenNote();
+  renderMentions();
   const busy = document.activeElement;
   const typingInTasks = busy && busy.id !== 'taskInput' && $('tasksPane').contains(busy) && /^(INPUT|TEXTAREA)$/.test(busy.tagName);
   if (view === 'tasks' && !typingInTasks) renderTasks();
@@ -2645,7 +2996,7 @@ function wireFolder() {
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);
@@ -2726,6 +3077,7 @@ async function start() {
   if (navigator.storage?.persist) navigator.storage.persist();
   [notes, tasks, lists, sections] = await Promise.all(['notes', 'tasks', 'lists', 'sections'].map(getAll));
   await ensureLists();
+  await readFileNames();
   wireEvents();
   renderTasks();
   restoreLastScreen();

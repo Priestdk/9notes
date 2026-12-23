@@ -4,6 +4,7 @@
  * Der er intet titelfelt: appen viser notens første linje som titel. */
 import { createHash, randomUUID } from 'node:crypto';
 import Md from './md.cjs';
+import Net from './net.cjs';
 import { isLive, nyTid, sammeNavn, aendretTekst, tjekUaendret, OpgaveFejl, GYLDIGT_ID } from './opgaver.js';
 import { hentAlle, find } from './lister.js';
 import { MAKS_NOTE_BYTES } from './lager.js';
@@ -46,18 +47,20 @@ export function htmlTilLinjer(html, { punkter = false } = {}) {
     .split('\n').map((s) => s.trim()).filter(Boolean);
 }
 
-export async function opretNote(lager, { titel, indhold } = {}) {
+export async function opretNote(lager, { titel, indhold, sektion } = {}) {
   const title = String(titel ?? '').trim();
   const body = tekstTilHtml(indhold ?? '');
   if (!body) throw new OpgaveFejl('Noten skal have et indhold.');
   // En titel bliver første linje som Overskrift 1, ligesom en ny note i appen.
   const html = (title ? `<h1>${escape(title)}</h1>` : '') + body;
 
+  const valgt = String(sektion ?? '').trim() ? find(await hentAlle(lager, 'sektion'), 'sektion', sektion) : null;
+
   // Samme felter som newRecord({ html }) i app.js.
   const now = Date.now();
-  const note = { id: randomUUID(), createdAt: now, updatedAt: now, deleted: false, html };
+  const note = { id: randomUUID(), createdAt: now, updatedAt: now, deleted: false, html, ...(valgt && { sectionId: valgt.id }) };
   await lager.opret('notes', note);
-  return { oprettet: true, id: note.id, titel: htmlTilLinjer(html)[0], aendret: aendretTekst(note) };
+  return { oprettet: true, id: note.id, titel: htmlTilLinjer(html)[0], ...(valgt && { sektion: valgt.name }), aendret: aendretTekst(note) };
 }
 
 // De nyeste noter først, som i appens liste (fastgjorte noter vises ikke øverst her).
@@ -231,8 +234,10 @@ export async function retNote(lager, { id, aendret, gammel, ny } = {}) {
   if (!fra) throw new OpgaveFejl('Angiv den tekst, der skal erstattes, i gammel.');
   if (fra === til) throw new OpgaveFejl('Den gamle og den nye tekst er ens.');
 
-  return lager.ret('notes', id, async (note, hent) => {
+  let titelFoer;
+  const svar = await lager.ret('notes', id, async (note, hent) => {
     tjekKanRettes(note);
+    titelFoer = Md.title(note.html);
     tjekUaendret(note, aendret, 'laes_note');
     if (!kanVaereMd(note)) throw new OpgaveFejl(IKKE_MD);
 
@@ -258,6 +263,40 @@ export async function retNote(lager, { id, aendret, gammel, ny } = {}) {
       svar: { rettet: true, id, titel: titelPaa(efter.html), aendret: aendretTekst(efter), kopi_foer_rettelse: kopi.id },
     };
   });
+  const bemaerkning = await gamleLinks(lager, id, titelFoer, svar.titel);
+  return { ...svar, ...(bemaerkning && { bemaerkning }) };
+}
+
+/* ---------- Links mellem noter ---------- */
+
+const linknet = (noter) => Net.build(noter.filter(isLive), { titleOf: Md.title });
+
+// Noten er allerede rettet, så en fejl her må ikke ligne en mislykket rettelse.
+async function gamleLinks(lager, id, foer, nu) {
+  if (!Net.key(foer) || Net.key(foer) === Net.key(nu)) return null;
+  try {
+    const net = linknet(await lager.alle('notes'));
+    if (net.ids(foer).length) return null; // en anden note har den titel
+    const n = net.linkingTo(foer).filter((x) => x !== id).length;
+    return n ? `${n === 1 ? '1 note linker' : `${n} noter linker`} stadig til "${foer}". Spørg Dennis, om linkene skal rettes til den nye titel.` : null;
+  } catch { return null; }
+}
+
+// Hvilke noter en note linker til med [[Titel]], og hvilke der linker til den.
+export async function visLinks(lager, { id } = {}) {
+  tjekId(id);
+  const noter = await lager.alle('notes');
+  const efterId = new Map(noter.map((n) => [n.id, n]));
+  const note = efterId.get(id);
+  if (!note || !isLive(note)) throw ikkeFundet();
+  const net = linknet(noter);
+  const kort = (x) => ({ id: x, titel: titelPaa(efterId.get(x).html) });
+  const arkiv = (x) => (efterId.get(x).archivedAt ? { arkiveret: true } : {});
+  return {
+    ...kort(id),
+    linker_til: net.links(id).map((link) => ({ link, noter: net.ids(link).map((x) => ({ ...kort(x), ...arkiv(x) })) })),
+    naevnt_i: net.mentions(id).map((m) => ({ ...kort(m.id), tekst: m.text, ...arkiv(m.id) })),
+  };
 }
 
 /* ---------- Flyt og søg ---------- */

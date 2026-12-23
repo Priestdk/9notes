@@ -49,7 +49,7 @@ test('index.js: region, hemmeligheder og offentlig adgang er sat op', async () =
   try {
     const client = new Client({ name: 'test', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/${KEY}/mcp`)));
-    assert.equal((await client.listTools()).tools.length, 18);
+    assert.equal((await client.listTools()).tools.length, 19);
     await client.close();
     assert.equal((await fetch(`${base}/forkert/mcp`, { method: 'POST' })).status, 404);
   } finally {

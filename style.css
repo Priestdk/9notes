@@ -237,8 +237,9 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .table-tools { padding-left: var(--space-2); margin-left: var(--space-1); border-left: 1px solid var(--line); }
 .format-bar button { display: inline-flex; align-items: center; min-height: 30px; }
 .toolbar .danger, .format-bar .danger { color: var(--danger); }
+.note-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .editor {
-  flex: 1; overflow-y: auto; padding: var(--space-6) 40px; outline: none;
+  flex: 1 0 auto; padding: var(--space-6) 40px; outline: none;
   font-size: 16px; line-height: 24px; /* body */
 }
 .editor h1 { font-size: 28px; line-height: 34px; letter-spacing: -0.01em; margin: .6em 0 .3em; }
@@ -459,7 +460,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .table-tools { flex-wrap: nowrap; }
   body.editing .format-bar { display: flex; }
   /* Lister og indrykning først, så de kan nås uden at scrolle. */
-  .format-bar [data-cmd$="List"], #outdent, #indent, #insertTable, .table-tools { order: -1; }
+  .format-bar [data-cmd$="List"], #outdent, #indent, #insertLink, #insertTable, .table-tools { order: -1; }
   .format-bar button { min-width: 40px; min-height: 40px; justify-content: center; }
 }
 
@@ -532,6 +533,37 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .task-list .task-action.link[hidden] { display: none; }
 /* Webadresser i noter: understreget i cognac; et tryk åbner dem i browseren. */
 .editor a { color: var(--secondary-brown-dark); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* Links til andre noter: parenteserne er svage, og et link uden note er dæmpet. */
+.editor a.note-link { text-decoration: none; font-weight: 500; }
+.editor a.note-link .link-mark { color: var(--secondary-grey); font-weight: 400; }
+.editor a.note-link.missing { color: var(--ink-muted); text-decoration: underline dotted; }
+@media (hover: hover) { .editor a.note-link:hover { text-decoration: underline; } }
+.link-menu { width: min(320px, calc(100vw - 16px)); max-height: min(270px, 45vh); }
+.link-menu input {
+  width: 100%; margin-bottom: var(--space-1); padding: 6px var(--space-2); border: 1px solid var(--secondary-grey);
+  border-radius: var(--radius-md); background: var(--surface); color: inherit; font: inherit; font-size: 16px;
+}
+.link-menu input:focus { outline: 2px solid var(--secondary-grey); outline-offset: 0; }
+.link-menu .nav-item { gap: var(--space-2); }
+.link-menu .nav-item .nav-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-menu .nav-item small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--ink-muted); }
+.link-menu .nav-item[aria-selected="true"] { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+/* Nævnt i: under notens tekst. */
+.mentions { flex: none; margin: 0 40px; padding: var(--space-4) 0 var(--space-6); border-top: 1px solid var(--line); }
+.mentions h2 { margin: 0 0 var(--space-1); font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-muted); }
+.mentions ul { list-style: none; margin: 0 calc(-1 * var(--space-2)); padding: 0; }
+.mentions button { display: block; width: 100%; padding: 6px var(--space-2); border: 0; border-radius: var(--radius-md); background: none; text-align: left; }
+.mentions button:hover { background: var(--surface-muted); }
+.mentions strong { display: block; font-weight: 600; }
+.mentions span { display: block; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-muted); overflow-wrap: anywhere; }
+/* Desktop: tilbage-knappen vises kun, når man er kommet til noten ad et link. */
+body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
+::highlight(link-text) { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+@media (max-width: 700px) {
+  .mentions { margin: 0 var(--space-4); }
+  .mentions button { padding-top: 10px; padding-bottom: 10px; }
+  .link-menu .nav-item { min-height: 40px; }
+}
 .task-list .task-action.move.disabled { opacity: .35; cursor: default; }
 @media (hover: hover) { .task-list .task-action.move.disabled:hover { color: var(--secondary-grey); } }
 .move-menu { position: fixed; top: 0; left: 0; right: auto; z-index: 30; max-height: 60vh; overflow-y: auto; }

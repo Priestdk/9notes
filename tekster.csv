@@ -278,3 +278,17 @@ laas_for_stor;Fejl før skiftet. {titler} er noternes titler, én pr. linje;"Dis
 laas_nyere;Fejl, når noget i skyen er lavet af en nyere version;Noget i skyen er lavet med en nyere version af 9Notes. Genindlæs appen, og prøv igen.;Something in the cloud was made with a newer version of 9Notes. Reload the app and try again.
 laas_fejl;Andre fejl. {fejl} er fejlens kode;Det lykkedes ikke: {fejl}. Intet er slettet på denne enhed.;That didn't work: {fejl}. Nothing has been deleted on this device.
 paamindelse_laast;Notifikation, når teksten ikke kunne låses op;Du har en påmindelse. Åbn 9Notes for at se den.;You have a reminder. Open 9Notes to see it.
+link_knap;Linkknap i værktøjslinjen (skærmlæser);Link til en note;Link to a note
+link_tip;Linkknap (værktøjstip);Link til en note ([[);Link to a note ([[)
+link_soeg;Felt i linklisten, når tekst er markeret;Find note;Find note
+link_opret;Nederst i linklisten. {titel} er det skrevne;"+ Opret ""{titel}""";"+ Create ""{titel}"""
+opret;Knap i spørgeboks;Opret;Create
+nej;Knap i spørgeboks;Nej;No
+aabn_note_tip;Værktøjstip på et link til en note;Åbn {titel};Open {titel}
+note_mangler_tip;Værktøjstip på et link, hvor noten ikke findes;"Noten ""{titel}"" findes ikke endnu";"The note ""{titel}"" does not exist yet"
+note_mangler;Spørgsmål, når man åbner et link, hvor noten ikke findes;"Der er ingen note, der hedder ""{titel}"". Vil du oprette den?";"There is no note called ""{titel}"". Do you want to create it?"
+naevnt_1;Under en note, når én note linker til den;Nævnt i 1 note;Mentioned in 1 note
+naevnt_n;Under en note, når flere noter linker til den;Nævnt i {n} noter;Mentioned in {n} notes
+ret_links_1;Spørgsmål, når en note har fået ny titel;"1 note linker til ""{fra}"". Skal linket rettes til ""{til}""?";"1 note links to ""{fra}"". Change the link to ""{til}""?"
+ret_links_n;Spørgsmål, når en note har fået ny titel;"{n} noter linker til ""{fra}"". Skal linkene rettes til ""{til}""?";"{n} notes link to ""{fra}"". Change the links to ""{til}""?"
+ret_links_knap;Knap i spørgeboks;Ret links;Change links

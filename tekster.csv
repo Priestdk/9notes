@@ -297,3 +297,19 @@ soeg;Luppen i menuens bjælke og vinduets navn;Søg;Search
 soeg_felt;Feltet i søgevinduet;Søg i noter og opgaver;Search notes and tasks
 soeg_vis_alle;Under en gruppe med mange resultater. {n} er antallet;Vis alle {n};Show all {n}
 soeg_intet;Når intet er fundet. {ord} er det skrevne;"Ingen noter eller opgaver med ""{ord}""";"No notes or tasks with ""{ord}"""
+graf;Knappen i menuens bjælke og skærmens titel;Graf;Graph
+graf_tip;Grafknappen i menuens bjælke (værktøjstip);Graf over noter og links;Graph of notes and links
+graf_vis;Knap ved Nævnt i under en note;Vis i grafen;Show in the graph
+graf_vis_hvad;Valget øverst i grafen (skærmlæser);Vis;Show
+graf_alle;Valg øverst i grafen;Alle noter;All notes
+graf_note;Valg øverst i grafen: den valgte note og dens naboer;Om denne note;Around this note
+graf_to_led;Knap øverst i grafen;To led;Two steps
+graf_to_led_tip;Knappen To led (værktøjstip);Vis også naboernes naboer;Also show the neighbours' neighbours
+graf_uden_links;Knap øverst i grafen;Uden links;Without links
+graf_sektioner;Rækken med sektioner i grafen (skærmlæser);Sektioner;Sections
+graf_beskrivelse;Selve grafen (skærmlæser);Kort over noter og linkene mellem dem. De samme links står under Nævnt i i hver note.;Map of notes and the links between them. The same links are listed under each note.
+graf_tom;Når grafen er tom;Her er ingen noter at vise. Noter kommer med, når de linker til hinanden. Skriv [[ i en note for at lave et link.;There are no notes to show here. Notes appear when they link to each other. Type [[ in a note to make a link.
+graf_aabn;Knap ved den valgte note i grafen;Åbn;Open
+graf_ind;Zoomknap i grafen;Zoom ind;Zoom in
+graf_ud;Zoomknap i grafen;Zoom ud;Zoom out
+graf_hele;Zoomknap i grafen;Vis det hele;Show everything

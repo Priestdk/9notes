@@ -95,7 +95,7 @@ En lup i menuens bjælke, til venstre for ⋯, åbner søgevinduet. ⌘K og ⇧�
 - Alt foregår på enheden og virker uden net. Søgeord gemmes ikke.
 
 ## Design 3c: Graf
-En knap ved siden af søgefeltet åbner grafen i hele vinduet.
+En knap i menuens bjælke, mellem luppen og ⋯, åbner grafen i hele vinduet. En lille knap ved "Nævnt i" åbner den fra noten, også på mobil.
 - Hver note er en prik. Flere links til noten giver en større prik. Farven følger sektionen.
 - Klik eller tryk fremhæver noten og dens naboer og viser titlen. Endnu et klik åbner den.
 - Man kan zoome, trække i billedet og trække i en prik.

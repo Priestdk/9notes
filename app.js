@@ -1075,6 +1075,7 @@ const currentTheme = () => localStorage.getItem('theme') || deviceTheme();
 function applyTheme() {
   const theme = currentTheme();
   document.documentElement.dataset.theme = theme;
+  if (graph && $('graphDialog').open) renderGraph();
   $('themeColor').content = theme === 'dark' ? '#1a1715' : '#ffffff';
   const dark = theme === 'dark';
   $('themeNav').textContent = txt(dark ? 'lyst_tema' : 'moerkt_tema');
@@ -1775,6 +1776,96 @@ function showHits(words) {
   if (hit.bottom > top.bottom - 40) box.scrollTop += hit.top - top.top - top.height / 3;
 }
 function clearHits() { window.CSS?.highlights?.delete('search-hit'); }
+
+/* ---------- Graf ----------
+ * Et kort over noterne og linkene mellem dem i hele vinduet (se graf.js). Valgene gælder, til
+ * appen lukkes, og gemmes ikke. */
+let graph = null, graphWhole = null;
+let graphFrom = null;            // noten, grafen blev åbnet fra
+let graphNear = null;            // noten i midten, når kun dens naboer vises
+let graphDepth = 1, graphLonely = false;
+const graphOff = new Set();
+const GRAPH_COLORS = 5;          // derefter samme farver som ring, og så grå
+
+const noteOnScreen = () => (!mobile.matches && (view === 'note' || view === 'notes') ? currentId : null);
+
+// Farven følger sektionens plads i menuen, så den er ens, uanset hvad der er slået fra.
+function graphStyles() {
+  const css = getComputedStyle(document.documentElement);
+  const color = (name) => css.getPropertyValue(name).trim();
+  const styles = new Map([['', { color: color('--secondary-grey'), ring: false }]]);
+  liveSections().forEach((s, i) => styles.set(s.id, i < 2 * GRAPH_COLORS
+    ? { color: color(`--graph-${(i % GRAPH_COLORS) + 1}`), ring: i >= GRAPH_COLORS }
+    : { color: color('--secondary-grey'), ring: true }));
+  return styles;
+}
+let graphStyle = new Map();
+
+function openGraph(from) {
+  const dlg = $('graphDialog');
+  if (dlg.open) return;
+  closeLinkMenu();
+  closeMenu();
+  graph ||= Graf.canvas($('graphCanvas'), {
+    styleOf: (n) => graphStyle.get(n.sectionId),
+    nameOf: (n) => n.title || txt('ny_note'),
+    onSelect: renderGraphInfo,
+    onOpen: (n) => openFromGraph(n.id),
+    calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  });
+  const live = new Set(liveSections().map((s) => s.id));
+  for (const id of graphOff) if (id && !live.has(id)) graphOff.delete(id);
+  graphWhole = Graf.graph(notes.filter(inUse).map((n) => ({ ...n, sectionId: live.has(n.sectionId) ? n.sectionId : '' })), network());
+  const at = graphWhole.nodes.findIndex((n) => n.id === from);
+  graphFrom = at >= 0 ? from : null;
+  graphNear = at >= 0 && graphWhole.edges.some((e) => e.includes(at)) ? from : null;
+  dlg.showModal();
+  renderGraph();
+}
+
+function renderGraph() {
+  graphStyle = graphStyles();
+  const linked = new Set(graphWhole.edges.flat());
+  const count = new Map();
+  graphWhole.nodes.forEach((n, i) => { if (graphLonely || linked.has(i)) count.set(n.sectionId, (count.get(n.sectionId) || 0) + 1); });
+  const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
+  pressed('graphAll', !graphNear); pressed('graphNear', !!graphNear);
+  pressed('graphDepth', graphDepth === 2); pressed('graphLonely', graphLonely);
+  $('graphDepth').hidden = !graphNear;
+  $('graphLonely').hidden = !!graphNear;
+  $('graphSections').replaceChildren(...[...liveSections(), { id: '', name: txt('uden_sektion') }].filter((s) => count.has(s.id)).map((s) => {
+    const b = document.createElement('button'), dot = document.createElement('span'), { color, ring } = graphStyle.get(s.id);
+    b.type = 'button'; b.dataset.section = s.id;
+    b.setAttribute('aria-pressed', String(!graphOff.has(s.id)));
+    dot.className = 'graph-dot'; dot.style.borderColor = color; dot.style.background = ring ? 'none' : color;
+    b.append(dot, s.name);
+    return b;
+  }));
+  const shown = Graf.view(graphWhole, { center: graphNear, depth: graphDepth, off: graphOff, lonely: graphLonely });
+  $('graphEmpty').hidden = shown.nodes.length > 0;
+  graph.show(shown, graphNear);
+  renderGraphInfo(shown.nodes.find((n) => n.id === graph.state().selected) || null);
+}
+
+function renderGraphInfo(node) {
+  $('graphInfo').hidden = !node;
+  $('graphNear').disabled = !node && !graphFrom && !graphNear;
+  if (!node) return;
+  $('graphTitle').textContent = node.title || txt('ny_note');
+  const name = sections.find((s) => s.id === node.sectionId)?.name || txt('uden_sektion');
+  $('graphMeta').textContent = [name, txt.count('naevnt', network().mentions(node.id).length)].join(' · ');
+}
+
+function openFromGraph(id) {
+  const note = notes.find((n) => n.id === id);
+  $('graphDialog').close();
+  if (!note || !inUse(note)) return; // slettet på en anden enhed, mens grafen var åben
+  // Åbnet fra en note: tilbage-knappen fører til den, ligesom efter et link.
+  if (graphFrom && graphFrom === currentId) { visitNote(id); return; }
+  setView('note');
+  openNote(id);
+  go('detail');
+}
 
 /* ---------- Træk og slip ----------
  * Mus: trækket starter, når musen er flyttet 5 px. Touch: hold fingeren stille
@@ -2477,6 +2568,24 @@ function wireEvents() {
     if (more) { searchAll[more.dataset.more] = true; renderSearch(); $('searchInput').focus(); }
     else if (hit) openHit(hit);
   });
+  $('graphNav').addEventListener('click', () => openGraph(noteOnScreen()));
+  $('mentionsGraph').addEventListener('click', () => openGraph(currentId));
+  $('graphClose').addEventListener('click', () => $('graphDialog').close());
+  $('graphDialog').addEventListener('close', () => { if (!$('graphDialog').open) graph?.clear(); });
+  $('graphAll').addEventListener('click', () => { graphNear = null; renderGraph(); });
+  $('graphNear').addEventListener('click', () => { graphNear = graph.state().selected || graphFrom; renderGraph(); });
+  $('graphDepth').addEventListener('click', () => { graphDepth = graphDepth === 1 ? 2 : 1; renderGraph(); });
+  $('graphLonely').addEventListener('click', () => { graphLonely = !graphLonely; renderGraph(); });
+  $('graphSections').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-section]');
+    if (!b) return;
+    if (!graphOff.delete(b.dataset.section)) graphOff.add(b.dataset.section);
+    renderGraph();
+  });
+  $('graphIn').addEventListener('click', () => graph.zoom(1.4));
+  $('graphOut').addEventListener('click', () => graph.zoom(1 / 1.4));
+  $('graphFit').addEventListener('click', () => graph.all());
+  $('graphOpen').addEventListener('click', () => openFromGraph(graph.state().selected));
   $('sectionName').addEventListener('change', () => renameSection(sectionFilter));
   $('sectionName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
   $('deleteSection').addEventListener('click', () => deleteSection(sectionFilter));
@@ -3250,7 +3359,7 @@ function wireFolder() {
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'soeg.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'soeg.js', 'graf.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);

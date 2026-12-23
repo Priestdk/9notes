@@ -26,6 +26,8 @@
   --secondary-brown-light: #f3e9e1;
   --secondary-brown-dark: #6a4129;
   --danger: #b03a2e;
+  /* Sektioner i grafen. Målt, så alle par kan skelnes, også af farveblinde. */
+  --graph-1: #3d97d3; --graph-2: #e0672f; --graph-3: #566600; --graph-4: #4a3fc4; --graph-5: #a02d86;
 
   --font-sans: Outfit, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
@@ -55,6 +57,7 @@
   --secondary-brown-light: #3b2c22;
   --secondary-brown-dark: #ecc9ad;
   --danger: #e8826e;
+  --graph-1: #3aa0ea; --graph-2: #d98627; --graph-3: #3b7d4a; --graph-4: #8255ea; --graph-5: #e64a9f;
 }
 
 * { box-sizing: border-box; }
@@ -586,6 +589,50 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .search-row.done .search-box { background: var(--secondary-grey); }
 .search-row.done strong { font-weight: 400; color: var(--ink-muted); text-decoration: line-through; }
 .search-empty { margin: 0; padding: var(--space-4); border-top: 1px solid var(--line); color: var(--ink-muted); overflow-wrap: anywhere; }
+.mentions { position: relative; }
+.mentions button.mentions-graph { position: absolute; top: 6px; right: 0; width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--ink-muted); }
+.graph-dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--surface); color: var(--ink); overflow: hidden; }
+.graph-dialog[open] { display: flex; flex-direction: column; }
+.graph-dialog button:focus-visible { outline: 2px solid var(--secondary-grey); outline-offset: 1px; }
+.graph-head { flex: none; display: flex; align-items: center; gap: var(--space-2) var(--space-4); min-height: 54px; padding: 6px var(--space-4); background: var(--secondary-brown-light); border-bottom: 2px solid var(--secondary-brown); }
+.graph-head .pane-title { font-weight: 600; color: var(--secondary-brown-dark); }
+.graph-head .tabs button[aria-pressed="true"] { background: var(--secondary-brown); color: var(--on-brown); }
+.graph-head .tabs button:focus-visible { outline-offset: -4px; outline-color: currentColor; }
+.graph-head .tabs button:disabled { opacity: .45; cursor: default; }
+.graph-opt { padding: 6px 12px; border: 1px solid var(--secondary-grey); border-radius: var(--radius-md); background: none; color: var(--secondary-brown-dark); }
+.graph-opt[aria-pressed="true"] { border-color: var(--secondary-brown); background: var(--surface); box-shadow: inset 0 0 0 1px var(--secondary-brown); }
+.graph-close { margin-left: auto; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; }
+.graph-close:hover { background: var(--surface); }
+.graph-sections { flex: none; display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-4); overflow-x: auto; }
+.graph-sections:empty { display: none; }
+.graph-sections button { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); max-width: 220px; white-space: nowrap; overflow: hidden; }
+.graph-sections button[aria-pressed="false"] { color: var(--ink-muted); text-decoration: line-through; background: var(--surface-muted); }
+.graph-sections button[aria-pressed="false"] .graph-dot { opacity: .35; }
+.graph-dot { flex: none; box-sizing: border-box; width: 12px; height: 12px; border: 2.5px solid; border-radius: 50%; }
+.graph-body { position: relative; flex: 1; min-height: 0; }
+.graph-body canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.graph-empty { position: absolute; inset: 0; margin: auto; width: min(340px, calc(100% - 32px)); height: fit-content; text-align: center; color: var(--ink-muted); pointer-events: none; }
+.graph-info { position: absolute; left: var(--space-4); bottom: var(--space-4); display: flex; align-items: center; gap: var(--space-4); max-width: min(440px, calc(100% - 88px)); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 4px 16px rgba(0, 0, 0, .14); }
+.graph-info div { min-width: 0; }
+.graph-info strong, .graph-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-info strong { font-weight: 600; }
+.graph-info small { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.graph-info button { flex: none; min-height: 40px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-md); background: var(--secondary-brown); color: var(--on-brown); }
+.graph-info button:hover { background: var(--secondary-brown-dark); }
+.graph-zoom { position: absolute; right: var(--space-4); bottom: var(--space-4); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+.graph-zoom button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; background: none; }
+.graph-zoom button + button { border-top: 1px solid var(--line); }
+@media (hover: hover) { .graph-zoom button:hover, .graph-sections button:hover { background: var(--line); } }
+@media (max-width: 700px) {
+  .graph-head { flex-wrap: wrap; padding: var(--space-2); }
+  .graph-head .pane-title { flex: 1 0 calc(100% - 56px); padding-left: var(--space-2); order: 0; }
+  .graph-close { order: 1; }
+  .graph-head .tabs { order: 2; }
+  .graph-opt { order: 3; margin-left: auto; }
+  .graph-head .tabs button, .graph-opt, .graph-sections button { min-height: 40px; }
+  .graph-info { left: var(--space-2); bottom: var(--space-2); max-width: calc(100% - 64px); }
+  .graph-zoom { right: var(--space-2); bottom: var(--space-2); }
+}
 ::highlight(search-hit) { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 .found { background: var(--secondary-brown-light); }
 @media (max-width: 700px) {

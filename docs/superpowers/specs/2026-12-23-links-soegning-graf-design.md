@@ -1,6 +1,6 @@
 # Links, søgning og graf (trin 3) – design
 
-Status: forslag, venter på godkendelse.
+Status: godkendt 23.12.2026 med tre rettelser: en linkknap i formateringslinjen, ⌘F bliver i den åbne note, og Claudes viden får sin egen sektion i stedet for et mærke.
 
 ## Hvorfor
 9Notes skal erstatte Obsidian som second brain. Derfor skal noter kunne pege på hinanden, alt skal kunne findes med det samme, og sammenhængen skal kunne ses. Samtidig skal brugerens egne noter være lette at finde, selv om Claude gemmer meget viden.
@@ -44,6 +44,8 @@ Husk at pakke efter [[pak
                    │ + Opret "pak"             │
                    └───────────────────────────┘
 ```
+Formateringslinjen får en linkknap ved siden af fed og kursiv. Den åbner den samme liste. Er der markeret tekst, søges der efter den, og linket erstatter markeringen: `[[Titel|den markerede tekst]]`, eller bare `[[Titel]]`, når de er ens.
+
 Piletaster og Enter, klik eller tryk vælger. Esc lukker listen. "Opret" laver noten og bliver i den, man skriver i.
 
 ### Vis og følg et link
@@ -73,7 +75,7 @@ Nævnt i 2 noter
 Den hører ikke til notens tekst og kommer ikke med i md-filen.
 
 ## Design 3b: Søgning
-Et søgefelt øverst i menuen, under "Ny note". ⌘K (Ctrl+K) åbner det alle steder fra. På mobil er det det samme felt i menuen.
+Et søgefelt øverst i menuen, under "Ny note". ⌘K og ⇧⌘F (Ctrl på Windows) åbner det alle steder fra. ⌘F er stadig browserens egen søgning i det, der er åbent. På mobil er det det samme felt i menuen.
 ```
 ┌ Søg ─────────────────────────────┐
 │ pas ferie                      × │
@@ -103,12 +105,12 @@ En knap ved siden af søgefeltet åbner grafen i hele vinduet.
 - Grafen er til at se på. Listen under "Nævnt i" giver den samme viden til den, der bruger skærmlæser.
 
 ## Egne noter og Claudes viden
-En sektion kan få mærket **Viden**. Det sættes i sektionens top.
-- I søgningen står noter fra vidensektioner under deres egen overskrift efter brugerens egne.
-- I grafen er de svagere, og de kan slås fra med ét tryk.
-- Mærket bestemmer kun visningen. Claude kan stadig læse og skrive i alle sektioner.
+Det, Claude lærer om brugeren, ligger i sin egen sektion, "Om mig". Navnet er det samme som mappen i Obsidian, så de passer sammen, når noterne flyttes i trin 5. Brugeren finder selv en endelig struktur senere.
+- Søgningen viser sektionen ud for hver note, og grafen kan slå sektionen fra.
+- `opret_note` i broen får et valgfrit felt, `sektion`, og vejledningen siger, at viden om brugeren hører til i "Om mig".
+- Indtil trin 5 er Obsidian-mappen stadig det sted, den viden bor. Den kopieres ikke, så der ikke er to udgaver.
 
-**Data:** Det kræver ét nyt, valgfrit felt på sektioner (`kind: 'knowledge'`). Eksisterende sektioner ændres ikke, før brugeren selv sætter mærket. Alt andet i dette design klarer sig med de data, der findes.
+**Data:** Datamodellen ændres ikke.
 
 ## Claude
 Broen får værktøjet `vis_links(id)`, som viser, hvilke noter en note linker til, og hvilke der linker til den. Retter Claude en titel med `ret_note`, fortæller svaret, hvor mange noter der linker til den gamle, så Claude kan spørge, om de skal rettes.
@@ -122,7 +124,7 @@ Broen får værktøjet `vis_links(id)`, som viser, hvilke noter en note linker t
 - Alle tekster på dansk og engelsk. Brugerfladen følger The Nine Design, som opdateres med hver del.
 
 ## Udrulning
-Tre versioner, som hver kan bruges for sig: **3a** links og "Nævnt i", **3b** søgning og mærket Viden, **3c** graf. Broen opdateres sammen med 3a. Hver version og serveropdatering kræver brugerens ja. Alt prøves med opdigtede noter i browseren på computer- og mobilstørrelse først.
+Tre versioner, som hver kan bruges for sig: **3a** links og "Nævnt i", **3b** søgning, **3c** graf. Broen opdateres sammen med 3a. Hver version og serveropdatering kræver brugerens ja. Alt prøves med opdigtede noter i browseren på computer- og mobilstørrelse først.
 
 ## Særligt at holde øje med
 - Markøren må ikke hoppe, når et link får farve, mens man skriver.

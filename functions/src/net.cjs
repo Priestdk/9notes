@@ -158,7 +158,7 @@
     return out;
   }
 
-  const Net = { find, name, key, lastPart, build, rename };
+  const Net = { decode, find, name, key, lastPart, build, rename };
   if (typeof module !== 'undefined' && module.exports) module.exports = Net;
   else root.Net = Net;
 })(typeof self !== 'undefined' ? self : this);

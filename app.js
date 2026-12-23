@@ -536,7 +536,7 @@ function buildNoteList(list, compact) {
 
 function openNote(id) {
   const changed = id !== currentId;
-  if (changed) { leaveNote(); closeLinkMenu(); }
+  if (changed) { leaveNote(); closeLinkMenu(); clearHits(); }
   currentId = id;
   remember();
   const note = notes.find((n) => n.id === id);
@@ -1612,6 +1612,170 @@ function onNoteListClick(e, alone) {
   go('detail');
 }
 
+/* ---------- Søgning ----------
+ * Et vindue med ét felt, der finder noter og opgaver, mens man skriver (se soeg.js). Søgeordene
+ * bliver på enheden og glemmes, når vinduet lukker. */
+const MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+const SEARCH_LIMIT = 20; // pr. gruppe, til man trykker "Vis alle"
+const searchCache = new Map();
+let searchAll = {};
+
+function openSearch() {
+  const dlg = $('searchDialog');
+  if (!dlg.open) {
+    closeLinkMenu();
+    closeMenu();
+    searchAll = {};
+    $('searchInput').value = '';
+    dlg.showModal();
+    renderSearch();
+  }
+  $('searchInput').focus();
+  $('searchInput').select();
+}
+
+function markedText(tag, { text, marks }) {
+  const el = document.createElement(tag);
+  let at = 0;
+  for (const [a, b] of marks) {
+    const m = document.createElement('mark');
+    m.textContent = text.slice(a, b);
+    el.append(text.slice(at, a), m);
+    at = b;
+  }
+  el.append(text.slice(at));
+  return el;
+}
+
+function searchRow(kind, r, info, done) {
+  const row = document.createElement('div');
+  row.className = 'search-row' + (done ? ' done' : '');
+  row.id = `hit-${kind}-${r.id}`;
+  row.dataset.kind = kind; row.dataset.id = r.id;
+  row.setAttribute('role', 'option');
+  const top = document.createElement('div'), small = document.createElement('small');
+  top.className = 'search-top';
+  small.textContent = info;
+  const title = r.title.text ? markedText('strong', r.title) : Object.assign(document.createElement('strong'), { textContent: txt('ny_note') });
+  if (kind === 'task') {
+    const box = document.createElement('span');
+    box.className = 'search-box'; box.setAttribute('aria-hidden', 'true');
+    top.append(box);
+  }
+  top.append(title, small);
+  row.append(top);
+  if (r.snippet) row.append(markedText('p', r.snippet));
+  return row;
+}
+
+function renderSearch() {
+  const liveList = new Map(liveLists().map((l) => [l.id, l.name]));
+  const secs = new Map(liveSections().map((s) => [s.id, s.name]));
+  const byId = (arr) => new Map(arr.map((r) => [r.id, r]));
+  const query = $('searchInput').value;
+  const found = Soeg.search(query, {
+    notes: notes.filter(inUse), tasks: tasks.filter((t) => isLive(t) && liveList.has(t.listId)),
+    nameOf: (id) => liveList.get(id) || secs.get(id) || '', cache: searchCache,
+  });
+  const out = [];
+  const group = (kind, heading, list, row) => {
+    if (!list.length) return;
+    const h = document.createElement('div');
+    h.className = 'search-group'; h.textContent = heading; h.setAttribute('role', 'presentation');
+    out.push(h, ...(searchAll[kind] ? list : list.slice(0, SEARCH_LIMIT)).map(row));
+    if (searchAll[kind] || list.length <= SEARCH_LIMIT) return;
+    const more = document.createElement('button');
+    more.type = 'button'; more.className = 'nav-add'; more.dataset.more = kind;
+    more.textContent = txt('soeg_vis_alle', { n: list.length });
+    out.push(more);
+  };
+  const noteOf = byId(notes), taskOf = byId(tasks);
+  group('note', txt('noter'), found.notes, (r) => searchRow('note', r, noteInfo(noteOf.get(r.id))));
+  group('task', txt('opgaver'), found.tasks, (r) => {
+    const t = taskOf.get(r.id);
+    return searchRow('task', r, [liveList.get(t.listId), isWaiting(t) ? txt('paamindelse') : ''].filter(Boolean).join(' · '), t.done);
+  });
+  $('searchResults').replaceChildren(...out);
+  $('searchResults').scrollTop = 0;
+  const none = !out.length && found.words.length > 0;
+  $('searchEmpty').hidden = !none;
+  $('searchEmpty').textContent = none ? txt('soeg_intet', { ord: query.trim() }) : '';
+  markHit(0);
+}
+
+const searchRows = () => [...$('searchResults').querySelectorAll('[data-kind]')];
+function markHit(at) {
+  const rows = searchRows();
+  const i = rows.length ? (at + rows.length) % rows.length : -1;
+  rows.forEach((r, n) => r.setAttribute('aria-selected', String(n === i)));
+  if (i < 0) { $('searchInput').removeAttribute('aria-activedescendant'); return; }
+  $('searchInput').setAttribute('aria-activedescendant', rows[i].id);
+  if (i === 0) $('searchResults').scrollTop = 0; else rows[i].scrollIntoView({ block: 'nearest' });
+}
+
+function onSearchKey(e) {
+  if (e.isComposing) return;
+  const rows = searchRows(), at = rows.findIndex((r) => r.getAttribute('aria-selected') === 'true');
+  if (e.key === 'ArrowDown') markHit(at + 1);
+  else if (e.key === 'ArrowUp') markHit(at - 1);
+  else if (e.key === 'Enter') { if (rows[at]) openHit(rows[at]); }
+  else return;
+  e.preventDefault();
+}
+
+function openHit(row) {
+  const { kind, id } = row.dataset;
+  const words = Soeg.wordsOf($('searchInput').value);
+  const rec = (kind === 'note' ? notes : tasks).find((r) => r.id === id);
+  // Slettet på en anden enhed, mens vinduet var åbent.
+  if (!rec || !inUse(rec) || (kind === 'task' && !liveLists().some((l) => l.id === rec.listId))) { renderSearch(); return; }
+  $('searchDialog').close();
+  document.activeElement?.blur?.();
+  if (kind === 'note') {
+    setView('note');
+    openNote(id);
+    go('detail');
+    showHits(words);
+    return;
+  }
+  const waiting = isWaiting(rec);
+  if (waiting) setView('reminders'); else openList(rec.listId);
+  go('detail');
+  if (rec.done) $('doneSection').open = true;
+  const li = $(waiting ? 'remindersList' : rec.done ? 'doneTasks' : 'openTasks').querySelector(`li[data-id="${CSS.escape(id)}"]`);
+  if (!li) return;
+  document.activeElement?.blur?.();
+  li.scrollIntoView({ block: 'center' });
+  li.classList.add('found');
+  setTimeout(() => li.classList.remove('found'), 2500);
+}
+
+/* Ordene mærkes i noten, og den ruller hen til den første linje, hvor flest af dem står. Mærkerne
+ * er kun i visningen og forsvinder, når man skriver eller åbner en anden note. */
+function showHits(words) {
+  const all = [], perLine = new Map();
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode, low = Soeg.fold(node.data);
+    const line = lineOf(node);
+    if (!perLine.has(line)) perLine.set(line, { words: new Set(), first: null });
+    const l = perLine.get(line);
+    for (const w of words) if (low.includes(w)) l.words.add(w);
+    for (const [a, b] of Soeg.marks(low, words)) {
+      const r = document.createRange();
+      r.setStart(node, a); r.setEnd(node, b);
+      all.push(r);
+      l.first ||= r;
+    }
+  }
+  if (!all.length) return;
+  if (window.CSS?.highlights) CSS.highlights.set('search-hit', new Highlight(...all));
+  const best = [...perLine.values()].reduce((x, y) => (y.words.size > x.words.size ? y : x));
+  const box = $('noteScroll'), top = box.getBoundingClientRect(), hit = best.first.getBoundingClientRect();
+  if (hit.bottom > top.bottom - 40) box.scrollTop += hit.top - top.top - top.height / 3;
+}
+function clearHits() { window.CSS?.highlights?.delete('search-hit'); }
+
 /* ---------- Træk og slip ----------
  * Mus: trækket starter, når musen er flyttet 5 px. Touch: hold fingeren stille
  * et øjeblik og træk så (et almindeligt træk scroller). Elementer flyttes kun
@@ -2297,6 +2461,22 @@ function wireEvents() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('moveMenu').hidden) closeMoveMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   $('newNoteMobile').addEventListener('click', createNote);
+  $('searchKey').textContent = MAC ? '⌘K' : 'Ctrl K';
+  $('searchNav').addEventListener('click', openSearch);
+  $('searchClose').addEventListener('click', () => $('searchDialog').close());
+  // Et klik uden for boksen rammer selve dialogen, for alt inde i den er andre elementer.
+  $('searchDialog').addEventListener('mousedown', (e) => { if (e.target === $('searchDialog')) $('searchDialog').close(); });
+  $('searchDialog').addEventListener('close', () => {
+    if ($('searchDialog').open) return; // åbnet igen, før hændelsen nåede frem
+    $('searchInput').value = ''; $('searchResults').replaceChildren();
+  });
+  $('searchInput').addEventListener('input', () => { searchAll = {}; renderSearch(); });
+  $('searchInput').addEventListener('keydown', onSearchKey);
+  $('searchResults').addEventListener('click', (e) => {
+    const more = e.target.closest('[data-more]'), hit = e.target.closest('[data-kind]');
+    if (more) { searchAll[more.dataset.more] = true; renderSearch(); $('searchInput').focus(); }
+    else if (hit) openHit(hit);
+  });
   $('sectionName').addEventListener('change', () => renameSection(sectionFilter));
   $('sectionName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
   $('deleteSection').addEventListener('click', () => deleteSection(sectionFilter));
@@ -2346,7 +2526,7 @@ function wireEvents() {
   });
 
 
-  editor.addEventListener('input', () => { unlinkBroken(); scheduleSave(); onTyped(); });
+  editor.addEventListener('input', () => { clearHits(); unlinkBroken(); scheduleSave(); onTyped(); });
   document.addEventListener('selectionchange', () => { if (linkMenu?.mode === 'type') onTyped(); });
   $('noteScroll').addEventListener('scroll', () => { if (linkMenu?.mode === 'type') onTyped(); else if (linkMenu) closeLinkMenu(); });
   // På touch må et tryk på et link ikke åbne tastaturet.
@@ -2416,13 +2596,16 @@ function wireEvents() {
     fit();
   }
 
-  // Genveje: ⌘⌥0 normal, ⌘⌥1–4 overskrifter, ⌃⌥N ny note, ⌃⌥T seneste opgaveliste.
+  // Genveje: ⌘K og ⇧⌘F søgning, ⌘⌥0 normal, ⌘⌥1–4 overskrifter, ⌃⌥N ny note, ⌃⌥T seneste opgaveliste.
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.altKey && /^Digit[0-4]$/.test(e.code) && document.activeElement === editor) {
       e.preventDefault();
       const n = e.code.slice(-1);
       setBlock(n === '0' ? 'p' : `h${n}`);
+    } else if (mod && !e.altKey && (e.shiftKey ? e.code === 'KeyF' : e.key.toLowerCase() === 'k')) {
+      const other = document.querySelector('dialog[open]:not(#searchDialog)');
+      if (!other) { e.preventDefault(); openSearch(); }
     } else if (e.ctrlKey && e.altKey && e.code === 'KeyN') {
       e.preventDefault(); createNote();
     } else if (e.ctrlKey && e.altKey && e.code === 'KeyT') {
@@ -3067,7 +3250,7 @@ function wireFolder() {
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'soeg.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);

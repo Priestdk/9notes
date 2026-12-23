@@ -558,6 +558,48 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .mentions span { display: block; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-muted); overflow-wrap: anywhere; }
 /* Desktop: tilbage-knappen vises kun, når man er kommet til noten ad et link. */
 body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
+.search-nav {
+  display: flex; align-items: center; gap: var(--space-2); margin: -6px 0 14px; padding: 7px 10px;
+  border: 1px solid var(--secondary-grey); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink-muted); font-weight: 400; text-align: left;
+}
+.search-nav svg { flex: none; }
+.search-nav span { flex: 1; }
+.search-nav kbd { font: inherit; font-size: 13px; }
+.search-dialog {
+  width: min(600px, calc(100vw - 32px)); max-height: 76vh; margin: 9vh auto auto; padding: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: 0 4px 16px rgba(0, 0, 0, .14);
+}
+.search-dialog[open] { display: flex; flex-direction: column; }
+.search-dialog::backdrop { background: rgba(0, 0, 0, .4); }
+.search-field { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); color: var(--ink-muted); }
+.search-field svg { flex: none; }
+.search-field input { flex: 1; min-width: 0; padding: var(--space-2) 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 24px; }
+.search-field button { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
+.search-field button:hover { background: var(--line); }
+#searchResults { min-height: 0; overflow-y: auto; padding: 0 var(--space-2); overscroll-behavior: contain; }
+#searchResults:not(:empty) { padding-bottom: var(--space-2); border-top: 1px solid var(--line); }
+.search-group { padding: 12px var(--space-2) var(--space-1); font-size: 13px; line-height: 18px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
+.search-row { padding: 6px var(--space-2); border-radius: var(--radius-md); cursor: pointer; scroll-margin: var(--space-2); }
+.search-row[aria-selected="true"] { background: var(--secondary-brown-light); }
+@media (hover: hover) { .search-row:not([aria-selected="true"]):hover { background: var(--surface-muted); } }
+.search-top { display: flex; align-items: baseline; gap: var(--space-2); }
+.search-top strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.search-top small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-muted); }
+.search-row p { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.search-row[data-kind="task"] p { padding-left: 22px; }
+.search-row mark { background: none; color: var(--secondary-brown-dark); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.search-box { flex: none; align-self: center; width: 14px; height: 14px; border: 1.5px solid var(--secondary-grey); border-radius: 3px; }
+.search-row.done .search-box { background: var(--secondary-grey); }
+.search-row.done strong { font-weight: 400; color: var(--ink-muted); text-decoration: line-through; }
+.search-empty { margin: 0; padding: var(--space-4); border-top: 1px solid var(--line); color: var(--ink-muted); overflow-wrap: anywhere; }
+::highlight(search-hit) { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
+.found { background: var(--secondary-brown-light); }
+@media (max-width: 700px) {
+  .search-nav { margin-top: 0; padding: 10px 12px; font-size: 16px; }
+  .search-nav kbd { display: none; }
+  .search-dialog { width: calc(100vw - 16px); max-height: calc(var(--vvh, 100dvh) - 16px); margin-top: 8px; }
+  .search-row { padding-top: 10px; padding-bottom: 10px; }
+}
 ::highlight(link-text) { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 @media (max-width: 700px) {
   .mentions { margin: 0 var(--space-4); }

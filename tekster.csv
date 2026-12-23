@@ -293,7 +293,7 @@ naevnt_n;Under en note, når flere noter linker til den;Nævnt i {n} noter;Menti
 ret_links_1;Spørgsmål, når en note har fået ny titel;"1 note linker til ""{fra}"". Skal linket rettes til ""{til}""?";"1 note links to ""{fra}"". Change the link to ""{til}""?"
 ret_links_n;Spørgsmål, når en note har fået ny titel;"{n} noter linker til ""{fra}"". Skal linkene rettes til ""{til}""?";"{n} notes link to ""{fra}"". Change the links to ""{til}""?"
 ret_links_knap;Knap i spørgeboks;Ret links;Change links
-soeg;Søgefeltet i menuen og vinduets navn;Søg;Search
+soeg;Luppen i menuens bjælke og vinduets navn;Søg;Search
 soeg_felt;Feltet i søgevinduet;Søg i noter og opgaver;Search notes and tasks
 soeg_vis_alle;Under en gruppe med mange resultater. {n} er antallet;Vis alle {n};Show all {n}
 soeg_intet;Når intet er fundet. {ord} er det skrevne;"Ingen noter eller opgaver med ""{ord}""";"No notes or tasks with ""{ord}"""

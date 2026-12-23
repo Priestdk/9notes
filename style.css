@@ -119,6 +119,7 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
   margin-left: auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center; background: none; color: var(--ink-muted);
 }
+.more-btn + .more-btn { margin-left: -4px; }
 .more-btn:hover, .more-btn[aria-expanded="true"] { background: var(--line); color: var(--ink); }
 .more-menu {
   position: absolute; top: 36px; right: 0; z-index: 20; min-width: 220px; padding: var(--space-1);
@@ -558,13 +559,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .mentions span { display: block; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-muted); overflow-wrap: anywhere; }
 /* Desktop: tilbage-knappen vises kun, når man er kommet til noten ad et link. */
 body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
-.search-nav {
-  display: flex; align-items: center; gap: var(--space-2); margin: -6px 0 14px; padding: 7px 10px;
-  border: 1px solid var(--secondary-grey); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink-muted); font-weight: 400; text-align: left;
-}
-.search-nav svg { flex: none; }
-.search-nav span { flex: 1; }
-.search-nav kbd { font: inherit; font-size: 13px; }
 .search-dialog {
   width: min(600px, calc(100vw - 32px)); max-height: 76vh; margin: 9vh auto auto; padding: 0; overflow: hidden;
   border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); box-shadow: 0 4px 16px rgba(0, 0, 0, .14);
@@ -595,8 +589,6 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 ::highlight(search-hit) { background: var(--secondary-brown-light); color: var(--secondary-brown-dark); }
 .found { background: var(--secondary-brown-light); }
 @media (max-width: 700px) {
-  .search-nav { margin-top: 0; padding: 10px 12px; font-size: 16px; }
-  .search-nav kbd { display: none; }
   .search-dialog { width: calc(100vw - 16px); max-height: calc(var(--vvh, 100dvh) - 16px); margin-top: 8px; }
   .search-row { padding-top: 10px; padding-bottom: 10px; }
 }

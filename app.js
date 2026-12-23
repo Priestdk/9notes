@@ -2461,7 +2461,7 @@ function wireEvents() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('moveMenu').hidden) closeMoveMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
   $('newNoteMobile').addEventListener('click', createNote);
-  $('searchKey').textContent = MAC ? '⌘K' : 'Ctrl K';
+  $('searchNav').title = `${txt('soeg')} (${MAC ? '⌘K' : 'Ctrl+K'})`;
   $('searchNav').addEventListener('click', openSearch);
   $('searchClose').addEventListener('click', () => $('searchDialog').close());
   // Et klik uden for boksen rammer selve dialogen, for alt inde i den er andre elementer.

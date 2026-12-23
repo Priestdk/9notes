@@ -75,7 +75,7 @@ Nævnt i 2 noter
 Den hører ikke til notens tekst og kommer ikke med i md-filen.
 
 ## Design 3b: Søgning
-Et søgefelt øverst i menuen, under "Ny note". ⌘K og ⇧⌘F (Ctrl på Windows) åbner det alle steder fra. ⌘F er stadig browserens egen søgning i det, der er åbent. På mobil er det det samme felt i menuen.
+En lup i menuens bjælke, til venstre for ⋯, åbner søgevinduet. ⌘K og ⇧⌘F (Ctrl på Windows) åbner det alle steder fra. ⌘F er stadig browserens egen søgning i det, der er åbent. På mobil sidder luppen samme sted.
 ```
 ┌ Søg ─────────────────────────────┐
 │ pas ferie                      × │

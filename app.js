@@ -627,6 +627,32 @@ function markMissing(a, l, net) {
   a.title = txt(missing ? 'note_mangler_tip' : 'aabn_note_tip', { titel: l.target });
 }
 
+// Linket i a, når hele teksten stadig er ét link, ellers null.
+function wholeLink(a) {
+  const text = a.textContent, found = textLinks(text);
+  return found.length === 1 && found[0].end - found[0].start === text.length ? found[0] : null;
+}
+function unlink(a) {
+  a.querySelectorAll('.link-mark').forEach((s) => s.replaceWith(...s.childNodes));
+  a.replaceWith(...a.childNodes);
+}
+
+// Sletter man fx [[ i et link, bliver det til tekst med det samme, og markøren bliver stående.
+function unlinkBroken() {
+  const sel = getSelection();
+  const node = sel.focusNode, at = sel.focusOffset;
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  // Efter en sletning kan markøren stå lige ved siden af linket i stedet for inde i det.
+  const near = [el?.closest('a'), node?.previousSibling, node?.nextSibling, ...(node?.nodeType === 1 ? [node.childNodes[at - 1], node.childNodes[at]] : [])];
+  for (const a of new Set(near)) {
+    if (a?.nodeName !== 'A' || !editor.contains(a) || wholeLink(a)) continue;
+    const caret = caretOffset();
+    unlink(a);
+    if (node.nodeType === 3 && node.isConnected) sel.collapse(node, at);
+    else if (caret !== null) placeCaret(caret);
+  }
+}
+
 function linkifyEditor() {
   const net = network();
   const sel = document.getSelection();
@@ -634,15 +660,12 @@ function linkifyEditor() {
   // Et link, hvis tekst er rettet, får ny adresse eller bliver til tekst igen.
   editor.querySelectorAll('a').forEach((a) => {
     if (a.contains(busy)) return;
-    const text = a.textContent;
-    const found = textLinks(text);
-    const l = found.length === 1 && found[0].end - found[0].start === text.length ? found[0] : null;
+    const l = wholeLink(a);
     const own = a.classList.contains('note-link');
     if (l?.href && !own) { a.href = l.href; return; }
     // Fed eller kursiv inde i linket bevares, så længe linket er helt.
     if (l && !l.href && own) { markMissing(a, l, net); return; }
-    a.querySelectorAll('.link-mark').forEach((s) => s.replaceWith(...s.childNodes));
-    a.replaceWith(...a.childNodes);
+    unlink(a);
   });
   // Tekststykker, der lå hver for sig, samles, så et nyt link kan findes i dem.
   for (const block of editor.children) if (!block.contains(busy)) block.normalize();
@@ -2275,7 +2298,7 @@ function wireEvents() {
   });
 
 
-  editor.addEventListener('input', () => { scheduleSave(); onTyped(); });
+  editor.addEventListener('input', () => { unlinkBroken(); scheduleSave(); onTyped(); });
   document.addEventListener('selectionchange', () => { if (linkMenu?.mode === 'type') onTyped(); });
   $('noteScroll').addEventListener('scroll', () => { if (linkMenu?.mode === 'type') onTyped(); else if (linkMenu) closeLinkMenu(); });
   // På touch må et tryk på et link ikke åbne tastaturet.

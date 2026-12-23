@@ -900,15 +900,58 @@ function plainSpaces() {
   if (after?.nodeType === 3 && /^\u00a0\S/.test(after.data)) after.replaceData(0, 1, ' ');
 }
 
-// Linkknappen: markeret tekst bliver til linkets tekst; ellers skrives [[, og listen åbner.
-function insertLink() {
+const lineOf = (n) => (n.nodeType === 1 ? n : n.parentElement).closest('p, h1, h2, h3, h4, li, td, div');
+
+// Links til noter, som markeringen rører, eller som markøren står i eller lige efter.
+function selectedLinks() {
   const sel = getSelection();
-  if (document.activeElement !== editor || !sel.rangeCount) { editor.focus(); getSelection().selectAllChildren(editor); getSelection().collapseToEnd(); }
+  if (document.activeElement !== editor || !sel.rangeCount) return [];
+  const range = sel.getRangeAt(0);
+  const links = (range.collapsed ? lineOf(range.startContainer) : editor).querySelectorAll('a.note-link');
+  if (!links.length) return [];
+  const from = textOffset(range.startContainer, range.startOffset), to = from + range.toString().length;
+  return [...links].filter((a) => {
+    const start = textOffset(a, 0), end = start + a.textContent.length;
+    return range.collapsed ? start < from && from <= end : start < to && from < end;
+  });
+}
+
+// Parenteserne fjernes, og linkets tekst bliver stående. Sidste link først, så pladserne passer.
+function removeLinks(links) {
+  closeLinkMenu();
+  for (const a of links.reverse()) {
+    const l = wholeLink(a), start = textOffset(a, 0);
+    if (!l) continue;
+    const range = document.createRange();
+    range.setStart(...pointAt(start + l.from, true)); range.setEnd(...pointAt(start + l.to, false));
+    const holder = document.createElement('div');
+    holder.append(range.cloneContents());
+    // Fed og kursiv uden om linket skrives med, for browseren fjerner et tag, der bliver tomt.
+    for (let el = a.parentElement; /^[BIU]$/.test(el.tagName); el = el.parentElement) {
+      if (el.textContent !== a.textContent) break;
+      const wrap = document.createElement(el.tagName);
+      wrap.append(...holder.childNodes);
+      holder.append(wrap);
+    }
+    // Ét skridt, så ⌘Z giver hele linket tilbage.
+    range.selectNode(a);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    document.execCommand('insertHTML', false, holder.innerHTML);
+  }
+  updateToolbar();
+}
+
+// Linkknappen: fjerner det link, man står i. Ellers bliver markeret tekst til linkets tekst, og
+// uden markering skrives [[, og listen åbner.
+function insertLink() {
+  const marked = selectedLinks();
+  if (marked.length) { removeLinks(marked); return; }
+  if (document.activeElement !== editor || !getSelection().rangeCount) { editor.focus(); getSelection().selectAllChildren(editor); getSelection().collapseToEnd(); }
   const range = getSelection().getRangeAt(0);
   if ([range.startContainer, range.endContainer].some((n) => (n.parentElement || n).closest('a'))) return;
   const text = range.toString();
-  const block = (n) => (n.nodeType === 1 ? n : n.parentElement).closest('p, h1, h2, h3, h4, li, td, div');
-  if (text.trim() && !/[\[\]|\n]/.test(text) && block(range.startContainer) === block(range.endContainer)) {
+  if (text.trim() && !/[\[\]|\n]/.test(text) && lineOf(range.startContainer) === lineOf(range.endContainer)) {
     const start = textOffset(range.startContainer, range.startOffset);
     const query = text.trim();
     openLinkMenu({ mode: 'select', query, rect: range.getBoundingClientRect(), range: { start, end: start + text.length, text } });
@@ -1091,6 +1134,11 @@ function updateToolbar() {
   document.querySelectorAll('[data-cmd]').forEach((b) =>
     b.classList.toggle('on', document.queryCommandState(b.dataset.cmd)));
   $('tableTools').hidden = !currentCell();
+  const inLink = selectedLinks().length > 0;
+  const b = $('insertLink');
+  b.classList.toggle('on', inLink);
+  b.title = txt(inLink ? 'link_fjern' : 'link_tip');
+  b.setAttribute('aria-label', txt(inLink ? 'link_fjern' : 'link_knap'));
 }
 
 function setBlock(tag) {

@@ -280,6 +280,7 @@ laas_fejl;Andre fejl. {fejl} er fejlens kode;Det lykkedes ikke: {fejl}. Intet er
 paamindelse_laast;Notifikation, når teksten ikke kunne låses op;Du har en påmindelse. Åbn 9Notes for at se den.;You have a reminder. Open 9Notes to see it.
 link_knap;Linkknap i værktøjslinjen (skærmlæser);Link til en note;Link to a note
 link_tip;Linkknap (værktøjstip);Link til en note ([[);Link to a note ([[)
+link_fjern;Linkknappen, når markøren står i et link;Fjern linket;Remove the link
 link_soeg;Felt i linklisten, når tekst er markeret;Find note;Find note
 link_opret;Nederst i linklisten. {titel} er det skrevne;"+ Opret ""{titel}""";"+ Create ""{titel}"""
 opret;Knap i spørgeboks;Opret;Create

@@ -114,11 +114,12 @@ test('vis_opgaver viser kun åbne, levende opgaver i levende lister', async () =
   task('t6', { createdAt: 60, listId: 'c' }); // listen ligger i papirkurven
   task('t7', { createdAt: 70, listId: 'a' });
 
+  const aendret = new Date(1).toISOString();
   const alle = await visOpgaver(laesbartLager(db, UID));
   assert.deepEqual(alle, {
     lister: [
-      { navn: 'Opgaver', opgaver: [{ id: 't1', tekst: 't1', detaljer: 'noget' }, { id: 't3', tekst: 't3' }] },
-      { navn: 'Indkøb', opgaver: [{ id: 't7', tekst: 't7' }] },
+      { id: 'b', navn: 'Opgaver', opgaver: [{ id: 't1', tekst: 't1', detaljer: 'noget', aendret }, { id: 't3', tekst: 't3', aendret }] },
+      { id: 'a', navn: 'Indkøb', opgaver: [{ id: 't7', tekst: 't7', aendret }] },
     ],
   });
   const en = await visOpgaver(laesbartLager(db, UID), { liste: 'indkøb' });

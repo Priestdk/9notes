@@ -2,9 +2,12 @@
  * En note er en post med samme felter som newRecord i app.js
  * ({ id, createdAt, updatedAt, deleted: false }) plus html: notens indhold som HTML.
  * Der er intet titelfelt: appen viser notens første linje som titel. */
-import { randomUUID } from 'node:crypto';
-import { isLive, OpgaveFejl, GYLDIGT_ID } from './opgaver.js';
+import { createHash, randomUUID } from 'node:crypto';
+import Md from './md.cjs';
+import { isLive, nyTid, sammeNavn, aendretTekst, tjekUaendret, OpgaveFejl, GYLDIGT_ID } from './opgaver.js';
+import { hentAlle, find } from './lister.js';
 import { MAKS_NOTE_BYTES } from './lager.js';
+import { dag, kortDato } from './tid.js';
 
 const noteOrder = (n) => n.order ?? n.updatedAt; // samme rækkefølge som i appen
 
@@ -54,7 +57,7 @@ export async function opretNote(lager, { titel, indhold } = {}) {
   const now = Date.now();
   const note = { id: randomUUID(), createdAt: now, updatedAt: now, deleted: false, html };
   await lager.opret('notes', note);
-  return { oprettet: true, id: note.id, titel: htmlTilLinjer(html)[0] };
+  return { oprettet: true, id: note.id, titel: htmlTilLinjer(html)[0], aendret: aendretTekst(note) };
 }
 
 // De nyeste noter først, som i appens liste (fastgjorte noter vises ikke øverst her).
@@ -82,24 +85,31 @@ export async function visNoter(lager, { antal } = {}) {
 /* ---------- Læs og tilføj ---------- */
 
 const ikkeFundet = () => new OpgaveFejl(
-  'Noten findes ikke i 9Notes, eller den er arkiveret eller ligger i papirkurven. Brug vis_noter for at finde det rigtige id.');
+  'Noten findes ikke i 9Notes, eller den ligger i papirkurven. Brug vis_noter eller soeg_noter for at finde det rigtige id.');
+const arkiveret = () => new OpgaveFejl('Noten er arkiveret og kan ikke ændres der. Hent den tilbage med flyt_note (arkiveret: false) først.');
 
 // Kun et rent dokument-id, så en skråstreg ikke kan pege et andet sted hen i databasen.
 function tjekId(id) {
   if (!GYLDIGT_ID.test(String(id ?? ''))) throw ikkeFundet();
 }
-const brugbar = (note) => note && isLive(note) && !note.archivedAt;
+const titelPaa = (html) => htmlTilLinjer(html)[0] ?? 'Ny note';
+function tjekKanRettes(note) {
+  if (!note || !isLive(note)) throw ikkeFundet();
+  if (note.archivedAt) throw arkiveret();
+}
 
-export async function laesNote(lager, { id } = {}) {
+export async function laesNote(lager, { id, format = 'tekst' } = {}) {
+  if (!['tekst', 'md'].includes(format)) throw new OpgaveFejl('format skal være "tekst" eller "md".');
   tjekId(id);
   const note = await lager.hent('notes', id);
-  if (!brugbar(note)) throw ikkeFundet();
-  const linjer = htmlTilLinjer(note.html, { punkter: true });
+  if (!note || !isLive(note)) throw ikkeFundet();
   return {
     id: note.id,
-    titel: htmlTilLinjer(note.html)[0] ?? 'Ny note',
-    tekst: linjer.join('\n'),
-    aendret: new Date(note.updatedAt).toISOString(),
+    titel: titelPaa(note.html),
+    tekst: format === 'md' ? Md.noteToFile(note) : htmlTilLinjer(note.html, { punkter: true }).join('\n'),
+    aendret: aendretTekst(note),
+    ...(note.archivedAt && { arkiveret: true }),
+    ...(format === 'md' && !kanVaereMd(note) && { bemaerkning: IKKE_MD }),
   };
 }
 
@@ -108,6 +118,7 @@ export async function laesNote(lager, { id } = {}) {
  * elementet, så HTML'en forbliver gyldig. Står titlen som løs tekst, er det efter første <br>. */
 const TAG = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*?(\/?)>/g;
 const TOMME_TAGS = /^(br|img|hr|input|meta|link|wbr|col|source|area|base|embed|track|param)$/i;
+const alleTags = (html) => html.matchAll(new RegExp(TAG)); // en ny regex: matchAll begynder ellers ved TAG.lastIndex
 const harTekst = (html) => htmlTilLinjer(html).length > 0;
 
 export function efterTitel(html) {
@@ -140,6 +151,13 @@ export function efterTitel(html) {
 
 const kib = (n) => String(Math.ceil(n / 1024)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
+async function tjekStorrelse(lager, note) {
+  const storrelse = await lager.storrelse(note);
+  if (storrelse <= MAKS_NOTE_BYTES) return;
+  throw new OpgaveFejl(`Noten bliver for stor: ${kib(storrelse)} KiB efter ændringen, og 9Notes kan højst gemme `
+    + `${kib(MAKS_NOTE_BYTES)} KiB i én note. Intet er ændret. Opret en ny note med opret_note i stedet, eller tilføj mindre tekst.`);
+}
+
 /* Tilføjer tekst til en note uden at ændre det, der står i forvejen: den gamle HTML skæres
  * kun over ét sted, og det nye sættes ind imellem. Kun html og updatedAt skrives, i en
  * transaktion, så en samtidig rettelse fra appen ikke går tabt. */
@@ -150,17 +168,156 @@ export async function tilfoejTilNote(lager, { id, indhold, placering = 'top' } =
   if (!ny) throw new OpgaveFejl('Der er ikke noget at tilføje.');
 
   return lager.ret('notes', id, async (note) => {
-    if (!brugbar(note)) throw ikkeFundet();
+    tjekKanRettes(note);
     const gammel = String(note.html ?? '');
     const i = placering === 'bund' ? gammel.length : efterTitel(gammel);
     const html = gammel.slice(0, i) + ny + gammel.slice(i);
-    const updatedAt = Math.max(Date.now(), (note.updatedAt ?? 0) + 1); // nyeste vinder i sync.js
-
-    const storrelse = await lager.storrelse({ ...note, html, updatedAt });
-    if (storrelse > MAKS_NOTE_BYTES) {
-      throw new OpgaveFejl(`Noten bliver for stor: ${kib(storrelse)} KiB efter tilføjelsen, og 9Notes kan højst gemme `
-        + `${kib(MAKS_NOTE_BYTES)} KiB i én note. Intet er ændret. Opret en ny note med opret_note i stedet, eller tilføj mindre tekst.`);
-    }
-    return { aendringer: { html, updatedAt }, svar: { tilfoejet: true, id: note.id, titel: htmlTilLinjer(html)[0] ?? 'Ny note', placering } };
+    const efter = { ...note, html, updatedAt: nyTid(note) };
+    await tjekStorrelse(lager, efter);
+    return { aendringer: { html, updatedAt: efter.updatedAt }, svar: { tilfoejet: true, id: note.id, titel: titelPaa(html), placering, aendret: aendretTekst(efter) } };
   });
+}
+
+/* ---------- Ret ---------- */
+
+/* Md.normalize pakker ukendte tags ud og fjerner attributter uden at sige det, så det tjekkes her.
+ * span, font og udseende (style, class) fjerner appen også selv, når en note rettes. */
+const KENDTE_TAGS = /^(p|div|h[1-4]|b|i|u|br|ul|ol|li|table|tbody|tr|td|span|font)$/i;
+const UDSEENDE = /\s+(style|class|dir|lang|color|face|size)(\s*=\s*("[^"]*"|'[^']*'|[^\s"'<>]+))?/gi;
+const IKKE_MD = 'Noten har noget, der ikke kan skrives som md, fx et billede, et link eller flettede celler. '
+  + 'ret_note kan derfor ikke rette den uden at ødelægge det. Brug tilfoej_til_note til at skrive videre i den.';
+
+function kanVaereMd(note) {
+  const html = String(note.html ?? '');
+  for (const [hele, slut, navn] of alleTags(html)) {
+    if (!navn) continue; // kommentar
+    if (!KENDTE_TAGS.test(navn)) return false;
+    if (!slut && !/^<[\w-]+\s*\/?>$/.test(hele.replace(UDSEENDE, ''))) return false;
+  }
+  const igen = Md.fileToNote(Md.noteToFile(note));
+  return Md.normalize(igen.html) === Md.normalize(html) && String(igen.frontmatter ?? '').trimEnd() === String(note.frontmatter ?? '').trimEnd();
+}
+
+// Sætter tekst i slutningen af notens første linje, dvs. titlen.
+const NY_LINJE = /^(br|p|div|h[1-6]|ul|ol|li|table|tbody|thead|tr|td|th)$/i;
+function efterFoersteLinje(html, tekst) {
+  let fra = 0;
+  let iTitlen = false;
+  for (const m of alleTags(html)) {
+    iTitlen ||= harTekst(html.slice(fra, m.index));
+    if (iTitlen && NY_LINJE.test(m[2] ?? '')) return html.slice(0, m.index) + escape(tekst) + html.slice(m.index);
+    fra = m.index + m[0].length;
+  }
+  return iTitlen || harTekst(html.slice(fra)) ? html + escape(tekst) : `<h1>Ny note${escape(tekst)}</h1>${html}`;
+}
+
+/* Noten, som den så ud før Claudes første rettelse den dag. Id'et er udledt af note og dato, så der
+ * højst kommer én, og den er en helt almindelig note i papirkurven. */
+function kopiAf(note, nu) {
+  const h = createHash('sha256').update(`foer-rettelse/${note.id}/${dag(nu)}`).digest('hex');
+  const id = [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20, 32)].join('-');
+  const { pinned, order, ...felter } = note;
+  return { ...felter, id, createdAt: nu, updatedAt: nu, trashedAt: nu, html: efterFoersteLinje(String(note.html ?? ''), ` (før Claudes rettelse ${kortDato(nu)})`) };
+}
+
+const linjeskift = (s) => String(s ?? '').replace(/\r\n?/g, '\n');
+const blodt = (s) => s.replaceAll('\u00a0', ' '); // samme længde, så pladserne passer
+
+/* Erstatter ét stykke af notens md-tekst. Resten af noten går gennem md og tilbage, og det er
+ * på forhånd kontrolleret, at den ikke ændrer sig af det. */
+export async function retNote(lager, { id, aendret, gammel, ny } = {}) {
+  tjekId(id);
+  const [fra, til] = [linjeskift(gammel), linjeskift(ny)];
+  if (!fra) throw new OpgaveFejl('Angiv den tekst, der skal erstattes, i gammel.');
+  if (fra === til) throw new OpgaveFejl('Den gamle og den nye tekst er ens.');
+
+  return lager.ret('notes', id, async (note, hent) => {
+    tjekKanRettes(note);
+    tjekUaendret(note, aendret, 'laes_note');
+    if (!kanVaereMd(note)) throw new OpgaveFejl(IKKE_MD);
+
+    const md = Md.noteToFile(note);
+    const steder = [];
+    for (let i = blodt(md).indexOf(blodt(fra)); i >= 0; i = blodt(md).indexOf(blodt(fra), i + 1)) steder.push(i);
+    if (!steder.length) throw new OpgaveFejl('Teksten i gammel findes ikke i noten. Den skal være præcis som i laes_note med format "md", også tegn som ** og #.');
+    if (steder.length > 1) throw new OpgaveFejl(`Teksten i gammel findes ${steder.length} steder i noten. Tag mere af teksten omkring med, så den kun findes ét sted.`);
+
+    const rettet = Md.fileToNote(md.slice(0, steder[0]) + til + md.slice(steder[0] + fra.length));
+    if (!harTekst(rettet.html)) throw new OpgaveFejl('Noten ville blive tom. Brug laeg_i_papirkurv, hvis den skal væk.');
+    const nu = Date.now();
+    const aendringer = { html: rettet.html, updatedAt: nyTid(note) };
+    if (String(rettet.frontmatter ?? '').trimEnd() !== String(note.frontmatter ?? '').trimEnd()) aendringer.frontmatter = rettet.frontmatter;
+    const efter = { ...note, ...aendringer };
+    const kopi = kopiAf(note, nu);
+    await tjekStorrelse(lager, efter);
+    await tjekStorrelse(lager, kopi);
+    const findes = await hent('notes', kopi.id);
+    return {
+      aendringer,
+      nye: findes ? [] : [['notes', kopi]],
+      svar: { rettet: true, id, titel: titelPaa(efter.html), aendret: aendretTekst(efter), kopi_foer_rettelse: kopi.id },
+    };
+  });
+}
+
+/* ---------- Flyt og søg ---------- */
+
+export async function flytNote(lager, { id, sektion, arkiveret: arkiv } = {}) {
+  tjekId(id);
+  if (sektion === undefined && arkiv === undefined) throw new OpgaveFejl('Angiv en sektion eller arkiveret.');
+  const alle = await hentAlle(lager, 'sektion');
+  let valgt;
+  if (sektion !== undefined) {
+    const uden = !sektion.trim() || (sammeNavn(sektion, 'Uden sektion') && !alle.some((s) => sammeNavn(s.name, sektion)));
+    valgt = uden ? null : find(alle, 'sektion', sektion);
+  }
+  return lager.ret('notes', id, async (note, hent) => {
+    if (!note || !isLive(note)) throw ikkeFundet();
+    if (valgt) {
+      const s = await hent('sections', valgt.id);
+      if (!s || !isLive(s)) throw new OpgaveFejl('Sektionen er lige blevet slettet. Intet er ændret.');
+    }
+    const felter = {};
+    if (valgt !== undefined && (note.sectionId ?? null) !== (valgt?.id ?? null)) felter.sectionId = valgt?.id ?? null;
+    if (arkiv !== undefined && !!note.archivedAt !== arkiv) felter.archivedAt = arkiv ? Date.now() : null;
+    const aendringer = Object.keys(felter).length ? { ...felter, updatedAt: nyTid(note) } : undefined;
+    const efter = { ...note, ...aendringer };
+    return {
+      aendringer,
+      svar: {
+        flyttet: !!aendringer, id, titel: titelPaa(note.html),
+        sektion: alle.find((s) => s.id === efter.sectionId)?.name ?? 'Uden sektion',
+        arkiveret: !!efter.archivedAt, aendret: aendretTekst(efter),
+      },
+    };
+  });
+}
+
+const UDDRAG = 200;
+const smaa = (s) => s.toLocaleLowerCase('da');
+
+// Noter, hvor alle ordene findes et sted i teksten. Store og små bogstaver er ens.
+export async function soegNoter(lager, { ord, arkiverede = false, antal } = {}) {
+  const dele = smaa(String(ord ?? '')).split(/\s+/).filter(Boolean);
+  if (!dele.length) throw new OpgaveFejl('Skriv mindst ét ord at søge efter.');
+  const n = Math.min(Math.max(Math.trunc(Number(antal) || 10), 1), 50);
+  const [noter, sektioner] = await Promise.all([lager.alle('notes'), hentAlle(lager, 'sektion')]);
+  const fundet = noter
+    .filter((note) => isLive(note) && (arkiverede || !note.archivedAt))
+    .map((note) => ({ note, tekst: htmlTilLinjer(note.html).join(' ') }))
+    .filter(({ note, tekst }) => { const s = smaa(`${note.frontmatter ?? ''} ${tekst}`); return dele.every((d) => s.includes(d)); })
+    .sort((a, b) => noteOrder(b.note) - noteOrder(a.note));
+  return {
+    noter: fundet.slice(0, n).map(({ note, tekst }) => {
+      const start = Math.max(0, smaa(tekst).indexOf(dele[0]) - UDDRAG / 4);
+      const stykke = tekst.slice(start, start + UDDRAG);
+      const sektion = sektioner.find((s) => s.id === note.sectionId)?.name;
+      return {
+        id: note.id, titel: titelPaa(note.html),
+        uddrag: `${start ? '…' : ''}${stykke}${start + UDDRAG < tekst.length ? '…' : ''}`,
+        ...(sektion && { sektion }), ...(note.archivedAt && { arkiveret: true }), aendret: aendretTekst(note),
+      };
+    }),
+    i_alt: fundet.length,
+  };
 }

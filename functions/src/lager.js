@@ -45,7 +45,8 @@ export async function aabnLager({ db, uid, privateKey }) {
 
 /* Begge lagre har de samme funktioner:
  *   alle(samling), aabneOpgaver(), noteHoveder(), hent(samling, id), opret(samling, post),
- *   ret(samling, id, fn): fn(post) giver { aendringer, svar } eller kaster; det sker i en transaktion
+ *   ret(samling, id, fn): fn(post, hent) giver { aendringer, svar, nye } eller kaster. Det sker i en
+ *     transaktion; hent(samling, id) læser andre poster i den, og nye er [samling, post] til oprettelse
  *   storrelse(note): hvor meget noten fylder i Firestore. */
 export function laesbartLager(db, uid) {
   const user = db.collection('users').doc(uid);
@@ -63,9 +64,10 @@ export function laesbartLager(db, uid) {
     }),
     ret: (store, id, fn) => db.runTransaction(async (tx) => {
       await stadigLaesbart(tx);
-      const ref = col(store).doc(id);
-      const { aendringer, svar } = await fn(dataOf(await tx.get(ref)));
-      if (aendringer) tx.update(ref, aendringer);
+      const hent = async (s, i) => dataOf(await tx.get(col(s).doc(i)));
+      const { aendringer, svar, nye = [] } = await fn(await hent(store, id), hent);
+      for (const [s, ny] of nye) tx.create(col(s).doc(ny.id), ny);
+      if (aendringer) tx.update(col(store).doc(id), aendringer);
       return svar;
     }),
     storrelse: async (note) => dokumentStorrelse(`users/${uid}/notes/${note.id}`, note),
@@ -88,14 +90,24 @@ function laastLager(db, uid, box) {
     const doc = await box.lockRecord(store, rec);
     const reminder = store === 'tasks' ? await box.lockReminder(rec, liste, Date.now()) : null;
     tx.set(col(store).doc(rec.id), doc);
-    if (store !== 'tasks') return;
-    const ref = user.collection('reminders').doc(rec.id);
+    if (store === 'tasks') saetPaamindelse(tx, rec.id, reminder);
+  }
+  function saetPaamindelse(tx, id, reminder) {
+    const ref = user.collection('reminders').doc(id);
     if (reminder) tx.set(ref, reminder); else tx.delete(ref);
   }
-  async function listeTil(tx, rec) {
-    if (!rec?.remindAt || !rec.listId) return null;
-    const doc = dataOf(await tx.get(col('lists').doc(rec.listId)));
-    return doc && box.unlockRecord('lists', doc);
+  const hentI = (tx) => async (store, id) => {
+    const doc = dataOf(await tx.get(col(store).doc(id)));
+    return doc && box.unlockRecord(store, doc);
+  };
+  const listeTil = (tx, rec) => (rec.remindAt && rec.listId ? hentI(tx)('lists', rec.listId) : null);
+
+  // Kommer en liste i papirkurven eller tilbage, følger påmindelserne på dens opgaver med.
+  async function paamindelserFor(tx, liste) {
+    const now = Date.now();
+    const opgaver = await Promise.all(records(await tx.get(col('tasks'))).map((d) => box.unlockRecord('tasks', d)));
+    return Promise.all(opgaver.filter((t) => t.listId === liste.id && t.remindAt > now)
+      .map(async (t) => [t.id, await box.lockReminder(t, liste, now)]));
   }
   return {
     alle,
@@ -112,11 +124,16 @@ function laastLager(db, uid, box) {
     }),
     ret: (store, id, fn) => db.runTransaction(async (tx) => {
       await stadigVores(tx);
-      const doc = dataOf(await tx.get(col(store).doc(id)));
-      const rec = doc && await box.unlockRecord(store, doc);
-      const liste = store === 'tasks' ? await listeTil(tx, rec) : null;
-      const { aendringer, svar } = await fn(rec);
-      if (aendringer) await skriv(tx, store, { ...rec, ...aendringer }, liste);
+      const hent = hentI(tx);
+      const rec = await hent(store, id);
+      const { aendringer, svar, nye = [] } = await fn(rec, hent);
+      if (!aendringer) return svar;
+      const efter = { ...rec, ...aendringer };
+      const liste = store === 'tasks' ? await listeTil(tx, efter) : null;
+      const paamindelser = store === 'lists' && !!rec.trashedAt !== !!efter.trashedAt ? await paamindelserFor(tx, efter) : [];
+      for (const [s, ny] of nye) await skriv(tx, s, ny, null);
+      await skriv(tx, store, efter, liste);
+      for (const [taskId, reminder] of paamindelser) saetPaamindelse(tx, taskId, reminder);
       return svar;
     }),
     // Lidt luft til felternes navne, så grænsen er den samme som i appen (MAX_DOC).

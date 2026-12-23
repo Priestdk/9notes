@@ -43,7 +43,7 @@ const initialize = (path, headers = {}) => fetch(base + path, {
 test('nøgle i adressen: opret, vis og markér som færdig', async () => {
   const client = await connect(`/${KEY}/mcp`);
   const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['laes_note', 'marker_faerdig', 'opret_note', 'opret_opgave', 'tilfoej_til_note', 'vis_noter', 'vis_opgaver']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['flyt_note', 'gendan', 'laeg_i_papirkurv', 'laes_note', 'marker_faerdig', 'omdoeb', 'opret_liste', 'opret_note', 'opret_opgave', 'opret_sektion', 'ret_note', 'ret_opgave', 'soeg_noter', 'tilfoej_til_note', 'vis_noter', 'vis_opgaver', 'vis_papirkurv', 'vis_sektioner']);
   assert.deepEqual(tools.find((t) => t.name === 'opret_opgave').inputSchema.required, ['tekst']);
   assert.match(client.getInstructions(), /9Notes/);
 
@@ -55,7 +55,7 @@ test('nøgle i adressen: opret, vis og markér som færdig', async () => {
   assert.equal(db.read(`users/andre/tasks/${id}`), undefined); // kun den rigtige bruger
 
   const vist = json(await client.callTool({ name: 'vis_opgaver', arguments: {} }));
-  assert.deepEqual(vist.lister[0].opgaver, [{ id, tekst: 'Ring til revisoren fredag' }]);
+  assert.deepEqual(vist.lister[0].opgaver.map((o) => [o.id, o.tekst]), [[id, 'Ring til revisoren fredag']]);
 
   assert.ok(!(await client.callTool({ name: 'marker_faerdig', arguments: { id } })).isError);
   assert.equal(db.read(`users/${UID}/tasks/${id}`).done, true);
@@ -113,10 +113,43 @@ test('noter: læs og tilføj gennem MCP', async () => {
   await client.close();
 });
 
+test('ret, flyt, omdøb, papirkurv og gendan gennem MCP', async () => {
+  const client = await connect(`/${KEY}/mcp`);
+  const kald = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); assert.ok(!r.isError, `${name}: ${r.content[0].text}`); return json(r); };
+  const { tools } = await client.listTools();
+  for (const t of tools) {
+    assert.equal(t.annotations.readOnlyHint, /^(vis|laes|soeg)_/.test(t.name), t.name);
+    assert.equal(!!t.annotations.destructiveHint, ['ret_note', 'ret_opgave', 'laeg_i_papirkurv'].includes(t.name), t.name);
+  }
+  assert.deepEqual(tools.find((t) => t.name === 'ret_note').inputSchema.required.sort(), ['aendret', 'gammel', 'id', 'ny']);
+
+  const { id } = await kald('opret_note', { titel: 'Plan', indhold: 'gammel tekst' });
+  const l = await kald('laes_note', { id, format: 'md' });
+  await kald('ret_note', { id, aendret: l.aendret, gammel: 'gammel', ny: '**ny**' });
+  assert.equal(db.read(`users/${UID}/notes/${id}`).html, '<h1>Plan</h1><p><b>ny</b> tekst</p>');
+  const forkert = await client.callTool({ name: 'ret_note', arguments: { id, aendret: l.aendret, gammel: 'ny', ny: 'x' } });
+  assert.equal(forkert.isError, true);
+  assert.match(forkert.content[0].text, /ændret, siden/);
+
+  await kald('opret_sektion', { navn: 'Hus' });
+  await kald('omdoeb', { type: 'sektion', navn: 'Hus', nyt_navn: 'Hjem' });
+  assert.equal((await kald('flyt_note', { id, sektion: 'Hjem' })).sektion, 'Hjem');
+  assert.equal((await kald('vis_sektioner')).sektioner[0].noter, 1);
+  assert.equal((await kald('soeg_noter', { ord: 'ny tekst' })).noter[0].id, id);
+  await kald('laeg_i_papirkurv', { type: 'note', id });
+  assert.ok((await kald('vis_papirkurv')).indhold.some((x) => x.id === id));
+  await kald('gendan', { type: 'note', id });
+
+  await kald('opret_liste', { navn: 'Have' });
+  const o = await kald('opret_opgave', { tekst: 'Slå græs' });
+  assert.equal((await kald('ret_opgave', { id: o.id, aendret: o.aendret, liste: 'Have' })).liste, 'Have');
+  await client.close();
+});
+
 test('nøgle i headeren og adressen med /ninemcp/ foran virker også', async () => {
   for (const [path, headers] of [['/mcp', { authorization: `Bearer ${KEY}` }], [`/ninemcp/${KEY}/mcp`, {}], [`/${KEY}`, {}]]) {
     const client = await connect(path, headers);
-    assert.equal((await client.listTools()).tools.length, 7);
+    assert.equal((await client.listTools()).tools.length, 18);
     await client.close();
   }
 });

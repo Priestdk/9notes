@@ -210,6 +210,7 @@ Bygges, når 2a er i brug. De syv nuværende værktøjer bevarer navn og brug. D
 | `ret_opgave` | retter tekst, detaljer og påmindelse, flytter til en anden liste eller fjerner krydset |
 | `opret_liste`, `opret_sektion`, `omdoeb` | opretter og omdøber lister og sektioner |
 | `laeg_i_papirkurv`, `gendan` | for noter, opgaver og lister |
+| `vis_papirkurv` | viser, hvad der ligger i papirkurven, så `gendan` kan finde id'et (tilføjet, da 2b blev bygget) |
 
 - **Format:** `laes_note` får valget `format: "md"`, og `ret_note` arbejder på den samme md-tekst med `md.js`. Så bevares formateringen. Kan en note ikke gå til md og tilbage uden at ændre sig, afviser `ret_note` den og foreslår `tilfoej_til_note`.
 - **Samtidige rettelser:** `ret_note` og `ret_opgave` kører i en transaktion og afviser, hvis posten er ændret, siden Claude læste den.

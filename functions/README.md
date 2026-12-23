@@ -1,25 +1,38 @@
 # 9Notes-broen (MCP)
 
-Broen lader Claude oprette og læse opgaver og noter i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. `sync.js` henter de nye opgaver og noter som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
+Broen lader Claude læse, oprette og rette noter og opgaver i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. `sync.js` henter de nye opgaver og noter som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
 
 ## Værktøjer
 
 - `opret_opgave(tekst, detaljer?, liste?)` opretter en opgave. Uden liste havner den i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
-- `vis_opgaver(liste?)` viser åbne opgaver med id, grupperet efter liste.
+- `vis_opgaver(liste?, faerdige?)` viser åbne opgaver med id, påmindelse og `aendret`, grupperet efter liste. `faerdige: true` viser de færdige i stedet.
 - `marker_faerdig(id)` markerer en opgave som færdig.
 - `opret_note(indhold, titel?)` opretter en note. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
 - `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag. Arkiverede noter og noter i papirkurven vises ikke.
-- `laes_note(id)` viser id, titel og hele notens tekst. Hver linje er et afsnit, og punkter starter med "- ".
+- `laes_note(id, format?)` viser id, titel og hele notens tekst. Hver linje er et afsnit, og punkter starter med "- ". Med `format: "md"` vises noten som den md-tekst, `ret_note` arbejder på. Arkiverede noter kan også læses.
 - `tilfoej_til_note(id, indhold, placering?)` tilføjer tekst til en note. `top` (standard) sætter den lige under titlen, `bund` sidst i noten. Teksten omsættes som i `opret_note`. Den gamle HTML bevares tegn for tegn, også formatering, tabeller og billeder: den skæres kun over ét sted. Det sker i en Firestore-transaktion, der kun skriver `html` og `updatedAt`, så `sync.js` henter ændringen på alle enheder. Bliver noten større end Firestores grænse på 1 MiB pr. dokument, afvises tilføjelsen, og noten er uændret.
 
-Broen kan ikke slette noget. Det eneste, den ændrer i det, der findes i forvejen, er at markere opgaver som færdige og at tilføje tekst til en note. Den kan ikke rette eller fjerne tekst i en note, og den rører ikke arkiverede noter, noter i papirkurven eller sektioner. Broen kender ikke til påmindelser: den viser også opgaver, der venter på en påmindelse.
+- `soeg_noter(ord, arkiverede?, antal?)` finder noter, hvor alle ordene findes i teksten.
+- `ret_note(id, aendret, gammel, ny)` erstatter ét stykke af md-teksten. Stykket skal findes præcis én gang.
+- `flyt_note(id, sektion?, arkiveret?)` skifter sektion, arkiverer eller henter tilbage.
+- `ret_opgave(id, aendret, tekst?, detaljer?, paamindelse?, liste?, fjern_kryds?)` retter kun de felter, der er med. Påmindelsen skrives i dansk tid.
+- `vis_sektioner()`, `opret_liste(navn)`, `opret_sektion(navn)` og `omdoeb(type, navn, nyt_navn)`.
+- `laeg_i_papirkurv(type, id)`, `gendan(type, id)` og `vis_papirkurv(antal?)` for noter, opgaver og lister.
+
+Broen kan ikke slette noget permanent, tømme papirkurven eller ændre nøgler og adgang.
+
+### Sådan beskyttes noterne, når de rettes
+
+- **Samtidige rettelser:** `aendret` er tidspunktet fra den læsning, rettelsen bygger på. Er posten ændret siden, afvises rettelsen. Tjekket og skrivningen sker i samme transaktion.
+- **Fortryd:** Før dagens første rettelse i en note lægges en kopi i papirkurven, "Titel (før Claudes rettelse 23. dec.)". Id'et er udledt af note og dansk dato, så der højst kommer én om dagen, og den overskrives aldrig. Opgaver får ingen kopi.
+- **Formatering:** Kan noten ikke skrives som md og tilbage uden at ændre sig, fx fordi den har et billede, afviser `ret_note` den.
 
 ## Låste noter
 
 Når en konto er skiftet til låste noter (se `docs/superpowers/specs/2026-12-22-kryptering-design.md`), kan broen kun læse og skrive, hvis brugeren har sat fluebenet "Claude må læse og ændre mine noter" under ⋯ → Fortrolighed. Så ligger kontoens nøgle i `users/{uid}/bridge/key`, låst til broens offentlige nøgle. Broen henter den ved hvert kald og gemmer hverken nøgle eller læsbar tekst bagefter. Fjernes fluebenet, svarer alle værktøjer, at adgangen skal slås til. Er kontoen ikke skiftet, virker broen som før.
 
 - `src/lager.js` er det eneste sted, der læser og skriver poster, læsbart eller låst.
-- `src/krypto.cjs` er en kopi af `krypto.js` i roden, fordi kun mappen `functions` sendes op. En test fejler, hvis de ikke er ens. Ret originalen, og kør `cp ../krypto.js src/krypto.cjs`.
+- `src/krypto.cjs` og `src/md.cjs` er kopier af `krypto.js` og `md.js` i roden, fordi kun mappen `functions` sendes op. En test fejler, hvis de ikke er ens. Ret originalen, og kør `cp ../krypto.js src/krypto.cjs` eller `cp ../md.js src/md.cjs`.
 
 ### Broens nøgle (én gang)
 
@@ -87,7 +100,7 @@ Det eneste, der kan koste lidt, er lagring af broens container-image ud over 500
 
 - Nøglen er den eneste adgang. Står den i adressen, kommer den også med i Googles logs for dit eget projekt.
 - En forkert nøgle giver 404, så broen afslører ikke, at den findes.
-- Broen skriver kun under dit bruger-id og kun i `tasks` og `notes`. I en eksisterende note skriver den kun `html` og `updatedAt`.
+- Broen skriver kun under dit bruger-id og kun i noter, opgaver, lister og sektioner (og påmindelserne, når noterne er låst). I en eksisterende post skriver den kun de felter, der ændres.
 
 ## Udvikling
 

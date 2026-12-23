@@ -83,13 +83,13 @@ test('laes_note: id, titel og hele teksten med punkter', async () => {
   });
 });
 
-test('laes_note: fejl for ukendt, arkiveret, slettet og ugyldigt id', async () => {
+test('laes_note: fejl for ukendt, slettet og ugyldigt id', async () => {
   const db = new FakeFirestore();
   db.put(N('ark'), note('ark', '<p>x</p>', { archivedAt: 5 }));
   db.put(N('kurv'), note('kurv', '<p>x</p>', { trashedAt: 5 }));
   db.put(N('slet'), note('slet', '<p>x</p>', { deleted: true }));
   db.put('users/andre/notes/fremmed', note('fremmed', '<p>x</p>'));
-  for (const id of ['findes-ikke', 'ark', 'kurv', 'slet', 'fremmed', '../tasks/x', '']) {
+  for (const id of ['findes-ikke', 'kurv', 'slet', 'fremmed', '../tasks/x', '']) {
     await assert.rejects(laesNote(laesbartLager(db, UID), { id }), OpgaveFejl, id);
   }
 });
@@ -107,7 +107,7 @@ test('tilfoej_til_note: top er lige under titlen, og den gamle html bevares', as
   // Kun html og updatedAt skrives, og det sker i én transaktion.
   assert.deepEqual(db.transactions, [[[N('a'), ['html', 'updatedAt']]]]);
   assert.deepEqual({ ...efter, html: RIG, updatedAt: 10 }, note('a', RIG, { order: 7, pinned: true }));
-  assert.deepEqual(r, { tilfoejet: true, id: 'a', titel: 'Møde', placering: 'top' });
+  assert.deepEqual(r, { tilfoejet: true, id: 'a', titel: 'Møde', placering: 'top', aendret: new Date(efter.updatedAt).toISOString() });
 });
 
 test('tilfoej_til_note: bund lægger indholdet sidst', async () => {

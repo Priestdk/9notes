@@ -7,6 +7,9 @@ import { FakeFirestore } from './fake-firestore.js';
 import { aabnLager, meldBroen, offentligNoegle, OpgaveFejl } from '../src/lager.js';
 import { opretOpgave, visOpgaver, markerFaerdig } from '../src/opgaver.js';
 import { opretNote, visNoter, laesNote, tilfoejTilNote } from '../src/noter.js';
+import { retNote, flytNote } from '../src/noter.js';
+import { retOpgave } from '../src/opgaver.js';
+import { laegIPapirkurv, gendan } from '../src/papirkurv.js';
 import { sendDueReminders } from '../src/paamindelser.js';
 
 const UID = 'u1';
@@ -38,7 +41,7 @@ test('kopien af krypto.js er ens med originalen', () => {
 
 test('med adgang kan alle værktøjer det samme som før, og intet ligger læsbart', async () => {
   const s = await setup();
-  assert.deepEqual((await visOpgaver(await s.open())).lister, [{ navn: 'Opgaver', opgaver: [{ id: 't1', tekst: 'Vand blomster' }] }]);
+  assert.deepEqual((await visOpgaver(await s.open())).lister.map((l) => [l.navn, l.opgaver.map((o) => o.tekst)]), [['Opgaver', ['Vand blomster']]]);
   const o = await opretOpgave(await s.open(), { tekst: 'Køb billet' });
   assert.equal((await s.read('tasks', o.id)).text, 'Køb billet');
   const n = await opretNote(await s.open(), { titel: 'Hemmelig plan', indhold: 'Første linje' });
@@ -121,4 +124,33 @@ test('en låst påmindelse sendes låst, kun én gang, og enheden kan låse den 
   assert.doesNotMatch(JSON.stringify(d), /Vand/);
   assert.deepEqual(await s.box.unlockReminder(d.taskId, { v: Number(d.v), kid: d.kid, updatedAt: Number(d.updatedAt), iv: Krypto.fromB64(d.iv), data: Krypto.fromB64(d.data) }),
     { text: 'Vand blomster', listId: 'l1' });
+});
+
+test('låst: rettelser og kopien ligger låst, og påmindelsen følger opgaven', async () => {
+  const s = await setup();
+  const iso = (t) => new Date(t).toISOString();
+  await retNote(await s.open(), { id: 'n1', aendret: iso(5), gammel: 'Pas', ny: 'Visum' });
+  const note = await s.read('notes', 'n1');
+  assert.deepEqual([note.html, note.nyt], ['<h1>Rejse</h1><p>Visum</p>', 7]);
+  const kopi = [...s.db.store.keys()].filter((p) => p.startsWith(P('e_notes/')) && !/n[12]$/.test(p));
+  assert.equal(kopi.length, 1);
+  assert.match((await s.read('notes', kopi[0].split('/').at(-1))).html, /^<h1>Rejse \(før/);
+  await flytNote(await s.open(), { id: 'n2', arkiveret: false });
+  assert.equal((await s.read('notes', 'n2')).archivedAt, null);
+
+  const r = await retOpgave(await s.open(), { id: 't1', aendret: iso(1), tekst: 'Vand kaktus' });
+  assert.equal((await s.box.unlockReminder('t1', s.db.read(P('reminders/t1')))).text, 'Vand kaktus');
+  await retOpgave(await s.open(), { id: 't1', aendret: r.aendret, paamindelse: '' });
+  assert.equal(s.db.read(P('reminders/t1')), undefined);
+  const all = JSON.stringify([...s.db.store], (k, v) => (ArrayBuffer.isView(v) ? Buffer.from(v).toString('latin1') : v));
+  assert.doesNotMatch(all, /Visum|kaktus|Rejse|Claudes/);
+});
+
+test('låst: ligger listen i papirkurven, sendes dens påmindelser ikke, og de kommer tilbage med den', async () => {
+  const s = await setup();
+  await laegIPapirkurv(await s.open(), { type: 'liste', id: 'l1' });
+  assert.equal(s.db.read(P('reminders/t1')), undefined);
+  assert.equal((await s.read('tasks', 't1')).updatedAt, 1, 'opgaven selv ændres ikke');
+  await gendan(await s.open(), { type: 'liste', id: 'l1' });
+  assert.equal((await s.box.unlockReminder('t1', s.db.read(P('reminders/t1')))).text, 'Vand blomster');
 });

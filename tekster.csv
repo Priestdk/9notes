@@ -309,6 +309,10 @@ graf_uden_links;Knap øverst i grafen;Uden links;Without links
 graf_sektioner;Rækken med sektioner i grafen (skærmlæser);Sektioner;Sections
 graf_beskrivelse;Selve grafen (skærmlæser);Kort over noter og linkene mellem dem. De samme links står under Nævnt i i hver note.;Map of notes and the links between them. The same links are listed under each note.
 graf_tom;Når grafen er tom;Her er ingen noter at vise. Noter kommer med, når de linker til hinanden. Skriv [[ i en note for at lave et link.;There are no notes to show here. Notes appear when they link to each other. Type [[ in a note to make a link.
+graf_ene;I grafen, når den åbne note ingen links har;Denne note har ingen links endnu. Skriv [[ i noten for at lave et link.;This note has no links yet. Type [[ in the note to make a link.
+graf_stor;Knap øverst i grafen ved siden af noten;Vis i hele vinduet;Show in the whole window
+graf_side;Knap øverst i grafen i hele vinduet;Vis ved siden af noten;Show beside the note
+graf_bredde;Stregen mellem noten og grafen;Træk for at ændre bredden;Drag to change the width
 graf_aabn;Knap ved den valgte note i grafen;Åbn;Open
 graf_ind;Zoomknap i grafen;Zoom ind;Zoom in
 graf_ud;Zoomknap i grafen;Zoom ud;Zoom out

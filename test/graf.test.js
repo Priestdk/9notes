@@ -99,3 +99,11 @@ test('2.000 noter: et trin er hurtigt nok til at trække i grafen', () => {
   assert.ok(ms < 40, `${ms} ms`); // rummeligt, så en travl maskine ikke fejler
   assert.ok([...s.x, ...s.y].every(Number.isFinite));
 });
+
+test('samme noter og streger kan tegnes videre; nye noter eller links kræver en ny opstilling', () => {
+  const a = make(four), retitled = make(four.map((n) => (n.id === 'd' ? N('d', 'Nyt navn', '') : n)));
+  assert.ok(Graf.same(a, retitled)); // kun en titel er anderledes
+  assert.ok(!Graf.same(a, make([...four, N('f', 'F', '')])));
+  assert.ok(!Graf.same(a, make(four.map((n) => (n.id === 'd' ? N('d', 'D', '[[A]]') : n)))));
+  assert.ok(!Graf.same(null, a));
+});

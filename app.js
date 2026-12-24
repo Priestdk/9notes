@@ -160,6 +160,7 @@ function setView(v) {
   if (v === 'tasks') { renderTasks(); if (!mobile.matches) $('taskInput').focus(); }
   if (v === 'trash' || v === 'archive') renderTrash();
   if (v === 'reminders') renderReminders();
+  syncGraph();
 }
 
 /* ---------- Mobil: én skærm ad gangen ----------
@@ -745,6 +746,7 @@ const sectionName = (n) => sections.find((s) => s.id === n.sectionId && isLive(s
 const noteInfo = (n) => [sectionName(n), n.archivedAt ? txt('arkiv') : ''].filter(Boolean).join(' · ');
 
 function renderMentions() {
+  syncGraph();
   const found = currentId ? network().mentions(currentId) : [];
   const items = found.map((m) => ({ ...m, note: notes.find((n) => n.id === m.id) }))
     .sort((a, b) => noteOrder(b.note) - noteOrder(a.note));
@@ -1115,7 +1117,7 @@ const currentTheme = () => localStorage.getItem('theme') || deviceTheme();
 function applyTheme() {
   const theme = currentTheme();
   document.documentElement.dataset.theme = theme;
-  if (graph && $('graphDialog').open) renderGraph();
+  if (graph && (sideShown || $('graphDialog').open)) renderGraph();
   $('themeColor').content = theme === 'dark' ? '#1a1715' : '#ffffff';
   const dark = theme === 'dark';
   $('themeNav').textContent = txt(dark ? 'lyst_tema' : 'moerkt_tema');
@@ -1818,7 +1820,7 @@ function showHits(words) {
 function clearHits() { window.CSS?.highlights?.delete('search-hit'); }
 
 /* ---------- Graf ----------
- * Et kort over noterne og linkene mellem dem i hele vinduet (se graf.js). Valgene gælder, til
+ * Et kort over noterne og linkene mellem dem (se graf.js), i hele vinduet eller ved siden af noten. Valgene gælder, til
  * appen lukkes, og gemmes ikke. */
 let graph = null, graphWhole = null;
 let graphFrom = null;            // noten, grafen blev åbnet fra
@@ -1841,38 +1843,115 @@ function graphStyles() {
 }
 let graphStyle = new Map();
 
-function openGraph(from) {
-  const dlg = $('graphDialog');
-  if (dlg.open) return;
-  closeLinkMenu();
-  closeMenu();
+/* Ved siden af noten følger grafen den åbne note. Om den er åben, og hvor bred den er, huskes på
+ * enheden. Er der ikke plads, er den skjult, og knappen åbner grafen i hele vinduet. */
+const GRAPH_MIN = 360, NOTE_MIN = 480;
+let graphSide = localStorage.getItem('graphSide') === '1';
+let graphWidth = Number(localStorage.getItem('graphWidth')) || 460;
+let sideShown = false, sideNear = true, sideQueued = false;
+let graphDrawn = null;           // det, der er tegnet ved siden af noten nu
+const graphRoom = () => innerWidth - 260 - (view === 'notes' ? 280 : 0) - NOTE_MIN;
+const canSide = () => !!noteOnScreen() && graphRoom() >= GRAPH_MIN && notes.some((n) => n.id === currentId && inUse(n));
+
+function loadGraph() {
   graph ||= Graf.canvas($('graphCanvas'), {
     styleOf: (n) => graphStyle.get(n.sectionId),
     nameOf: (n) => n.title || txt('ny_note'),
     onSelect: renderGraphInfo,
-    onOpen: (n) => openFromGraph(n.id),
+    onOpen: (n) => (sideShown ? visitNote(n.id) : openFromGraph(n.id)),
+    direct: () => sideShown,
     calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
   const live = new Set(liveSections().map((s) => s.id));
   for (const id of graphOff) if (id && !live.has(id)) graphOff.delete(id);
   graphWhole = Graf.graph(notes.filter(inUse).map((n) => ({ ...n, sectionId: live.has(n.sectionId) ? n.sectionId : '' })), network());
+}
+
+function openGraph(from) {
+  const dlg = $('graphDialog');
+  if (dlg.open) return;
+  closeLinkMenu();
+  closeMenu();
+  hideSide();
+  loadGraph();
   const at = graphWhole.nodes.findIndex((n) => n.id === from);
   graphFrom = at >= 0 ? from : null;
   graphNear = at >= 0 && graphWhole.edges.some((e) => e.includes(at)) ? from : null;
+  dlg.append($('graphView'));
   dlg.showModal();
   renderGraph();
 }
 
+function setGraphSide(on) {
+  graphSide = on;
+  localStorage.setItem('graphSide', on ? '1' : '0');
+  layoutGraph();
+}
+
+function toggleGraph() {
+  if (sideShown) setGraphSide(false);
+  else if (canSide()) { closeMenu(); sideNear = true; setGraphSide(true); }
+  else openGraph(noteOnScreen());
+}
+
+function hideSide() {
+  if (!sideShown) return;
+  sideShown = false; graphDrawn = null;
+  if ($('graphPane').contains(document.activeElement)) $('graphNav').focus();
+  graph.clear();
+  $('graphPane').hidden = true;
+  $('graphNav').setAttribute('aria-pressed', 'false');
+  document.body.classList.remove('graph-side');
+}
+
+// Kaldes, når noten, visningen eller links kan være ændret. Flere kald i træk bliver til ét.
+function syncGraph() {
+  if (sideQueued) return;
+  sideQueued = true;
+  queueMicrotask(() => { sideQueued = false; layoutGraph(); });
+}
+
+function layoutGraph() {
+  if ($('graphDialog').open) { $('graphSwap').hidden = !canSide(); return; }
+  if (!graphSide || !canSide()) { hideSide(); return; }
+  const width = Math.round(Math.max(GRAPH_MIN, Math.min(graphWidth, graphRoom())));
+  document.body.style.setProperty('--graph-width', `${width}px`);
+  const grip = $('graphGrip');
+  grip.setAttribute('aria-valuenow', width); grip.setAttribute('aria-valuemin', GRAPH_MIN); grip.setAttribute('aria-valuemax', graphRoom());
+  if (!sideShown) {
+    sideShown = true;
+    $('graphPane').append($('graphView'));
+    $('graphPane').hidden = false;
+    $('graphNav').setAttribute('aria-pressed', 'true');
+    document.body.classList.add('graph-side');
+  }
+  loadGraph();
+  renderGraph();
+}
+
+function resizeGraph(width, done) {
+  graphWidth = Math.max(GRAPH_MIN, Math.min(width, graphRoom()));
+  document.body.style.setProperty('--graph-width', `${Math.round(graphWidth)}px`);
+  $('graphGrip').setAttribute('aria-valuenow', Math.round(graphWidth));
+  if (done) localStorage.setItem('graphWidth', String(Math.round(graphWidth)));
+}
+
 function renderGraph() {
   graphStyle = graphStyles();
+  const mid = sideShown ? (graphWhole.nodes.some((n) => n.id === currentId) ? currentId : null) : graphNear || graphFrom;
+  const center = sideShown ? (sideNear ? mid : null) : graphNear;
   const linked = new Set(graphWhole.edges.flat());
   const count = new Map();
   graphWhole.nodes.forEach((n, i) => { if (graphLonely || linked.has(i)) count.set(n.sectionId, (count.get(n.sectionId) || 0) + 1); });
   const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
-  pressed('graphAll', !graphNear); pressed('graphNear', !!graphNear);
+  pressed('graphAll', !center); pressed('graphNear', !!center);
   pressed('graphDepth', graphDepth === 2); pressed('graphLonely', graphLonely);
-  $('graphDepth').hidden = !graphNear;
-  $('graphLonely').hidden = !!graphNear;
+  $('graphDepth').hidden = !center;
+  $('graphLonely').hidden = !!center;
+  const swap = $('graphSwap');
+  swap.hidden = !sideShown && !canSide();
+  swap.title = txt(sideShown ? 'graf_stor' : 'graf_side');
+  swap.setAttribute('aria-label', swap.title);
   $('graphSections').replaceChildren(...[...liveSections(), { id: '', name: txt('uden_sektion') }].filter((s) => count.has(s.id)).map((s) => {
     const b = document.createElement('button'), dot = document.createElement('span'), { color, ring } = graphStyle.get(s.id);
     b.type = 'button'; b.dataset.section = s.id;
@@ -1881,15 +1960,21 @@ function renderGraph() {
     b.append(dot, s.name);
     return b;
   }));
-  const shown = Graf.view(graphWhole, { center: graphNear, depth: graphDepth, off: graphOff, lonely: graphLonely });
-  $('graphEmpty').hidden = shown.nodes.length > 0;
-  graph.show(shown, graphNear);
+  const shown = Graf.view(graphWhole, { center, depth: graphDepth, off: graphOff, lonely: graphLonely });
+  const alone = !!center && shown.nodes.length === 1 && !linked.has(graphWhole.nodes.findIndex((n) => n.id === center));
+  $('graphEmpty').hidden = shown.nodes.length > 0 && !alone;
+  $('graphEmpty').textContent = txt(alone ? 'graf_ene' : 'graf_tom');
+  $('graphEmpty').classList.toggle('low', alone);
+  // Ved siden af noten tegnes der om, mens man skriver. Er nettet det samme, bliver billedet stående.
+  if (sideShown && Graf.same(graphDrawn, shown)) graph.update(shown, mid);
+  else graph.show(shown, mid);
+  graphDrawn = sideShown ? shown : null;
   renderGraphInfo(shown.nodes.find((n) => n.id === graph.state().selected) || null);
 }
 
 function renderGraphInfo(node) {
-  $('graphInfo').hidden = !node;
-  $('graphNear').disabled = !node && !graphFrom && !graphNear;
+  $('graphInfo').hidden = !node || sideShown;
+  $('graphNear').disabled = sideShown ? !graphWhole?.nodes.some((n) => n.id === currentId) : !node && !graphFrom && !graphNear;
   if (!node) return;
   $('graphTitle').textContent = node.title || txt('ny_note');
   const name = sections.find((s) => s.id === node.sectionId)?.name || txt('uden_sektion');
@@ -2609,12 +2694,42 @@ function wireEvents() {
     else if (hit) openHit(hit);
   });
   $('guideNav').addEventListener('click', openGuide);
-  $('graphNav').addEventListener('click', () => openGraph(noteOnScreen()));
-  $('mentionsGraph').addEventListener('click', () => openGraph(currentId));
-  $('graphClose').addEventListener('click', () => $('graphDialog').close());
-  $('graphDialog').addEventListener('close', () => { if (!$('graphDialog').open) graph?.clear(); });
-  $('graphAll').addEventListener('click', () => { graphNear = null; renderGraph(); });
-  $('graphNear').addEventListener('click', () => { graphNear = graph.state().selected || graphFrom; renderGraph(); });
+  $('graphNav').addEventListener('click', toggleGraph);
+  $('mentionsGraph').addEventListener('click', () => {
+    if (!canSide()) { openGraph(currentId); return; }
+    sideNear = true; setGraphSide(true);
+  });
+  $('graphClose').addEventListener('click', () => { if (sideShown) setGraphSide(false); else $('graphDialog').close(); });
+  $('graphSwap').addEventListener('click', () => {
+    if (sideShown) { const near = sideNear; openGraph(currentId); if (!near) { graphNear = null; renderGraph(); } return; }
+    sideNear = !!graphNear;
+    $('graphDialog').close();
+    setGraphSide(true);
+  });
+  $('graphDialog').addEventListener('close', () => {
+    if ($('graphDialog').open) return; // åbnet igen, før hændelsen nåede frem
+    if (!sideShown) graph?.clear();
+    syncGraph();
+  });
+  addEventListener('resize', () => { if (graphSide || $('graphDialog').open) syncGraph(); });
+  const grip = $('graphGrip');
+  let gripAt = null;
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    gripAt = e.clientX - $('graphPane').getBoundingClientRect().left;
+  });
+  grip.addEventListener('pointermove', (e) => { if (gripAt !== null) resizeGraph(innerWidth - e.clientX + gripAt, false); });
+  const gripEnd = () => { if (gripAt !== null) { gripAt = null; resizeGraph(graphWidth, true); } };
+  grip.addEventListener('pointerup', gripEnd);
+  grip.addEventListener('pointercancel', gripEnd);
+  grip.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+    if (step) { e.preventDefault(); resizeGraph($('graphPane').offsetWidth + step, true); }
+  });
+  $('graphAll').addEventListener('click', () => { if (sideShown) sideNear = false; else graphNear = null; renderGraph(); });
+  $('graphNear').addEventListener('click', () => { if (sideShown) sideNear = true; else graphNear = graph.state().selected || graphFrom; renderGraph(); });
   $('graphDepth').addEventListener('click', () => { graphDepth = graphDepth === 1 ? 2 : 1; renderGraph(); });
   $('graphLonely').addEventListener('click', () => { graphLonely = !graphLonely; renderGraph(); });
   $('graphSections').addEventListener('click', (e) => {

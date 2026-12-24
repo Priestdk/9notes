@@ -104,6 +104,15 @@ En knap i menuens bjælke, mellem luppen og ⋯, åbner grafen i hele vinduet. E
 - Titler vises, når der er plads. Har enheden slået "reducer bevægelse" til, tegnes grafen uden animation.
 - Grafen er til at se på. Listen under "Nævnt i" giver den samme viden til den, der bruger skærmlæser.
 
+### Grafen ved siden af noten (godkendt 24.12.2026)
+- På computeren åbner grafknappen grafen til højre for noten. Et klik mere eller krydset lukker den. Knappen ved "Nævnt i" åbner den samme.
+- Grafen følger den åbne note, også når der kommer nye links, mens man skriver. Ét klik på en prik åbner noten, og grafen bliver stående.
+- Under "Alle noter" har den åbne note en ring, og billedet står stille, når man skifter note.
+- Bredden ændres ved at trække i stregen eller med piletasterne. Grafen er mindst 360 px og noten mindst 480 px bred.
+- En knap skifter mellem hele vinduet og ved siden af noten.
+- Om grafen er åben, og hvor bred den er, huskes på enheden. Noterne ændres ikke.
+- Uden plads, på mobil og i andre visninger end noter er den skjult. Så åbner knappen grafen i hele vinduet.
+
 ## Egne noter og Claudes viden
 Det, Claude lærer om brugeren, ligger i sin egen sektion, "Om mig". Navnet er det samme som mappen i Obsidian, så de passer sammen, når noterne flyttes i trin 5. Brugeren finder selv en endelig struktur senere.
 - Søgningen viser sektionen ud for hver note, og grafen kan slå sektionen fra.

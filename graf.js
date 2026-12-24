@@ -21,6 +21,11 @@
     return { nodes, edges };
   }
 
+  // Samme noter og streger? Så kan billedet blive stående, selv om en titel er ny.
+  const same = (a, b) => !!a && a.nodes.length === b.nodes.length && a.edges.length === b.edges.length
+    && a.nodes.every((n, i) => n.id === b.nodes[i].id)
+    && a.edges.every(([x, y], i) => x === b.edges[i][0] && y === b.edges[i][1]);
+
   function neighbours({ nodes, edges }) {
     const out = nodes.map(() => []);
     for (const [a, b] of edges) { out[a].push(b); out[b].push(a); }
@@ -131,9 +136,10 @@
     return best;
   }
 
-  /* Tegningen. styleOf(node): { color, ring }. onSelect(node | null), onOpen(node). calm(): true, når
+  /* Tegningen. styleOf(node): { color, ring }. onSelect(node | null), onOpen(node).
+   * direct(): true, når ét klik skal åbne noten med det samme. calm(): true, når
    * enheden har slået "reducer bevægelse" til. */
-  function canvas(el, { styleOf, nameOf, onSelect, onOpen, calm }) {
+  function canvas(el, { styleOf, nameOf, onSelect, onOpen, calm, direct = () => false }) {
     const ctx = el.getContext('2d');
     let s = place({ nodes: [], edges: [] }), cam = { k: 1, x: 0, y: 0 }, w = 0, h = 0;
     let center = null, selected = null, hover = -1, follow = true, frame = 0, dirty = false, still = true, look = {}, widths = new Map();
@@ -299,7 +305,7 @@
       if (!tapped) return;
       const { node } = tapped;
       tapped = null;
-      if (node && node.id === selected) onOpen(node); else select(node ? node.id : null);
+      if (node && (direct() || node.id === selected)) onOpen(node); else select(node ? node.id : null);
     });
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
@@ -319,6 +325,8 @@
         if (at(selected) < 0) select(null);
         theme(); resize(); run();
       },
+      // Samme noter og streger (se same): kun titler, farver og midten er nye, og intet flytter sig.
+      update(g, mid = null) { s.nodes = g.nodes; center = mid; theme(); },
       clear() { s = place({ nodes: [], edges: [] }); selected = null; onSelect(null); },
       zoom, theme, select,
       all() { follow = true; cam = fit(s, w, h); paint(); },
@@ -328,7 +336,7 @@
     };
   }
 
-  const Graf = { graph, view, place, tick, fit, hit, radius, canvas };
+  const Graf = { graph, view, same, place, tick, fit, hit, radius, canvas };
   if (typeof module !== 'undefined' && module.exports) module.exports = Graf;
   else root.Graf = Graf;
 })(typeof self !== 'undefined' ? self : this);

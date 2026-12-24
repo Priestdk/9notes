@@ -22,7 +22,7 @@
   <aside class="sidebar">
     <div class="brand"><!-- Arket fra app-ikonet uden flise; linjerne har bjælkens farve --><svg class="brand-mark" viewBox="355 285 490 610" width="20" height="24" aria-hidden="true"><path class="sheet" transform="translate(360,290)" d="M40,0 H360 L480,120 V560 A40,40 0 0 1 440,600 H40 A40,40 0 0 1 0,560 V40 A40,40 0 0 1 40,0 Z"/><path class="fold" transform="translate(720,290)" d="M0,0 V120 H120 Z"/><rect class="line" x="450" y="500" width="300" height="36" rx="18"/><rect class="line" x="450" y="590" width="300" height="36" rx="18"/><rect class="line" x="450" y="680" width="300" height="36" rx="18"/><rect class="line" x="450" y="770" width="200" height="36" rx="18"/></svg>9Notes
       <button class="more-btn" id="searchNav" data-t-aria="soeg" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
-      <button class="more-btn" id="graphNav" data-t-title="graf_tip" data-t-aria="graf" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6.8l7-.6M7.1 9.2l3.8 6.6M16.9 8.3l-3.9 7.4"/></svg></button>
+      <button class="more-btn" id="graphNav" data-t-title="graf_tip" data-t-aria="graf" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6.8l7-.6M7.1 9.2l3.8 6.6M16.9 8.3l-3.9 7.4"/></svg></button>
       <button class="more-btn" id="moreBtn" data-t-aria="mere" data-t-title="mere_tip" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
       <div class="more-menu" id="moreMenu" role="menu" hidden>
         <button class="nav-item" role="menuitem" id="themeNav"></button>
@@ -108,6 +108,10 @@
     </div>
     <div id="emptyEditor" class="empty" data-t="ingen_note"></div>
   </main>
+  <!-- Grafen ved siden af noten (kun på computer, når der er plads) -->
+  <aside class="graph-pane" id="graphPane" data-t-aria="graf" hidden>
+    <div class="graph-grip" id="graphGrip" role="separator" tabindex="0" aria-orientation="vertical" data-t-title="graf_bredde" data-t-aria="graf_bredde"></div>
+  </aside>
 
   <!-- Opgaver -->
   <main class="tasks-pane" id="tasksPane" hidden>
@@ -166,27 +170,30 @@
   </main>
 
   <!-- Appens egen spørgeboks i stedet for browserens prompt/confirm/alert -->
-  <!-- Graf over noterne og linkene mellem dem -->
+  <!-- Graf over noterne og linkene mellem dem i hele vinduet. Ved siden af noten flyttes graphView til graphPane. -->
   <dialog id="graphDialog" class="graph-dialog" data-t-aria="graf">
-    <header class="graph-head">
-      <span class="pane-title" data-t="graf"></span>
-      <div class="tabs" role="group" data-t-aria="graf_vis_hvad">
-        <button type="button" id="graphAll" data-t="graf_alle"></button>
-        <button type="button" id="graphNear" data-t="graf_note"></button>
-      </div>
-      <button type="button" class="graph-opt" id="graphDepth" data-t="graf_to_led" data-t-title="graf_to_led_tip"></button>
-      <button type="button" class="graph-opt" id="graphLonely" data-t="graf_uden_links"></button>
-      <button type="button" class="graph-close" id="graphClose" data-t-title="luk" data-t-aria="luk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    </header>
-    <div class="graph-sections" id="graphSections" role="group" data-t-aria="graf_sektioner"></div>
-    <div class="graph-body">
-      <canvas id="graphCanvas" role="img" data-t-aria="graf_beskrivelse"></canvas>
-      <p id="graphEmpty" class="graph-empty" data-t="graf_tom" hidden></p>
-      <div class="graph-info" id="graphInfo" role="status" hidden><div><strong id="graphTitle"></strong><small id="graphMeta"></small></div><button type="button" id="graphOpen" data-t="graf_aabn"></button></div>
-      <div class="graph-zoom">
-        <button type="button" id="graphIn" data-t-title="graf_ind" data-t-aria="graf_ind"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-        <button type="button" id="graphOut" data-t-title="graf_ud" data-t-aria="graf_ud"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-        <button type="button" id="graphFit" data-t-title="graf_hele" data-t-aria="graf_hele"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <div class="graph-view" id="graphView">
+      <header class="graph-head">
+        <span class="pane-title" data-t="graf"></span>
+        <div class="tabs" role="group" data-t-aria="graf_vis_hvad">
+          <button type="button" id="graphAll" data-t="graf_alle"></button>
+          <button type="button" id="graphNear" data-t="graf_note"></button>
+        </div>
+        <button type="button" class="graph-opt" id="graphDepth" data-t="graf_to_led" data-t-title="graf_to_led_tip"></button>
+        <button type="button" class="graph-opt" id="graphLonely" data-t="graf_uden_links"></button>
+        <button type="button" class="graph-swap" id="graphSwap"><span class="to-full"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></span><span class="to-side"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM14 5v14"/></svg></span></button>
+        <button type="button" class="graph-close" id="graphClose" data-t-title="luk" data-t-aria="luk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="graph-sections" id="graphSections" role="group" data-t-aria="graf_sektioner"></div>
+      <div class="graph-body">
+        <canvas id="graphCanvas" role="img" data-t-aria="graf_beskrivelse"></canvas>
+        <p id="graphEmpty" class="graph-empty" data-t="graf_tom" hidden></p>
+        <div class="graph-info" id="graphInfo" role="status" hidden><div><strong id="graphTitle"></strong><small id="graphMeta"></small></div><button type="button" id="graphOpen" data-t="graf_aabn"></button></div>
+        <div class="graph-zoom">
+          <button type="button" id="graphIn" data-t-title="graf_ind" data-t-aria="graf_ind"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" id="graphOut" data-t-title="graf_ud" data-t-aria="graf_ud"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <button type="button" id="graphFit" data-t-title="graf_hele" data-t-aria="graf_hele"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
       </div>
     </div>
   </dialog>

@@ -113,6 +113,15 @@ En knap i menuens bjælke, mellem luppen og ⋯, åbner grafen i hele vinduet. E
 - Om grafen er åben, og hvor bred den er, huskes på enheden. Noterne ændres ikke.
 - Uden plads, på mobil og i andre visninger end noter er den skjult. Så åbner knappen grafen i hele vinduet.
 
+### Visning (godkendt 24.12.2026)
+- Knappen "Visning" åbner en lille menu og erstatter "To led" og "Uden links". Menuen bliver åben, mens man prøver sig frem, og lukker på Escape eller ved klik udenfor.
+- **Dybde** er en skyder fra 1 til 5 og starter på 1. Den tæller links i begge retninger og vises kun under "Om denne note".
+- **Pile** er slået til fra start. Pilen peger på den note, linket fører til. Linker to noter til hinanden, er der pil i begge ender. Langt ude skjules pilene.
+- **Noter, der mangler** er slået fra. Links til noter, der ikke findes, vises som en stiplet grå prik, én pr. titel. Åbner man den, spørger appen, om noten skal oprettes. Arkiverede noter mangler ikke.
+- **Noter uden links** er slået fra og vises kun under "Alle noter".
+- Valgene huskes på enheden. Noterne ændres ikke.
+- Fravalgt: ind- og udgående links hver for sig, links mellem naboer, nulstil, tags, vedhæftninger, grupper, søgefelt, kræfter og størrelser.
+
 ## Egne noter og Claudes viden
 Det, Claude lærer om brugeren, ligger i sin egen sektion, "Om mig". Navnet er det samme som mappen i Obsidian, så de passer sammen, når noterne flyttes i trin 5. Brugeren finder selv en endelig struktur senere.
 - Søgningen viser sektionen ud for hver note, og grafen kan slå sektionen fra.

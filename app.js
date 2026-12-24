@@ -782,7 +782,9 @@ async function followLink(a) {
   const ids = network().ids(target);
   if (ids.length > 1) { openLinkMenu({ mode: 'follow', ids, rect: a.getBoundingClientRect() }); return; }
   if (ids.length) { visitNote(ids[0]); return; }
-  const title = Net.lastPart(target).trim();
+  await createMissing(Net.lastPart(target).trim());
+}
+async function createMissing(title) {
   if (await ask(txt('note_mangler', { titel: title }), { okKey: 'opret' })) visitNote((await createLinked(title)).id);
 }
 
@@ -1825,7 +1827,9 @@ function clearHits() { window.CSS?.highlights?.delete('search-hit'); }
 let graph = null, graphWhole = null;
 let graphFrom = null;            // noten, grafen blev åbnet fra
 let graphNear = null;            // noten i midten, når kun dens naboer vises
-let graphDepth = 1, graphLonely = false;
+// Menuen Visning. Valgene huskes på enheden.
+const graphShow = { depth: 1, arrows: true, missing: false, lonely: false };
+try { Object.assign(graphShow, JSON.parse(localStorage.getItem('graphShow'))); } catch { /* ingen gemte valg */ }
 const graphOff = new Set();
 const GRAPH_COLORS = 5;          // derefter samme farver som ring, og så grå
 
@@ -1849,22 +1853,25 @@ const GRAPH_MIN = 360, NOTE_MIN = 480;
 let graphSide = localStorage.getItem('graphSide') === '1';
 let graphWidth = Number(localStorage.getItem('graphWidth')) || 460;
 let sideShown = false, sideNear = true, sideQueued = false;
-let graphDrawn = null;           // det, der er tegnet ved siden af noten nu
+let graphDrawn = null;           // det, der er tegnet nu
 const graphRoom = () => innerWidth - 260 - (view === 'notes' ? 280 : 0) - NOTE_MIN;
 const canSide = () => !!noteOnScreen() && graphRoom() >= GRAPH_MIN && notes.some((n) => n.id === currentId && inUse(n));
 
 function loadGraph() {
   graph ||= Graf.canvas($('graphCanvas'), {
-    styleOf: (n) => graphStyle.get(n.sectionId),
+    styleOf: (n) => (n.missing ? { color: graphStyle.get('').color, dash: true } : graphStyle.get(n.sectionId)),
     nameOf: (n) => n.title || txt('ny_note'),
     onSelect: renderGraphInfo,
-    onOpen: (n) => (sideShown ? visitNote(n.id) : openFromGraph(n.id)),
+    onOpen: openNode,
+    arrows: () => graphShow.arrows,
     direct: () => sideShown,
     calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
   const live = new Set(liveSections().map((s) => s.id));
   for (const id of graphOff) if (id && !live.has(id)) graphOff.delete(id);
-  graphWhole = Graf.graph(notes.filter(inUse).map((n) => ({ ...n, sectionId: live.has(n.sectionId) ? n.sectionId : '' })), network());
+  graphWhole = Graf.graph(notes.filter(inUse).map((n) => ({ ...n, sectionId: live.has(n.sectionId) ? n.sectionId : '' })), network(), {
+    missing: graphShow.missing ? (t) => { const title = Net.lastPart(t).trim(); return { key: Net.key(title), title }; } : null,
+  });
 }
 
 function openGraph(from) {
@@ -1873,10 +1880,12 @@ function openGraph(from) {
   closeLinkMenu();
   closeMenu();
   hideSide();
+  graphDrawn = null;
+  showGraphMenu(false);
   loadGraph();
   const at = graphWhole.nodes.findIndex((n) => n.id === from);
   graphFrom = at >= 0 ? from : null;
-  graphNear = at >= 0 && graphWhole.edges.some((e) => e.includes(at)) ? from : null;
+  graphNear = at >= 0 && graphWhole.edges.some(([a, b]) => a === at || b === at) ? from : null;
   dlg.append($('graphView'));
   dlg.showModal();
   renderGraph();
@@ -1919,7 +1928,8 @@ function layoutGraph() {
   const grip = $('graphGrip');
   grip.setAttribute('aria-valuenow', width); grip.setAttribute('aria-valuemin', GRAPH_MIN); grip.setAttribute('aria-valuemax', graphRoom());
   if (!sideShown) {
-    sideShown = true;
+    sideShown = true; graphDrawn = null;
+    showGraphMenu(false);
     $('graphPane').append($('graphView'));
     $('graphPane').hidden = false;
     $('graphNav').setAttribute('aria-pressed', 'true');
@@ -1940,14 +1950,15 @@ function renderGraph() {
   graphStyle = graphStyles();
   const mid = sideShown ? (graphWhole.nodes.some((n) => n.id === currentId) ? currentId : null) : graphNear || graphFrom;
   const center = sideShown ? (sideNear ? mid : null) : graphNear;
-  const linked = new Set(graphWhole.edges.flat());
+  const linked = new Set(graphWhole.edges.flatMap(([a, b]) => [a, b]));
   const count = new Map();
-  graphWhole.nodes.forEach((n, i) => { if (graphLonely || linked.has(i)) count.set(n.sectionId, (count.get(n.sectionId) || 0) + 1); });
+  graphWhole.nodes.forEach((n, i) => { if (!n.missing && (graphShow.lonely || linked.has(i))) count.set(n.sectionId, (count.get(n.sectionId) || 0) + 1); });
   const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
   pressed('graphAll', !center); pressed('graphNear', !!center);
-  pressed('graphDepth', graphDepth === 2); pressed('graphLonely', graphLonely);
-  $('graphDepth').hidden = !center;
-  $('graphLonely').hidden = !!center;
+  $('graphDepth').value = graphShow.depth; $('graphDepthNow').value = graphShow.depth;
+  $('graphArrows').checked = graphShow.arrows; $('graphMissing').checked = graphShow.missing; $('graphLonely').checked = graphShow.lonely;
+  $('graphDepthRow').hidden = !center;
+  $('graphLonelyRow').hidden = !!center;
   const swap = $('graphSwap');
   swap.hidden = !sideShown && !canSide();
   swap.title = txt(sideShown ? 'graf_stor' : 'graf_side');
@@ -1960,15 +1971,16 @@ function renderGraph() {
     b.append(dot, s.name);
     return b;
   }));
-  const shown = Graf.view(graphWhole, { center, depth: graphDepth, off: graphOff, lonely: graphLonely });
-  const alone = !!center && shown.nodes.length === 1 && !linked.has(graphWhole.nodes.findIndex((n) => n.id === center));
+  const shown = Graf.view(graphWhole, { center, depth: graphShow.depth, off: graphOff, lonely: graphShow.lonely });
+  const alone = !!center && shown.nodes.length === 1 && !network().links(center).length
+    && !linked.has(graphWhole.nodes.findIndex((n) => n.id === center));
   $('graphEmpty').hidden = shown.nodes.length > 0 && !alone;
   $('graphEmpty').textContent = txt(alone ? 'graf_ene' : 'graf_tom');
   $('graphEmpty').classList.toggle('low', alone);
-  // Ved siden af noten tegnes der om, mens man skriver. Er nettet det samme, bliver billedet stående.
-  if (sideShown && Graf.same(graphDrawn, shown)) graph.update(shown, mid);
+  // Der tegnes om, mens man skriver, og når et valg ændres. Er nettet det samme, bliver billedet stående.
+  if (Graf.same(graphDrawn, shown)) graph.update(shown, mid);
   else graph.show(shown, mid);
-  graphDrawn = sideShown ? shown : null;
+  graphDrawn = shown;
   renderGraphInfo(shown.nodes.find((n) => n.id === graph.state().selected) || null);
 }
 
@@ -1978,7 +1990,26 @@ function renderGraphInfo(node) {
   if (!node) return;
   $('graphTitle').textContent = node.title || txt('ny_note');
   const name = sections.find((s) => s.id === node.sectionId)?.name || txt('uden_sektion');
+  $('graphOpen').textContent = txt(node.missing ? 'opret' : 'graf_aabn');
+  if (node.missing) { $('graphMeta').textContent = txt('graf_findes_ikke'); return; }
   $('graphMeta').textContent = [name, txt.count('naevnt', network().mentions(node.id).length)].join(' · ');
+}
+
+function openNode(node) {
+  if (node.missing) { $('graphDialog').close(); createMissing(node.title); }
+  else if (sideShown) visitNote(node.id);
+  else openFromGraph(node.id);
+}
+
+function setGraphShow(change) {
+  Object.assign(graphShow, change);
+  localStorage.setItem('graphShow', JSON.stringify(graphShow));
+  if ('missing' in change) loadGraph();
+  renderGraph();
+}
+function showGraphMenu(on) {
+  $('graphMenu').hidden = !on;
+  $('graphShow').setAttribute('aria-expanded', String(on));
 }
 
 function openFromGraph(id) {
@@ -2730,8 +2761,22 @@ function wireEvents() {
   });
   $('graphAll').addEventListener('click', () => { if (sideShown) sideNear = false; else graphNear = null; renderGraph(); });
   $('graphNear').addEventListener('click', () => { if (sideShown) sideNear = true; else graphNear = graph.state().selected || graphFrom; renderGraph(); });
-  $('graphDepth').addEventListener('click', () => { graphDepth = graphDepth === 1 ? 2 : 1; renderGraph(); });
-  $('graphLonely').addEventListener('click', () => { graphLonely = !graphLonely; renderGraph(); });
+  $('graphShow').addEventListener('click', () => showGraphMenu($('graphMenu').hidden));
+  $('graphDepth').addEventListener('input', (e) => setGraphShow({ depth: Number(e.target.value) }));
+  $('graphArrows').addEventListener('change', (e) => { setGraphShow({ arrows: e.target.checked }); });
+  $('graphMissing').addEventListener('change', (e) => setGraphShow({ missing: e.target.checked }));
+  $('graphLonely').addEventListener('change', (e) => setGraphShow({ lonely: e.target.checked }));
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('graphMenu').hidden && !e.target.closest('#graphMenu, #graphShow')) showGraphMenu(false);
+  });
+  // Først menuen, så grafen: Escape må ikke lukke begge på én gang.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('graphMenu').hidden) return;
+    e.preventDefault();
+    const inside = $('graphMenu').contains(document.activeElement);
+    showGraphMenu(false);
+    if (inside) $('graphShow').focus();
+  });
   $('graphSections').addEventListener('click', (e) => {
     const b = e.target.closest('[data-section]');
     if (!b) return;
@@ -2741,7 +2786,7 @@ function wireEvents() {
   $('graphIn').addEventListener('click', () => graph.zoom(1.4));
   $('graphOut').addEventListener('click', () => graph.zoom(1 / 1.4));
   $('graphFit').addEventListener('click', () => graph.all());
-  $('graphOpen').addEventListener('click', () => openFromGraph(graph.state().selected));
+  $('graphOpen').addEventListener('click', () => openNode(graphDrawn.nodes.find((n) => n.id === graph.state().selected)));
   $('sectionName').addEventListener('change', () => renameSection(sectionFilter));
   $('sectionName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
   $('deleteSection').addEventListener('click', () => deleteSection(sectionFilter));

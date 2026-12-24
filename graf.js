@@ -4,18 +4,29 @@
   const radius = (mentions) => Math.min(18, 5 + 2.2 * Math.sqrt(mentions));
 
   // notes: noter uden slettede. net: oversigten fra Net.build. Arkiverede noter er ikke med.
-  function graph(notes, net) {
+  // En streg er [fra, til, begge veje]. missing(titel): { key, title }, når links til noter, der ikke
+  // findes, også skal være prikker.
+  function graph(notes, net, { missing = null } = {}) {
     const live = notes.filter((n) => !n.archivedAt);
     const at = new Map(live.map((n, i) => [n.id, i]));
     const nodes = live.map((n) => ({ id: n.id, title: net.title(n.id), sectionId: n.sectionId || '', mentions: 0 }));
-    const edges = [], seen = new Set();
+    const edges = [], seen = new Map(), gone = new Map();
     live.forEach((n, from) => {
-      const targets = new Set(net.links(n.id).flatMap((t) => net.ids(t)).map((id) => at.get(id)));
+      const targets = new Set(net.links(n.id).flatMap((t) => {
+        const found = net.ids(t);
+        if (found.length || !missing) return found.map((id) => at.get(id));
+        const { key, title } = missing(t);
+        if (!key) return [];
+        if (!gone.has(key)) gone.set(key, nodes.push({ id: `?${key}`, title, sectionId: '', mentions: 0, missing: true }) - 1);
+        return [gone.get(key)];
+      }));
       for (const to of targets) {
         if (to === undefined || to === from) continue;
         nodes[to].mentions++;
         const pair = from < to ? `${from} ${to}` : `${to} ${from}`;
-        if (!seen.has(pair)) { seen.add(pair); edges.push([from, to]); }
+        const edge = seen.get(pair);
+        if (edge) edge[2] = true;
+        else { seen.set(pair, [from, to, false]); edges.push(seen.get(pair)); }
       }
     });
     return { nodes, edges };
@@ -24,7 +35,7 @@
   // Samme noter og streger? Så kan billedet blive stående, selv om en titel er ny.
   const same = (a, b) => !!a && a.nodes.length === b.nodes.length && a.edges.length === b.edges.length
     && a.nodes.every((n, i) => n.id === b.nodes[i].id)
-    && a.edges.every(([x, y], i) => x === b.edges[i][0] && y === b.edges[i][1]);
+    && a.edges.every((e, i) => e.every((v, k) => v === b.edges[i][k]));
 
   function neighbours({ nodes, edges }) {
     const out = nodes.map(() => []);
@@ -47,7 +58,7 @@
     }
     const to = new Map();
     const nodes = g.nodes.filter((_, i) => keep[i] && to.set(i, to.size));
-    return { nodes, edges: g.edges.filter(([a, b]) => keep[a] && keep[b]).map(([a, b]) => [to.get(a), to.get(b)]) };
+    return { nodes, edges: g.edges.filter(([a, b]) => keep[a] && keep[b]).map(([a, b, both]) => [to.get(a), to.get(b), both]) };
   }
 
   /* Placering: prikker skubber til hinanden, streger trækker sammen, og alt trækkes let mod midten.
@@ -136,10 +147,10 @@
     return best;
   }
 
-  /* Tegningen. styleOf(node): { color, ring }. onSelect(node | null), onOpen(node).
+  /* Tegningen. styleOf(node): { color, ring, dash }. arrows(): vis pile. onSelect(node | null), onOpen(node).
    * direct(): true, når ét klik skal åbne noten med det samme. calm(): true, når
    * enheden har slået "reducer bevægelse" til. */
-  function canvas(el, { styleOf, nameOf, onSelect, onOpen, calm, direct = () => false }) {
+  function canvas(el, { styleOf, nameOf, onSelect, onOpen, calm, direct = () => false, arrows = () => false }) {
     const ctx = el.getContext('2d');
     let s = place({ nodes: [], edges: [] }), cam = { k: 1, x: 0, y: 0 }, w = 0, h = 0;
     let center = null, selected = null, hover = -1, follow = true, frame = 0, dirty = false, still = true, look = {}, widths = new Map();
@@ -201,14 +212,37 @@
       const mine = (a, b) => a === focus || b === focus;
       lines((a, b) => !mine(a, b), look.line, 1, lit ? 0.2 : 0.55);
       if (lit) lines(mine, look.brown, 1.5, 1);
+      // Pilen peger på den note, linket fører til, og står ved kanten af prikken. Langt ude er der ikke plads.
+      const low = new Map(); // hvor langt ned en pil når under prikken, så titlen kan stå lige under den
+      const heads = (test, color, alpha) => {
+        ctx.beginPath();
+        const head = (a, b) => {
+          const dx = X(b) - X(a), dy = Y(b) - Y(a), d = Math.hypot(dx, dy), long = 8;
+          const gap = size(b) + (s.nodes[b].id === selected || s.nodes[b].id === center ? 6.5 : 3);
+          if (d < gap + size(a) + long + 4) return;
+          const ux = dx / d, uy = dy / d, x = X(b) - ux * gap, y = Y(b) - uy * gap;
+          low.set(b, Math.max(low.get(b) || 0, 3.5 * Math.abs(ux) - uy * (gap + long)));
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - ux * long - uy * 3.5, y - uy * long + ux * 3.5);
+          ctx.lineTo(x - ux * long + uy * 3.5, y - uy * long - ux * 3.5);
+          ctx.closePath();
+        };
+        for (const [a, b, both] of s.edges) if (test(a, b)) { head(a, b); if (both) head(b, a); }
+        ctx.fillStyle = color; ctx.globalAlpha = alpha; ctx.fill();
+      };
+      if (arrows() && cam.k > 0.4) {
+        heads((a, b) => !mine(a, b), look.line, lit ? 0.3 : 1);
+        if (lit) heads(mine, look.brown, 1);
+      }
       const seen = (i, m = 40) => X(i) > -m && X(i) < w + m && Y(i) > -m && Y(i) < h + m;
       for (let i = 0; i < n; i++) {
         if (!seen(i)) continue;
-        const { color, ring } = styleOf(s.nodes[i]), r = size(i);
+        const { color, ring, dash } = styleOf(s.nodes[i]), r = size(i);
         ctx.globalAlpha = lit && !lit.has(i) ? 0.25 : 1;
         ctx.beginPath(); ctx.arc(X(i), Y(i), r + 1.5, 0, 7); ctx.fillStyle = look.surface; ctx.fill();
         ctx.beginPath(); ctx.arc(X(i), Y(i), ring ? Math.max(1, r - 1.25) : r, 0, 7);
-        if (ring) { ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke(); } else { ctx.fillStyle = color; ctx.fill(); }
+        if (dash) { ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2.5]); ctx.stroke(); ctx.setLineDash([]); }
+        else if (ring) { ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke(); } else { ctx.fillStyle = color; ctx.fill(); }
         if (s.nodes[i].id === selected || s.nodes[i].id === center) {
           ctx.beginPath(); ctx.arc(X(i), Y(i), r + 4, 0, 7); ctx.strokeStyle = look.brown; ctx.lineWidth = 2; ctx.stroke();
         }
@@ -227,7 +261,7 @@
         const strong = first(i) > 1, text = label(i), key = `${strong} ${text}`;
         ctx.font = `${strong ? 600 : 400} 13px ${look.font}`;
         if (!widths.has(key)) widths.set(key, ctx.measureText(text).width);
-        const half = widths.get(key) / 2 + 3, y = Y(i) + size(i) + 5;
+        const half = widths.get(key) / 2 + 3, y = Y(i) + Math.max(size(i) + 5, (low.get(i) || 0) + 3);
         const x = strong ? Math.min(w - half, Math.max(half, X(i))) : X(i);
         const box = [x - half, y - 1, x + half, y + 16];
         if (!strong && (taken.some(covers(box)) || dots.some(covers(box)))) continue;

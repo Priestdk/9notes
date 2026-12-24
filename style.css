@@ -596,15 +596,16 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .mentions { position: relative; }
 .mentions button.mentions-graph { position: absolute; top: 6px; right: 0; width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--ink-muted); }
 .graph-dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--surface); color: var(--ink); overflow: hidden; }
-.graph-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.graph-view { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .graph-pane { position: relative; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); container-type: inline-size; }
 .graph-pane .graph-head { gap: var(--space-2); padding: 6px var(--space-2) 6px 12px; }
 .graph-pane .graph-head .pane-title { display: none; }
 .graph-pane .graph-opt { padding: 6px 10px; }
-/* Smalt panel: knappen under valget i stedet for ved siden af. */
-@container (max-width: 439px) {
-  .graph-head { flex-wrap: wrap; }
-  .graph-opt { order: 1; }
+/* Smalt panel: Visning er kun et ikon, så alt står på én linje. */
+@container (max-width: 459px) {
+  .graph-pane .graph-head { gap: 4px; }
+  .graph-head .tabs button { padding-left: 9px; padding-right: 9px; }
+  .graph-opt span { display: none; }
 }
 .graph-grip { position: absolute; left: -5px; top: 0; bottom: 0; z-index: 2; width: 10px; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; outline: none; }
 .graph-grip::after { content: ''; width: 5px; height: 44px; border-radius: 3px; background: var(--secondary-grey); }
@@ -617,7 +618,16 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .graph-head .tabs button:focus-visible { outline-offset: -4px; outline-color: currentColor; }
 .graph-head .tabs button:disabled { opacity: .45; cursor: default; }
 .graph-opt { padding: 6px 12px; border: 1px solid var(--secondary-grey); border-radius: var(--radius-md); background: none; color: var(--secondary-brown-dark); }
-.graph-opt[aria-pressed="true"] { border-color: var(--secondary-brown); background: var(--surface); box-shadow: inset 0 0 0 1px var(--secondary-brown); }
+.graph-opt { display: inline-flex; align-items: center; gap: 6px; }
+.graph-menu { position: absolute; z-index: 3; top: 58px; right: var(--space-2); width: min(280px, calc(100% - 16px)); padding: var(--space-2) 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }
+.graph-menu label { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 var(--space-4); cursor: pointer; }
+.graph-menu label > span { flex: 1; }
+.graph-menu input { margin: 0; accent-color: var(--secondary-brown); cursor: pointer; }
+.graph-menu input[type="checkbox"] { flex: none; width: 17px; height: 17px; }
+.graph-menu input[type="range"] { flex: none; width: 130px; }
+.graph-menu output { flex: none; width: 1ch; text-align: right; font-weight: 600; }
+.graph-menu input:focus-visible { outline: 2px solid var(--secondary-grey); outline-offset: 2px; }
+.graph-opt[aria-expanded="true"] { border-color: var(--secondary-brown); background: var(--surface); box-shadow: inset 0 0 0 1px var(--secondary-brown); }
 .graph-swap { margin-left: auto; }
 .graph-swap[hidden] + .graph-close { margin-left: auto; }
 .graph-swap span { line-height: 0; }
@@ -651,6 +661,7 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
   .graph-head .tabs { order: 2; }
   .graph-opt { order: 3; margin-left: auto; }
   .graph-head .tabs button, .graph-opt, .graph-sections button { min-height: 40px; }
+  .graph-menu { top: 104px; }
   .graph-info { left: var(--space-2); bottom: var(--space-2); max-width: calc(100% - 64px); }
   .graph-zoom { right: var(--space-2); bottom: var(--space-2); }
 }

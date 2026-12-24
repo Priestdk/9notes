@@ -179,11 +179,16 @@
           <button type="button" id="graphAll" data-t="graf_alle"></button>
           <button type="button" id="graphNear" data-t="graf_note"></button>
         </div>
-        <button type="button" class="graph-opt" id="graphDepth" data-t="graf_to_led" data-t-title="graf_to_led_tip"></button>
-        <button type="button" class="graph-opt" id="graphLonely" data-t="graf_uden_links"></button>
+        <button type="button" class="graph-opt" id="graphShow" data-t-title="graf_visning" data-t-aria="graf_visning" aria-expanded="false" aria-controls="graphMenu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg><span data-t="graf_visning"></span></button>
         <button type="button" class="graph-swap" id="graphSwap"><span class="to-full"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></span><span class="to-side"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM14 5v14"/></svg></span></button>
         <button type="button" class="graph-close" id="graphClose" data-t-title="luk" data-t-aria="luk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </header>
+      <div class="graph-menu" id="graphMenu" role="group" data-t-aria="graf_visning" hidden>
+        <label id="graphDepthRow"><span data-t="graf_dybde" data-t-title="graf_dybde_tip"></span><input type="range" id="graphDepth" min="1" max="5" step="1"><output id="graphDepthNow" for="graphDepth"></output></label>
+        <label><span data-t="graf_pile"></span><input type="checkbox" id="graphArrows"></label>
+        <label><span data-t="graf_mangler"></span><input type="checkbox" id="graphMissing"></label>
+        <label id="graphLonelyRow"><span data-t="graf_uden_links"></span><input type="checkbox" id="graphLonely"></label>
+      </div>
       <div class="graph-sections" id="graphSections" role="group" data-t-aria="graf_sektioner"></div>
       <div class="graph-body">
         <canvas id="graphCanvas" role="img" data-t-aria="graf_beskrivelse"></canvas>

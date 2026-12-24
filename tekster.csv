@@ -303,9 +303,13 @@ graf_vis;Knap ved Nævnt i under en note;Vis i grafen;Show in the graph
 graf_vis_hvad;Valget øverst i grafen (skærmlæser);Vis;Show
 graf_alle;Valg øverst i grafen;Alle noter;All notes
 graf_note;Valg øverst i grafen: den valgte note og dens naboer;Om denne note;Around this note
-graf_to_led;Knap øverst i grafen;To led;Two steps
-graf_to_led_tip;Knappen To led (værktøjstip);Vis også naboernes naboer;Also show the neighbours' neighbours
-graf_uden_links;Knap øverst i grafen;Uden links;Without links
+graf_visning;Knap øverst i grafen, åbner en lille menu;Visning;View
+graf_dybde;I menuen Visning i grafen;Dybde;Depth
+graf_dybde_tip;Ordet Dybde (værktøjstip);Hvor mange links væk noterne må være;How many links away the notes may be
+graf_pile;I menuen Visning i grafen;Pile;Arrows
+graf_mangler;I menuen Visning i grafen: links til noter, der ikke findes;Noter, der mangler;Missing notes
+graf_uden_links;I menuen Visning i grafen;Noter uden links;Notes without links
+graf_findes_ikke;Under titlen på en prik, hvor noten ikke findes;Noten findes ikke endnu;This note does not exist yet
 graf_sektioner;Rækken med sektioner i grafen (skærmlæser);Sektioner;Sections
 graf_beskrivelse;Selve grafen (skærmlæser);Kort over noter og linkene mellem dem. De samme links står under Nævnt i i hver note.;Map of notes and the links between them. The same links are listed under each note.
 graf_tom;Når grafen er tom;Her er ingen noter at vise. Noter kommer med, når de linker til hinanden. Skriv [[ i en note for at lave et link.;There are no notes to show here. Notes appear when they link to each other. Type [[ in a note to make a link.

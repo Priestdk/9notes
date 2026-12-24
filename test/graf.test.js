@@ -107,3 +107,29 @@ test('samme noter og streger kan tegnes videre; nye noter eller links kræver en
   assert.ok(!Graf.same(a, make(four.map((n) => (n.id === 'd' ? N('d', 'D', '[[A]]') : n)))));
   assert.ok(!Graf.same(null, a));
 });
+
+test('en streg ved, hvilken vej linket går, og om det går begge veje', () => {
+  const way = (g) => g.edges.map(([a, b, both]) => `${g.nodes[a].id}${both ? '<>' : '>'}${g.nodes[b].id}`).sort();
+  const g = make(four);
+  assert.deepStrictEqual(way(g), ['a<>b', 'b>c', 'e>c']);
+  assert.deepStrictEqual(way(Graf.view(g, { center: 'c', depth: 1 })), ['b>c', 'e>c']);
+  // Går linket pludselig begge veje, skal der tegnes om.
+  assert.ok(!Graf.same(g, make(four.map((n) => (n.id === 'c' ? N('c', 'C', '[[E]] [[C]] [[Findes ikke]] [[Gammel]]', {}) : n)))));
+});
+
+test('dybden kan være op til fem led', () => {
+  const row = make(Array.from({ length: 8 }, (_, i) => N(`n${i}`, `T${i}`, i < 7 ? `[[T${i + 1}]]` : '')));
+  for (const depth of [1, 2, 3, 4, 5]) assert.strictEqual(Graf.view(row, { center: 'n0', depth }).nodes.length, depth + 1);
+});
+
+test('noter, der mangler, kan vises som én prik pr. titel', () => {
+  const notes = [N('a', 'A', '[[Findes ikke]] [[B]]'), N('b', 'B', '[[findes  IKKE|her]]'), N('g', 'Gammel', '', { archivedAt: 5 }), N('c', 'C', '[[Gammel]]')];
+  const net = Net.build(notes, { titleOf: Md.title });
+  const missing = (t) => ({ key: Net.key(t), title: t });
+  assert.deepStrictEqual(ids(Graf.graph(notes, net)), ['a', 'b', 'c']);
+  const g = Graf.graph(notes, net, { missing }), gone = g.nodes.filter((n) => n.missing);
+  assert.strictEqual(gone.length, 1); // den arkiverede mangler ikke
+  assert.strictEqual(gone[0].title, 'Findes ikke');
+  assert.strictEqual(gone[0].mentions, 2);
+  assert.strictEqual(g.edges.length, 3);
+});

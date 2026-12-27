@@ -156,11 +156,15 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .sync-status.signed-out::before { display: none; }
 .sync-status:hover { background: var(--line); color: var(--ink); }
 .sync-status:not([hidden]) + .company-logo { margin-top: 0; padding-top: var(--space-2); }
+.new-buttons { display: flex; gap: var(--space-2); margin-bottom: 14px; }
 .new-note {
-  width: 100%; padding: var(--space-2); margin-bottom: 14px;
+  flex: 1 1 0; min-width: 0; padding: var(--space-2) var(--space-1); white-space: nowrap;
   background: var(--secondary-brown); color: var(--on-brown); border: 0; border-radius: var(--radius-md);
 }
 .new-note:hover { background: var(--secondary-brown-dark); }
+/* Sekundær: samme højde som Ny note, så stregen er lagt indad. */
+.new-task { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--secondary-grey-light); }
+.new-task:hover { background: var(--line); }
 .nav-item {
   display: flex; justify-content: space-between; width: 100%;
   padding: 7px var(--space-2); border: 0; border-radius: var(--radius-md); background: none; text-align: left;
@@ -445,7 +449,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 /* Mobil: rund "Ny note"-knap nederst til højre på startskærmen og notelisten. */
 .fab { display: none; }
 @media (max-width: 700px) {
-  .new-note, #newNoteMobile { display: none; }
+  .new-buttons, #newNoteMobile { display: none; }
   body[data-screen="menu"] .fab, body[data-screen="list"] .fab {
     display: flex; align-items: center; justify-content: center;
     position: fixed; right: var(--space-4); bottom: calc(var(--space-6) + env(safe-area-inset-bottom)); z-index: 5;
@@ -454,6 +458,15 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
     box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
   }
   .fab:active { background: var(--secondary-brown-dark); }
+  /* Så den sidste række kan rulles fri af de to knapper. */
+  .side-scroll { padding-bottom: 96px; }
+  #noteList { padding-bottom: 152px; }
+  /* Ny opgave: mindre og lys, midt over Ny note. */
+  body[data-screen] .fab-task {
+    right: calc(var(--space-4) + 4px); bottom: calc(var(--space-6) + 68px + env(safe-area-inset-bottom));
+    width: 48px; height: 48px; background: var(--secondary-brown-light); color: var(--secondary-brown-dark);
+  }
+  body[data-screen] .fab-task:active { background: var(--line); }
 }
 
 /* Mobil: formateringslinjen står nederst (over tastaturet) og kun mens man skriver. */
@@ -521,6 +534,13 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   width: 100%; margin-bottom: var(--space-4); padding: var(--space-2) 10px; font: inherit; font-size: 16px;
   color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
 }
+/* Ny opgave */
+.quick-list { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
+.quick-list select {
+  flex: 1; min-width: 0; min-height: 40px; padding: 0 var(--space-2); font: inherit; font-size: 16px; text-overflow: ellipsis;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); cursor: pointer;
+}
+.quick-list select:focus-visible { outline: 2px solid var(--secondary-grey); outline-offset: 1px; }
 .ask-input:focus { outline: 2px solid var(--secondary-brown); outline-offset: -1px; }
 .ask-buttons { display: flex; flex-direction: row-reverse; justify-content: flex-start; gap: var(--space-2); }
 .ask-buttons button {

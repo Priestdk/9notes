@@ -36,7 +36,10 @@
         <button class="sync-status" id="syncStatus" hidden></button>
       </div>
     </div>
-    <button class="new-note" id="newNote" data-t="ny_note_knap"></button>
+    <div class="new-buttons">
+      <button class="new-note" id="newNote" data-t="ny_note_knap"></button>
+      <button class="new-note new-task" id="newTask" data-t="ny_opgave_knap" data-t-title="ny_opgave_tip"></button>
+    </div>
     <nav class="side-scroll">
       <div class="nav-heading" data-t="opgavelister"></div>
       <div id="listNav"></div>
@@ -226,6 +229,19 @@
     </form>
   </dialog>
 
+  <!-- Ny opgave uden at forlade siden -->
+  <dialog id="taskDialog" class="ask-dialog" data-t-aria="ny_opgave">
+    <form method="dialog">
+      <h2 class="remind-title" data-t="ny_opgave"></h2>
+      <input id="quickTask" class="ask-input" data-t-placeholder="skriv_opgaven" data-t-aria="skriv_opgaven" autocomplete="off" enterkeyhint="done">
+      <label class="quick-list"><span data-t="liste"></span><select id="quickList"></select></label>
+      <div class="ask-buttons">
+        <button value="ok" class="ask-ok" data-t="tilfoej"></button>
+        <button value="cancel" data-t="annuller"></button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Vælger til påmindelser: hurtige valg, kalender og tidspunkter (bygges i app.js) -->
   <dialog id="remindDialog" class="ask-dialog remind-dialog" data-t-aria="paamindelse">
     <form method="dialog">
@@ -376,6 +392,7 @@
   </dialog>
 
   <!-- Mobil: rund knap til ny note nederst til højre -->
+  <button class="fab fab-task" id="fabTask" data-t-aria="ny_opgave" data-t-title="ny_opgave"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/><path d="m9 11 3 3 8-8.5"/></svg></button>
   <button class="fab" id="fab" data-t-aria="ny_note" data-t-title="ny_note"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
 
   <script src="sprog.js"></script>

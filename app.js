@@ -296,6 +296,55 @@ async function createList() {
   await save('lists', list);
 }
 
+/* Ny opgave fra knappen eller ⌃⌥O: et lille felt, så man bliver, hvor man er. */
+const defaultList = () =>
+  liveLists().find((l) => txt.all('standardliste').includes(l.name)) || liveLists()[0];
+
+let quickCaret = null; // markøren i noten, så man kan skrive videre samme sted bagefter
+
+function openTaskDialog() {
+  if (document.querySelector('dialog[open]')) return;
+  const sel = getSelection();
+  quickCaret = document.activeElement === editor && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  const live = liveLists();
+  const chosen = (view === 'tasks' && live.find((l) => l.id === currentListId)) || defaultList();
+  // Er der ingen lister, oprettes "Opgaver" først, når opgaven gemmes.
+  $('quickList').replaceChildren(...(live.length ? live : [{ id: '', name: txt('standardliste') }])
+    .map((l) => new Option(l.name, l.id, false, l === chosen)));
+  $('quickTask').value = '';
+  $('taskDialog').returnValue = '';
+  $('taskDialog').showModal();
+  $('quickTask').focus();
+}
+
+async function addQuickTask() {
+  if (quickCaret && editor.contains(quickCaret.startContainer) && editor.contains(quickCaret.endContainer)) {
+    editor.focus();
+    getSelection().removeAllRanges();
+    getSelection().addRange(quickCaret);
+  }
+  quickCaret = null;
+  const text = $('quickTask').value.trim();
+  if ($('taskDialog').returnValue !== 'ok' || !text) return;
+  // Listen kan være slettet på en anden enhed, mens feltet var åbent.
+  let list = liveLists().find((l) => l.id === $('quickList').value) || defaultList();
+  if (!list) {
+    list = newRecord({ name: txt('standardliste') });
+    lists.push(list);
+    await save('lists', list);
+    currentListId = list.id;
+  }
+  await addTask(text, list.id);
+  showInfo(txt('tilfoejet_til', { navn: list.name }));
+}
+
+async function addTask(text, listId) {
+  const t = newRecord({ text, done: false, listId });
+  tasks.push(t);
+  await save('tasks', t);
+  if (view === 'tasks') renderTasks(); else renderLists();
+}
+
 async function renameList() {
   const list = lists.find((l) => l.id === currentListId);
   const name = $('listName').value.trim();
@@ -2674,6 +2723,11 @@ function wireEvents() {
   // mousedown + preventDefault: knappen tager ikke fokus fra editoren.
   $('newNote').addEventListener('mousedown', (e) => e.preventDefault());
   $('newNote').addEventListener('click', createNote);
+  for (const id of ['newTask', 'fabTask']) {
+    $(id).addEventListener('mousedown', (e) => e.preventDefault());
+    $(id).addEventListener('click', openTaskDialog);
+  }
+  $('taskDialog').addEventListener('close', addQuickTask);
   $('deleteNote').innerHTML = TRASH;
   initReminderPicker();
   $('deleteNote').addEventListener('click', deleteNote);
@@ -2906,7 +2960,7 @@ function wireEvents() {
     fit();
   }
 
-  // Genveje: ⌘K og ⇧⌘F søgning, ⌘⌥0 normal, ⌘⌥1–4 overskrifter, ⌃⌥N ny note, ⌃⌥T seneste opgaveliste.
+  // Genveje: ⌘K og ⇧⌘F søgning, ⌘⌥0 normal, ⌘⌥1–4 overskrifter, ⌃⌥N ny note, ⌃⌥O ny opgave, ⌃⌥T seneste opgaveliste.
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.altKey && /^Digit[0-4]$/.test(e.code) && document.activeElement === editor) {
@@ -2918,6 +2972,8 @@ function wireEvents() {
       if (!other) { e.preventDefault(); openSearch(); }
     } else if (e.ctrlKey && e.altKey && e.code === 'KeyN') {
       e.preventDefault(); createNote();
+    } else if (e.ctrlKey && e.altKey && e.code === 'KeyO') {
+      e.preventDefault(); openTaskDialog();
     } else if (e.ctrlKey && e.altKey && e.code === 'KeyT') {
       e.preventDefault(); if (currentListId) setView('tasks');
     }
@@ -2927,11 +2983,8 @@ function wireEvents() {
     e.preventDefault();
     const text = $('taskInput').value.trim();
     if (!text || !currentListId) return;
-    const t = newRecord({ text, done: false, listId: currentListId });
-    tasks.push(t);
     $('taskInput').value = '';
-    await save('tasks', t);
-    renderTasks();
+    await addTask(text, currentListId);
   });
 
   $('clearDone').addEventListener('click', clearDone);

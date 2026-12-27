@@ -10,6 +10,13 @@ arkiv;⋯-menuen og fane;Arkiv;Archive
 papirkurv;⋯-menuen og fane;Papirkurv;Trash
 ny_note_knap;Knap i sidepanelet;+ Ny note;+ New note
 ny_note;Knap (skærmlæser) og titel på en tom note;Ny note;New note
+ny_opgave_knap;Knap i sidepanelet;+ Ny opgave;+ New task
+ny_opgave;Titel på feltet til en ny opgave og knap (skærmlæser);Ny opgave;New task
+ny_opgave_tip;Knappen Ny opgave (værktøjstip);Ny opgave (⌃⌥O);New task (⌃⌥O)
+skriv_opgaven;I feltet til en ny opgave;Skriv opgaven…;Write the task…
+liste;Foran valget af liste til en ny opgave;Liste;List
+tilfoej;Knap ved en ny opgave;Tilføj;Add
+tilfoejet_til;Besked efter en ny opgave. {navn} er listens navn;Tilføjet til {navn};Added to {navn}
 opgavelister;Overskrift i menuen og papirkurven;Opgavelister;Task lists
 ny_liste_knap;Knap i menuen;+ Ny liste;+ New list
 ny_liste;Navn på en ny opgaveliste;Ny liste;New list

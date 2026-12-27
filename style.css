@@ -157,14 +157,14 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .sync-status:hover { background: var(--line); color: var(--ink); }
 .sync-status:not([hidden]) + .company-logo { margin-top: 0; padding-top: var(--space-2); }
 .new-buttons { display: flex; gap: var(--space-2); margin-bottom: 14px; }
-.new-note {
+.new-btn {
   flex: 1 1 0; min-width: 0; padding: var(--space-2) var(--space-1); white-space: nowrap;
   background: var(--secondary-brown); color: var(--on-brown); border: 0; border-radius: var(--radius-md);
 }
-.new-note:hover { background: var(--secondary-brown-dark); }
-/* Sekundær: samme højde som Ny note, så stregen er lagt indad. */
-.new-task { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--secondary-grey-light); }
-.new-task:hover { background: var(--line); }
+.new-btn:hover { background: var(--secondary-brown-dark); }
+/* Sekundær: samme højde som Ny opgave, så stregen er lagt indad. */
+.new-btn-light { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--secondary-grey-light); }
+.new-btn-light:hover { background: var(--line); }
 .nav-item {
   display: flex; justify-content: space-between; width: 100%;
   padding: 7px var(--space-2); border: 0; border-radius: var(--radius-md); background: none; text-align: left;
@@ -457,24 +457,26 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
 .fab { display: none; }
 @media (max-width: 700px) {
   .new-buttons, #newNoteMobile { display: none; }
+  /* Én delt knap hen over footerens streg: Ny note til venstre, Ny opgave (den mørke) yderst til højre.
+     Halvdelene er lige store og deler den midterste kant. Kant i stedet for skygge. */
   body[data-screen="menu"] .fab, body[data-screen="list"] .fab {
     display: flex; align-items: center; justify-content: center;
     position: fixed; right: var(--space-4); bottom: calc(var(--space-6) + env(safe-area-inset-bottom)); z-index: 5;
-    width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
-    background: var(--secondary-brown); color: var(--on-brown);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+    width: 64px; height: 56px; padding: 0; border: 1px solid var(--secondary-brown);
   }
-  .fab:active { background: var(--secondary-brown-dark); }
-  /* Så den sidste række kan rulles fri af de to knapper. */
-  .side-scroll { padding-bottom: 96px; }
-  #noteList { padding-bottom: 152px; }
-  /* Ny opgave: mindre og lys, midt over Ny note. Kant i stedet for skygge, som ses for tydeligt om en lys knap. */
-  body[data-screen] .fab-task {
-    right: calc(var(--space-4) + 4px); bottom: calc(var(--space-6) + 68px + env(safe-area-inset-bottom));
-    width: 48px; height: 48px; background: var(--secondary-brown-light); color: var(--secondary-brown-dark);
-    border: 1px solid var(--secondary-brown); box-shadow: none;
+  .fab-task { border-radius: 0 28px 28px 0; background: var(--secondary-brown); color: var(--on-brown); }
+  .fab-task:active { background: var(--secondary-brown-dark); }
+  body[data-screen] .fab-note {
+    right: calc(var(--space-4) + 63px); border-radius: 28px 0 0 28px;
+    background: var(--secondary-brown-light); color: var(--secondary-brown-dark);
   }
-  body[data-screen] .fab-task:active { background: var(--line); }
+  body[data-screen] .fab-note:active { background: var(--line); }
+  /* Korte beskeder står over knappen, så de ikke dækker den. */
+  body[data-screen="menu"] .update-banner, body[data-screen="list"] .update-banner {
+    bottom: calc(var(--space-6) + 68px + env(safe-area-inset-bottom));
+  }
+  /* Så den sidste række kan rulles fri af knappen. */
+  .side-scroll, #noteList { padding-bottom: 96px; }
 }
 
 /* Mobil: formateringslinjen står nederst (over tastaturet) og kun mens man skriver. */

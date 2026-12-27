@@ -468,10 +468,11 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   /* Så den sidste række kan rulles fri af de to knapper. */
   .side-scroll { padding-bottom: 96px; }
   #noteList { padding-bottom: 152px; }
-  /* Ny opgave: mindre og lys, midt over Ny note. */
+  /* Ny opgave: mindre og lys, midt over Ny note. Kant i stedet for skygge, som ses for tydeligt om en lys knap. */
   body[data-screen] .fab-task {
     right: calc(var(--space-4) + 4px); bottom: calc(var(--space-6) + 68px + env(safe-area-inset-bottom));
     width: 48px; height: 48px; background: var(--secondary-brown-light); color: var(--secondary-brown-dark);
+    border: 1px solid var(--secondary-brown); box-shadow: none;
   }
   body[data-screen] .fab-task:active { background: var(--line); }
 }

@@ -250,7 +250,7 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 .toolbar .spacer { flex: 1; }
 .format-bar { flex: 0 1 auto; min-width: 0; }
 .format-bar, .table-tools { display: flex; gap: var(--space-1); align-items: center; flex-wrap: wrap; }
-.table-tools[hidden] { display: none; }
+.table-tools[hidden], .format-menu[hidden], #formatMore[hidden] { display: none; }
 .table-tools { padding-left: var(--space-2); margin-left: var(--space-1); border-left: 1px solid var(--line); }
 .format-bar button { display: inline-flex; align-items: center; min-height: 30px; }
 .toolbar .danger, .format-bar .danger { color: var(--danger); }
@@ -527,7 +527,32 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .more-menu { top: 46px; right: var(--space-2); }
   .pane-header, .toolbar { min-height: 54px; flex: none; padding-top: 0; padding-bottom: 0; align-items: center; }
   .note-list-header { display: flex; color: var(--secondary-brown-dark); }
-  body.graph-side .toolbar { padding-top: 6px; padding-bottom: 6px; } /* knapperne kan fylde to linjer */
+  /* Altid én linje: det, der ikke er plads til, ligger i menuen bag "…" (fitFormatBar i app.js). */
+  .toolbar { position: relative; }
+  .toolbar > button, .format-bar > *, .table-tools > * { flex: none; }
+  .format-bar, .table-tools { flex-wrap: nowrap; }
+  #formatMore:not([hidden]) { display: inline-flex; align-items: center; min-height: 30px; }
+  #formatMore[aria-expanded="true"] { background: var(--surface); }
+  .format-menu {
+    position: absolute; z-index: 20; top: 46px; right: var(--space-2); width: 240px; max-height: calc(100vh - 62px); overflow-y: auto;
+    padding: var(--space-1); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .14); font-size: 14px; font-weight: 500;
+  }
+  .format-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 12px; text-align: left; }
+  .format-menu button:hover { background: var(--line); }
+  .format-menu button.on { background: var(--secondary-brown-light); }
+  .format-menu button::after { content: attr(title); }
+  .format-menu button > * { flex: none; width: 20px; text-align: center; }
+  .format-menu .table-tools:not([hidden]) { display: block; margin: var(--space-1) 0 0; padding: var(--space-1) 0 0; border: 0; border-top: 1px solid var(--line); }
+  .format-menu .table-tools button { padding-left: 32px; font-size: 0; }
+  .format-menu select { width: calc(100% - 16px); min-height: 36px; margin: var(--space-1) var(--space-2); }
+  .format-menu .table-tools button::after { font-size: 14px; }
+}
+
+/* Det smalleste vindue på computer, hvor menu, noteliste og note stadig står ved siden af hinanden */
+@media (min-width: 701px) and (max-width: 730px) {
+  .toolbar { gap: 0; padding-left: var(--space-1); padding-right: var(--space-1); }
+  .toolbar > button { padding-left: 6px; padding-right: 6px; }
 }
 
 /* Spørgeboks (erstatter browserens prompt/confirm/alert) */

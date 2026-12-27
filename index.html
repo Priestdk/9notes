@@ -81,8 +81,8 @@
         <button data-cmd="bold" data-t-title="fed_tip"><b data-t="fed"></b></button>
         <button data-cmd="italic" data-t-title="kursiv_tip"><i data-t="kursiv"></i></button>
         <button data-cmd="underline" data-t-title="understreget_tip"><u data-t="understreget"></u></button>
-        <button data-cmd="insertUnorderedList" data-t-title="punktliste_tip" data-t="punktliste"></button>
-        <button data-cmd="insertOrderedList" data-t-title="nummerliste_tip" data-t="nummerliste"></button>
+        <button data-cmd="insertUnorderedList" data-t-title="punktliste_tip" data-t-aria="punktliste_tip"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/></svg></button>
+        <button data-cmd="insertOrderedList" data-t-title="nummerliste_tip" data-t-aria="nummerliste_tip"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 6h10M11 12h10M11 18h10"/><path d="M3.5 5 5 4v6M3.5 10h3M3.5 15c.6-1.2 3-1.1 3 .3 0 1.2-3 2.2-3 3.7h3" stroke-width="1.6"/></svg></button>
         <button id="outdent" data-t-title="ryk_ud_tip" data-t-aria="ryk_ud"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M7 8l-4 4 4 4"/></svg></button>
         <button id="indent" data-t-title="ryk_ind_tip" data-t-aria="ryk_ind"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 6H11M21 12h-8M21 18H11M3 8l4 4-4 4"/></svg></button>
         <button id="insertLink" data-t-title="link_tip" data-t-aria="link_knap"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
@@ -95,6 +95,9 @@
           <button data-table="deltable" class="danger" data-t-title="tabel_slet_tip" data-t="tabel_slet"></button>
         </span>
       </div>
+      <!-- Computer: de formateringsknapper, der ikke er plads til (se fitFormatBar i app.js) -->
+      <button id="formatMore" data-t-title="flere_knapper" data-t-aria="flere_knapper" aria-expanded="false" aria-controls="formatMenu" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
+      <div class="format-menu" id="formatMenu" hidden></div>
       <span class="spacer"></span>
       <button id="archiveNote"></button>
       <button id="pinNote"></button>

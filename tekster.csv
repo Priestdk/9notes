@@ -52,14 +52,13 @@ kursiv;Bogstav på knappen Kursiv;K;I
 kursiv_tip;Knappen Kursiv (værktøjstip);Kursiv (⌘I);Italic (⌘I)
 understreget;Bogstav på knappen Understreget;U;U
 understreget_tip;Knappen Understreget (værktøjstip);Understreget (⌘U);Underline (⌘U)
-punktliste;Knap i værktøjslinjen;• Liste;• List
-punktliste_tip;Værktøjstip;Punktopstilling;Bulleted list
-nummerliste;Knap i værktøjslinjen;1. Liste;1. List
-nummerliste_tip;Værktøjstip;Nummereret liste;Numbered list
+punktliste_tip;Knap (skærmlæser og værktøjstip);Punktopstilling;Bulleted list
+nummerliste_tip;Knap (skærmlæser og værktøjstip);Nummereret liste;Numbered list
 ryk_ud;Knap (skærmlæser);Ryk ud;Outdent
 ryk_ud_tip;Værktøjstip;Ryk ud (⇧Tab);Outdent (⇧Tab)
 ryk_ind;Knap (skærmlæser);Ryk ind;Indent
 ryk_ind_tip;Værktøjstip;Ryk ind (Tab);Indent (Tab)
+flere_knapper;Knappen … i linjen over noten, når den er smal;Flere knapper;More buttons
 indsaet_tabel;Knap (skærmlæser og værktøjstip);Indsæt tabel;Insert table
 tabel_ny_raekke;Knap i en tabel;+ Række;+ Row
 tabel_ny_raekke_tip;Værktøjstip;Tilføj række under;Add a row below

@@ -739,7 +739,7 @@ function unlinkBroken() {
     const caret = caretOffset();
     unlink(a);
     if (node.nodeType === 3 && node.isConnected) sel.collapse(node, at);
-    else if (caret !== null) placeCaret(caret);
+    else if (caret !== null) placeCaretAt(caret);
   }
 }
 
@@ -1227,12 +1227,38 @@ function updateToolbar() {
   $('blockStyle').value = /^h[1-4]$/.test(tag) ? tag : 'p';
   document.querySelectorAll('[data-cmd]').forEach((b) =>
     b.classList.toggle('on', document.queryCommandState(b.dataset.cmd)));
-  $('tableTools').hidden = !currentCell();
+  const inTable = !!currentCell();
+  if ($('tableTools').hidden === inTable) { $('tableTools').hidden = !inTable; fitFormatBar(); }
   const inLink = selectedLinks().length > 0;
   const b = $('insertLink');
   b.classList.toggle('on', inLink);
   b.title = txt(inLink ? 'link_fjern' : 'link_tip');
   b.setAttribute('aria-label', txt(inLink ? 'link_fjern' : 'link_knap'));
+}
+
+// Computer: linjen over noten er altid én linje. De sidste knapper, der ikke er plads til,
+// flytter ned i menuen bag "…". Det er de samme knapper, så de virker ens begge steder.
+function fitFormatBar() {
+  const bar = $('formatBar'), menu = $('formatMenu'), more = $('formatMore');
+  const before = menu.childElementCount;
+  bar.append(...menu.children);
+  more.hidden = true;
+  if (!mobile.matches && $('toolbar').offsetWidth) {
+    const full = () => {
+      const last = [...bar.children].findLast((el) => !el.hidden);
+      return !!last && last.getBoundingClientRect().right > bar.getBoundingClientRect().right + 0.5;
+    };
+    while (bar.childElementCount && full()) {
+      more.hidden = false;
+      menu.prepend(bar.lastElementChild);
+    }
+  }
+  if (menu.childElementCount !== before) showFormatMenu(false);
+}
+
+function showFormatMenu(on) {
+  $('formatMenu').hidden = !on;
+  $('formatMore').setAttribute('aria-expanded', String(on));
 }
 
 function setBlock(tag) {
@@ -2950,9 +2976,31 @@ function wireEvents() {
   const placeFormatBar = () => {
     if (mobile.matches) $('noteScroll').after($('formatBar'));
     else $('toolbar').querySelector('.back-btn').after($('formatBar'));
+    fitFormatBar();
   };
   placeFormatBar();
   mobile.addEventListener('change', placeFormatBar);
+  // Bredden ændrer sig med vinduet, grafen, notelisten og tilbageknappen.
+  const fitting = new ResizeObserver(fitFormatBar);
+  fitting.observe($('toolbar'));
+  fitting.observe($('toolbar').querySelector('.back-btn'));
+  document.fonts.ready.then(fitFormatBar);
+  $('formatMore').addEventListener('mousedown', (e) => e.preventDefault());
+  $('formatMore').addEventListener('click', () => showFormatMenu($('formatMenu').hidden));
+  $('formatMenu').addEventListener('mousedown', (e) => {
+    if (e.target.closest('select')) return;
+    e.preventDefault();
+    if (e.target.closest('button')) showFormatMenu(false);
+  });
+  $('formatMenu').addEventListener('change', () => showFormatMenu(false));
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('formatMenu').hidden && !e.target.closest('#formatMenu, #formatMore')) showFormatMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('formatMenu').hidden) return;
+    e.preventDefault();
+    showFormatMenu(false);
+  });
   const editingCheck = () => setTimeout(() => {
     const a = document.activeElement;
     document.body.classList.toggle('editing', a === editor || a === $('linkQuery') || $('formatBar').contains(a));
@@ -3125,7 +3173,7 @@ function pointAt(offset, next) {
   }
   return last ? [last, Math.min(left, last.length)] : [editor, 0];
 }
-function placeCaret(offset) { getSelection().collapse(...pointAt(offset, false)); }
+function placeCaretAt(offset) { getSelection().collapse(...pointAt(offset, false)); }
 
 // Den åbne note opdateres kun, når der ikke bliver skrevet i den. Samme regel som busyId, så en
 // rettelse fra mappen, der er kommet ind, mens vinduet var uden fokus, også vises i editoren.
@@ -3141,7 +3189,7 @@ function refreshOpenNote(force = false) {
   const caret = html !== cleanHtml(editor.innerHTML) ? caretOffset() : null;
   if (html !== cleanHtml(editor.innerHTML)) { editor.innerHTML = html; fixNestedBlocks(); }
   linkifyEditor();
-  if (caret !== null) placeCaret(caret);
+  if (caret !== null) placeCaretAt(caret);
   updatePinButton();
 }
 

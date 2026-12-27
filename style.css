@@ -190,7 +190,13 @@ button { font: inherit; font-weight: 500; color: inherit; cursor: pointer; } /* 
 }
 .list-peek li:hover { background: var(--line); color: var(--ink); }
 .list-peek input[type=checkbox] { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--secondary-brown); cursor: pointer; }
-.peek-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Klokken: stort klikfelt, uden at rækken bliver højere. */
+.list-peek .remind {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: -4px -6px -4px 0;
+  padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--secondary-grey); cursor: pointer;
+}
+@media (hover: hover) { .list-peek .remind:hover { background: var(--secondary-grey-light); color: var(--ink); } }
 .list-peek li.peek-empty { cursor: default; font-style: normal; }
 .list-peek li.peek-empty:hover { background: none; color: var(--ink-muted); }
 .nav-heading {
@@ -443,6 +449,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing; }
   .toolbar > * { flex: none; }
   .editor { padding: var(--space-4); }
   .nav-item, .nav-add, .side-notes li[data-id], .list-peek li { padding-top: 10px; padding-bottom: 10px; }
+  .list-peek .remind { width: 40px; height: 40px; margin: -10px -12px -10px 0; }
   #taskForm { padding: var(--space-2) var(--space-4) var(--space-4); }
 }
 

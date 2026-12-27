@@ -8,6 +8,7 @@ I menuen skal man kunne se og afkrydse en listes åbne opgaver uden at åbne lis
 ## Hvad
 - **Opgavelister, mobil og desktop:** Hver liste i menuen får en pil foran navnet. Pilen folder listens åbne opgaver ud under navnet, rykket ind. Et tryk på navnet åbner listen som før. Kun én liste er foldet ud ad gangen, og de starter foldet sammen.
 - **Udfoldet liste:** Hver opgave har et afkrydsningsfelt. Krydses den af, bliver den færdig og forsvinder. Færdige opgaver og opgaver, der venter på en påmindelse, vises ikke. Et tryk på teksten åbner listen (vores valg).
+- **Klokken (tilføjet 27.12.2026):** Hver udfoldet opgave har klokken yderst til højre, også uden hover. Den åbner samme vælger som på opgavelisten, og man bliver på siden. Får opgaven en påmindelse, forsvinder den fra menuen, til tiden er inde.
 - **Sektioner i menuen på mobil:** Kun én er åben ad gangen. Folder man en ud, folder de andre sammen. "Fastgjort" og "Uden sektion" tæller med.
 - **Sektioner på desktop:** Uændret. Flere kan være åbne.
 - En liste og en sektion kan være åbne samtidig.

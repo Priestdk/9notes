@@ -271,7 +271,7 @@ function renderLists() {
       li.dataset.taskId = t.id;
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', txt('marker_faerdig'));
       const text = document.createElement('span'); text.className = 'peek-text'; text.textContent = t.text || txt('uden_tekst');
-      li.append(cb, text);
+      li.append(cb, text, bellButton());
       ul.append(li);
     }
     if (!open.length) ul.insertAdjacentHTML('beforeend', `<li class="peek-empty">${txt('ingen_aabne_opgaver')}</li>`);
@@ -2216,6 +2216,14 @@ function fitTaskFields(ul) {
   if (!FIELD_SIZING) requestAnimationFrame(() => ul.querySelectorAll('textarea').forEach(fitTextarea));
 }
 
+function bellButton() {
+  const b = document.createElement('button');
+  b.className = 'task-action remind'; b.title = txt('paamindelse');
+  b.setAttribute('aria-label', txt('paamindelse'));
+  b.innerHTML = BELL;
+  return b;
+}
+
 function fillTaskList(ul, items) {
   ul.innerHTML = '';
   for (const t of items) {
@@ -2239,10 +2247,7 @@ function fillTaskList(ul, items) {
     link.innerHTML = LINK_ICON;
     updateTaskLink(link, t.text, t.details);
     // Klokken åbner appens egen vælger med dato og tid (i morgen kl. 8.00 valgt på forhånd).
-    const remind = document.createElement('button');
-    remind.className = 'task-action remind'; remind.title = txt('paamindelse');
-    remind.setAttribute('aria-label', txt('paamindelse'));
-    remind.innerHTML = BELL;
+    const remind = bellButton();
     remind.hidden = t.done;
     // Flyt til en anden liste; dæmpet og uden virkning, når der ikke er andre lister.
     const others = liveLists().some((l) => l.id !== t.listId);
@@ -2873,6 +2878,7 @@ function wireEvents() {
     const peekTask = e.target.closest('.list-peek li[data-task-id]');
     if (peekTask) {
       if (e.target.matches('input[type=checkbox]')) updateTask(peekTask.dataset.taskId, { done: true });
+      else if (e.target.closest('.remind')) { askPermissionForPush(); openReminderPicker(peekTask.dataset.taskId); }
       else { openList(peekTask.closest('.list-peek').previousElementSibling.dataset.listId); go('detail'); }
       return;
     }

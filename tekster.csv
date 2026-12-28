@@ -139,7 +139,7 @@ aabn_link;Link-ikonet ved en opgave med en webadresse (skærmlæser);Åbn link;O
 aabn_link_tip;Værktøjstip på et link i en note og på link-ikonet ved en opgave;Åbn {url};Open {url}
 luk;Knap i vinduet Mappe på computeren;Luk;Close
 mappe_menu;⋯-menuen og titel på vinduet;Mappe på computeren;Folder on this computer
-mappe_intro;Vinduet, før en mappe er valgt;9Notes kan gemme noter og opgavelister som md-filer i en mappe på din computer. Så kan fx Claude læse og skrive dem, og det, der bliver skrevet i filerne, kommer ind i 9Notes. Filerne er originalen.;9Notes can save your notes and task lists as md files in a folder on your computer. Then Claude, for example, can read and write them, and whatever is written in the files comes into 9Notes. The files are the original.
+mappe_intro;Vinduet, før en mappe er valgt;9Notes kan gemme noter og opgavelister som md-filer i en mappe på din computer. Så kan fx Claude læse dem, oprette nye og rette i de noter, du har åbnet for AI. En låst note bliver lagt tilbage, hvis dens fil bliver ændret. I opgavelisterne kommer kun nye opgaver ind.;9Notes can save your notes and task lists as md files in a folder on your computer. Then Claude, for example, can read them, create new ones and edit the notes you have opened for AI. A locked note is put back if its file is changed. In the task lists only new tasks come in.
 mappe_vaelg;Knap, der viser mappevælgeren;Vælg mappe…;Choose folder…
 mappe_klar_1;Mappen er valgt, før start. {navn} er mappens navn, {antal} md-filerne i den (ental);"Mappen ""{navn}"" har 1 md-fil. 9Notes vil";"The folder ""{navn}"" has 1 md file. 9Notes will"
 mappe_klar_n;Mappen er valgt, før start. {navn} er mappens navn, {antal} md-filerne i den;"Mappen ""{navn}"" har {antal} md-filer. 9Notes vil";"The folder ""{navn}"" has {antal} md files. 9Notes will"
@@ -332,8 +332,26 @@ vejl_i_papirkurv;Spørgsmål, når noten med vejledningen ligger i papirkurven;V
 vejl_i_arkiv;Spørgsmål, når noten med vejledningen ligger i arkivet;Vejledningen ligger i arkivet, så den gælder ikke lige nu. Vil du hente den tilbage?;The guide is in the archive, so it doesn't apply right now. Do you want to bring it back?
 vejl_flere;Besked, når flere noter har vejledningens titel. {antal} er noterne, {titel} titlen;"Du har {antal} noter, der hedder ""{titel}"". Ingen af dem gælder, før der kun er én. Søg efter titlen, og giv de andre et nyt navn.";"You have {antal} notes called ""{titel}"". None of them apply until there is only one. Search for the title and rename the others."
 vejl_mappe;Afkrydsningsfelt i vinduet Mappe på computeren;Vejledning til AI (CLAUDE.md og AGENTS.md);Guide for AI (CLAUDE.md and AGENTS.md)
-vejl_mappe_om;Under afkrydsningsfeltet vejl_mappe;De to filer forklarer AI-værktøjer, hvordan mappen er bygget op, og henviser til dine regler. Reglerne er en aftale, ikke en lås: et program med adgang til mappen kan rette alt i den.;The two files explain to AI tools how the folder is organised and point to your rules. The rules are an agreement, not a lock: a program with access to the folder can change everything in it.
+vejl_mappe_om;Under afkrydsningsfeltet vejl_mappe;De to filer forklarer AI-værktøjer, hvordan mappen er bygget op, og henviser til dine regler. Reglerne er en aftale. Noter, der er låst for AI, lægger 9Notes selv tilbage, hvis filen bliver ændret, mens appen er åben.;The two files explain to AI tools how the folder is organised and point to your rules. The rules are an agreement. 9Notes itself puts notes locked for AI back if the file is changed, while the app is open.
 vejl_findes_spoerg;Spørgsmål, når en af filerne findes i forvejen. {filer} er filnavnene;Mappen har allerede {filer}. 9Notes tilføjer sin egen del og lader resten være. Vil du fortsætte?;The folder already has {filer}. 9Notes adds its own part and leaves the rest as it is. Continue?
 vejl_tilfoej;Knap i vejl_findes_spoerg;Tilføj;Add
 vejl_rettet;I vinduet, når andre har rettet 9Notes' del af filen. {filer} er filnavnene;9Notes' del af {filer} er rettet uden for 9Notes og bliver ikke opdateret. Fjern fluebenet, og sæt det igen for at skrive den forfra.;9Notes' part of {filer} was changed outside 9Notes and is no longer updated. Untick the box and tick it again to write it anew.
 vejl_fejl;I vinduet, når filen ikke kan læses eller skrives. {filer} er filnavnene;{filer} kan ikke læses eller skrives lige nu. 9Notes prøver igen.;{filer} can't be read or written right now. 9Notes will try again.
+ai_ai;Mærke på noter, AI har oprettet, og fane over noterne;AI;AI
+ai_maerke_tip;Mærket AI på listen (værktøjstip);Oprettet af AI;Created by AI
+ai_faner;Skærmlæsertekst på fanerne over noterne;Hvem har oprettet noterne?;Who created the notes?
+ai_fane_alle;Fane over noterne;Alle;All
+ai_fane_mine;Fane over noterne: dem, brugeren selv har oprettet;Mine;Mine
+ai_maa_rette;Skærmlæsertekst på AI-knappen i noten (til eller fra);AI må rette i noten;AI may edit the note
+ai_laast_tip;AI-knappen i noten, når den er låst (værktøjstip);Låst: AI må læse noten, men ikke rette i den. Tryk for at give lov;Locked: AI may read the note but not edit it. Press to allow it
+ai_aaben_tip;AI-knappen i noten, når AI må rette (værktøjstip);AI må rette i noten. Tryk for at låse den;AI may edit the note. Press to lock it
+ai_nu_laast;Kort besked, når noten bliver låst;AI må ikke længere rette i noten;AI may no longer edit the note
+ai_nu_aaben;Kort besked, når noten bliver åbnet for AI;AI må nu rette i noten;AI may now edit the note
+ai_links;Overskrift under noten;Links fra AI;Links from AI
+ai_fjern_link;Kryds ved et af AI's links. {titel} er linket;Fjern linket til {titel};Remove the link to {titel}
+ai_valg_titel;Vindue, der vises én gang;Hvem må redigere dine noter?;Who may edit your notes?
+ai_valg_tekst;Under ai_valg_titel;Vælg de sektioner, som AI vedligeholder. Alle andre noter bliver låst for AI, som stadig må læse dem. Du kan altid ændre det på den enkelte note.;Choose the sections that AI maintains. All other notes will be locked for AI, which may still read them. You can always change it on each note.
+ai_antal_1;Ved en sektion i vinduet;1 note;1 note
+ai_antal_n;Ved en sektion i vinduet;{n} noter;{n} notes
+ai_gem;Knap i vinduet;Gem;Save
+ai_senere;Knap i vinduet: spørg igen næste gang;Senere;Later

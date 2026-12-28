@@ -71,3 +71,13 @@ test('en blok, andre har rettet eller fjernet, bliver, som den er, indtil bruger
   // En anden computer har allerede skrevet den nye blok.
   assert.strictEqual(V.insert(V.insert('Mit\n', two).text, two, a.rec).state, 'ok');
 });
+
+test('blokken viser samme mærker for links som ai.js', () => {
+  const Ai = require('../ai.js');
+  for (const lang of ['da', 'en']) {
+    const text = V.block({ lang, archive: 'Arkiv', tasks: 'Opgaver', lists: true, rules: null, missing: 'none' });
+    const part = text.slice(text.indexOf(Ai.OPEN), text.indexOf(Ai.CLOSE) + Ai.CLOSE.length);
+    assert.match(Ai.fromFile(`# A\n\n${part}\n`).aiLinks, /^\[\[Tit(el|le)\]\]: /);
+    assert.ok(text.includes(Ai.MARK.slice(0, Ai.MARK.indexOf(' ('))));
+  }
+});

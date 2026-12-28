@@ -811,3 +811,29 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .lock-video[hidden] { display: none; }
 .lock-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .lock-links button { padding: 0; border: 0; background: none; color: var(--secondary-brown-dark); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* Låsen for AI: knappen i noten, mærket på listen, fanerne og AI's links. */
+#aiNote { display: inline-flex; align-items: center; justify-content: center; }
+#aiNote svg { margin: -3px; } /* større tegn, men samme knap som de andre */
+#aiNote text { font-family: inherit; }
+#aiNote .gap { stroke: var(--secondary-brown-light); }
+#aiNote:hover .gap { stroke: var(--surface); }
+#aiNote.open { color: var(--secondary-brown); }
+:root[data-theme="dark"] #aiNote.open { color: var(--secondary-brown-dark); }
+.ai-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--secondary-brown-light); color: var(--secondary-brown-dark); font-size: 11px; line-height: 16px; font-weight: 600; vertical-align: 1px; }
+#noteList li.active .ai-tag { background: var(--surface); }
+.note-tabs { margin: 10px var(--space-4); flex: none; }
+.note-tabs button { flex: 1; padding: 5px 0; }
+.tabs button[aria-pressed="true"] { background: var(--secondary-brown); color: var(--on-brown); }
+.ai-links + .mentions { border-top: 1px solid var(--line); }
+.ai-links li { display: flex; align-items: center; }
+.ai-links li button:first-child { flex: 1; min-width: 0; width: auto; }
+.ai-links li button:last-child { flex: none; width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--ink-muted); }
+#aiSections { max-height: 45vh; overflow-y: auto; margin: 0 0 var(--space-4); }
+.ai-section { display: flex; align-items: center; gap: 10px; padding: 7px 2px; cursor: pointer; }
+.ai-section input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--secondary-brown); }
+.ai-section span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ai-section .count { color: var(--ink-muted); font-size: 13px; }
+@media (max-width: 700px) { .ai-section { padding: 11px 2px; } .note-tabs button { padding: 9px 0; } .ai-links li button:last-child { width: 44px; height: 44px; } }
+/* Det smalleste vindue med tre kolonner: lidt tættere knapper, så alle fire er på linjen. */
+@media (min-width: 701px) and (max-width: 800px) { .toolbar { gap: 0; padding-left: 4px; padding-right: 4px; } .toolbar > button { padding-left: 4px; padding-right: 4px; } }

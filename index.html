@@ -64,6 +64,12 @@
       <button id="deleteSection" class="danger" data-t-title="slet_sektion_tip" data-t="slet_sektion" hidden></button>
       <button class="back-btn add-btn" id="newNoteMobile" data-t-aria="ny_note">+</button>
     </header>
+    <!-- Hvem har oprettet noterne? Vises kun, når AI har noter -->
+    <div class="tabs note-tabs" id="noteTabs" role="group" data-t-aria="ai_faner" hidden>
+      <button type="button" data-by="" data-t="ai_fane_alle"></button>
+      <button type="button" data-by="user" data-t="ai_fane_mine"></button>
+      <button type="button" data-by="ai" data-t="ai_ai"></button>
+    </div>
     <ul id="noteList"></ul>
   </section>
 
@@ -99,12 +105,18 @@
       <button id="formatMore" data-t-title="flere_knapper" data-t-aria="flere_knapper" aria-expanded="false" aria-controls="formatMenu" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg></button>
       <div class="format-menu" id="formatMenu" hidden></div>
       <span class="spacer"></span>
+      <button id="aiNote"></button>
       <button id="archiveNote"></button>
       <button id="pinNote"></button>
       <button id="deleteNote" class="danger" data-t-title="flyt_til_papirkurv" data-t-aria="flyt_til_papirkurv"></button>
     </div>
     <div class="note-scroll" id="noteScroll">
       <div id="editor" class="editor" contenteditable="true" spellcheck="true"></div>
+      <!-- AI's egne links: et felt for sig, så de aldrig står i brugerens tekst -->
+      <section class="mentions ai-links" id="aiLinks" aria-labelledby="aiLinksTitle" hidden>
+        <h2 id="aiLinksTitle" data-t="ai_links"></h2>
+        <ul id="aiLinksList"></ul>
+      </section>
       <!-- Noter, der linker til denne. Hører ikke til notens tekst. -->
       <section class="mentions" id="mentions" aria-labelledby="mentionsTitle" hidden>
         <h2 id="mentionsTitle"></h2>
@@ -228,6 +240,19 @@
         <!-- OK står først, så Enter i feltet vælger OK; CSS viser den til højre -->
         <button value="ok" id="askOk" class="ask-ok" data-t="ok"></button>
         <button value="cancel" id="askCancel" data-t="annuller"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Én gang: hvilke af de noter, der allerede er her, må AI rette i? -->
+  <dialog id="aiDialog" class="ask-dialog ai-dialog" aria-labelledby="aiDialogTitle">
+    <form method="dialog">
+      <h2 class="remind-title" id="aiDialogTitle" data-t="ai_valg_titel"></h2>
+      <p class="ask-text" data-t="ai_valg_tekst"></p>
+      <div id="aiSections"></div>
+      <div class="ask-buttons">
+        <button value="ok" class="ask-ok" data-t="ai_gem"></button>
+        <button value="cancel" data-t="ai_senere"></button>
       </div>
     </form>
   </dialog>

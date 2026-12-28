@@ -39,6 +39,7 @@ De ligger i posten og bliver låst med kontoens nøgle som resten. Firestore-reg
 - Første gang: "Hvem må redigere dine noter?" med sektionerne. Noterne i de valgte sektioner bliver
   AI's og åbne. De andre røres ikke og er låste. Efter "Senere" spørges der igen ved næste start, og
   mappen virker som før indtil da. Forbindelsen regner dem som låste med det samme.
+  Noten "Vejledning til AI" åbnes ikke sammen med sin sektion: den er brugerens regler for AI.
 
 ## I mappen
 

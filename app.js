@@ -493,6 +493,11 @@ function noteItem(n, group, compact) {
     return li;
   }
   const t = document.createElement('div'); t.className = 'note-title'; t.textContent = title;
+  if (n.by === 'ai') {
+    const tag = document.createElement('span');
+    tag.className = 'ai-tag'; tag.textContent = txt('ai_ai'); tag.title = txt('ai_maerke_tip');
+    t.append(tag);
+  }
   const s = document.createElement('div'); s.className = 'note-snippet'; s.textContent = rest.join(' ');
   const d = document.createElement('div'); d.className = 'note-date'; d.textContent = formatDate(n.updatedAt);
   li.append(t, s, d);
@@ -526,7 +531,10 @@ function renderNoteList() {
 
 function buildNoteList(list, compact) {
   list.innerHTML = '';
-  const items = liveNotes();
+  const all = liveNotes();
+  // Fanerne Alle, Mine og AI gælder kun notekolonnen, ikke sidepanelet.
+  if (!compact) updateNoteTabs(all);
+  const items = compact || !noteTab ? all : all.filter((n) => (n.by === 'ai') === (noteTab === 'ai'));
   const secs = liveSections();
   const secIds = new Set(secs.map((s) => s.id));
   const sectionOf = (n) => (secIds.has(n.sectionId) ? n.sectionId : '');
@@ -560,7 +568,7 @@ function buildNoteList(list, compact) {
     list.classList.remove('grouped');
     for (const n of [...pinnedIn(shown.key), ...shown.notes]) list.append(noteItem(n, group(n), false));
     if (!shown.notes.length && !pinnedIn(shown.key).length) list.insertAdjacentHTML('beforeend', `<li class="list-empty">${txt('ingen_noter_i_sektion')}</li>`);
-    $('noteCount').textContent = items.length || '';
+    $('noteCount').textContent = all.length || '';
     return;
   }
   const foldSet = compact ? collapsedSide : collapsed;
@@ -571,6 +579,7 @@ function buildNoteList(list, compact) {
   }
   for (const n of pinned) list.append(noteItem(n, 'pinned', compact));
   for (const g of groups) {
+    if (items.length < all.length && !g.notes.length) continue; // en fane viser kun sektioner med noter
     const folded = foldSet.has(g.key || 'none');
     const active = compact && view === 'notes' && !mobile.matches && sectionFilter === g.key;
     if (showHeaders) list.append(sectionHeader(g.key, g.name, g.notes.length, g.section, folded, active));
@@ -580,8 +589,16 @@ function buildNoteList(list, compact) {
   const add = document.createElement('li');
   add.className = 'add-section';
   add.innerHTML = `<button class="nav-add" data-act="new-section">${txt('ny_sektion_knap')}</button>`;
-  list.append(add);
-  $('noteCount').textContent = items.length || '';
+  if (items.length === all.length) list.append(add);
+  $('noteCount').textContent = all.length || '';
+}
+
+let noteTab = ''; // '' (alle), 'user' eller 'ai'
+function updateNoteTabs(all) {
+  const some = all.some((n) => n.by === 'ai');
+  if (!some) noteTab = '';
+  $('noteTabs').hidden = !some;
+  for (const b of $('noteTabs').children) b.setAttribute('aria-pressed', String(b.dataset.by === noteTab));
 }
 
 function openNote(id) {
@@ -605,7 +622,8 @@ function openNote(id) {
 }
 
 async function createNote() {
-  const note = newRecord({ html: '<h1><br></h1>' }); // første linje er altid Overskrift 1
+  const note = newRecord({ html: '<h1><br></h1>', by: 'user', aiEdit: false }); // første linje er altid Overskrift 1
+  if (noteTab === 'ai') noteTab = '';
   // Vises en sektion i notekolonnen, havner den nye note i den.
   if (view === 'notes' && sections.some((s) => s.id === sectionFilter && isLive(s))) note.sectionId = sectionFilter;
   notes.push(note);
@@ -633,7 +651,7 @@ async function openGuide() {
       note = old;
     } else {
       if (!await ask(txt('vejl_opret_spoerg'), { okKey: 'vejl_opret' })) return;
-      note = newRecord({ html: Md.fileToNote(Vejledning.startText(document.documentElement.lang)).html, sectionId: (await aboutSection()).id });
+      note = newRecord({ html: Md.fileToNote(Vejledning.startText(document.documentElement.lang)).html, by: 'user', aiEdit: false, sectionId: (await aboutSection()).id });
       notes.push(note);
     }
     await save('notes', note);
@@ -783,7 +801,7 @@ function linkifyEditor() {
  * hukommelsen; netCache gør, at kun rettede noter læses igen. */
 const netCache = new Map();
 let fileNames = new Map(); // noternes filnavne på denne computer, når en mappe er valgt
-const network = () => Net.build(notes.filter(inUse), { titleOf: Md.title, names: fileNames, cache: netCache });
+const network = () => Net.build(notes.filter(inUse).map(Ai.withLinks), { titleOf: Md.title, names: fileNames, cache: netCache });
 
 async function readFileNames() {
   try {
@@ -796,6 +814,7 @@ const noteInfo = (n) => [sectionName(n), n.archivedAt ? txt('arkiv') : ''].filte
 
 function renderMentions() {
   syncGraph();
+  renderAiLinks();
   const found = currentId ? network().mentions(currentId) : [];
   const items = found.map((m) => ({ ...m, note: notes.find((n) => n.id === m.id) }))
     .sort((a, b) => noteOrder(b.note) - noteOrder(a.note));
@@ -816,7 +835,7 @@ function renderMentions() {
 async function createLinked(title) {
   const h1 = document.createElement('h1');
   h1.textContent = title;
-  const note = newRecord({ html: h1.outerHTML });
+  const note = newRecord({ html: h1.outerHTML, by: 'user', aiEdit: false });
   const from = notes.find((n) => n.id === currentId);
   if (from && sectionName(from)) note.sectionId = from.sectionId;
   notes.push(note);
@@ -827,9 +846,11 @@ async function createLinked(title) {
 
 async function followLink(a) {
   const target = Net.find(a.textContent)[0]?.target;
-  if (!target) return;
+  if (target) await followTarget(target, a);
+}
+async function followTarget(target, from) {
   const ids = network().ids(target);
-  if (ids.length > 1) { openLinkMenu({ mode: 'follow', ids, rect: a.getBoundingClientRect() }); return; }
+  if (ids.length > 1) { openLinkMenu({ mode: 'follow', ids, rect: from.getBoundingClientRect() }); return; }
   if (ids.length) { visitNote(ids[0]); return; }
   await createMissing(Net.lastPart(target).trim());
 }
@@ -856,9 +877,10 @@ async function leaveNote() {
   await flushSave();
   for (const n of notes.filter(inUse)) {
     const html = Net.rename(n.html, before.title, title);
-    if (html === n.html) continue;
+    const aiLinks = n.aiLinks && Ai.renameLinks(n.aiLinks, before.title, title);
+    if (html === n.html && aiLinks === n.aiLinks) continue;
     // order: noten beholder sin plads på listen, for brugeren har ikke selv skrevet i den.
-    Object.assign(n, { html, order: noteOrder(n), updatedAt: Math.max(Date.now(), n.updatedAt + 1) });
+    Object.assign(n, { html, ...(n.aiLinks && { aiLinks }), order: noteOrder(n), updatedAt: Math.max(Date.now(), n.updatedAt + 1) });
     await save('notes', n);
   }
   refreshOpenNote(true);
@@ -1104,6 +1126,7 @@ function flushSave() {
 function updatePinButton() {
   const note = notes.find((n) => n.id === currentId);
   updateArchiveButton(note);
+  updateAiButton(note);
   const b = $('pinNote');
   b.classList.toggle('on', !!note?.pinned);
   b.innerHTML = HEART(!!note?.pinned);
@@ -1157,6 +1180,123 @@ async function archiveNote() {
   const next = liveNotes()[0];
   openNote(next ? next.id : null);
   if (mobile.matches) back();
+}
+
+/* ---------- Låsen for AI ----------
+ * En note er låst for AI, medmindre aiEdit er true (se ai.js). Kun brugeren kan åbne den, og kun
+ * her. Broen og mappen afviser ændringer i en låst note. */
+// Teksten "AI", med en streg over, når noten er låst.
+const AI_ICON = (locked) => `<svg viewBox="0 0 28 24" width="28" height="24" aria-hidden="true"><text x="14" y="18" text-anchor="middle" font-size="17" font-weight="700" fill="currentColor">AI</text>${locked ? '<path class="gap" d="M3 21 25 3" stroke-width="3.2"/><path d="M3 21 25 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' : ''}</svg>`;
+
+function updateAiButton(note) {
+  const b = $('aiNote');
+  const open = !!note && Ai.mayEdit(note);
+  b.innerHTML = AI_ICON(!open);
+  b.classList.toggle('open', open);
+  b.title = txt(open ? 'ai_aaben_tip' : 'ai_laast_tip');
+  b.setAttribute('aria-label', txt('ai_maa_rette'));
+  b.setAttribute('aria-pressed', String(open));
+}
+
+async function toggleAi() {
+  const note = notes.find((n) => n.id === currentId);
+  if (!note) return;
+  await flushSave();
+  Object.assign(note, { aiEdit: !Ai.mayEdit(note), order: noteOrder(note), updatedAt: Math.max(Date.now(), note.updatedAt + 1) });
+  await save('notes', note);
+  updateAiButton(note);
+  renderNoteList();
+  showInfo(txt(note.aiEdit ? 'ai_nu_aaben' : 'ai_nu_laast'));
+}
+
+// AI's links under noten. Hvert har et kryds, så brugeren kan fjerne det.
+function renderAiLinks() {
+  const lines = Ai.linkLines(notes.find((n) => n.id === currentId)?.aiLinks);
+  $('aiLinks').hidden = !lines.length;
+  $('aiLinksList').replaceChildren(...lines.map((line) => {
+    const link = Net.find(line)[0];
+    const li = document.createElement('li'), go = document.createElement('button');
+    const title = document.createElement('strong'), why = document.createElement('span');
+    go.type = 'button'; go.dataset.target = link?.target ?? '';
+    title.textContent = link ? line.slice(link.from, link.to) : line;
+    why.textContent = link ? line.slice(link.end).replace(/^\s*:\s*/, '') : '';
+    go.append(title, why);
+    const x = iconButton('remove', CROSS, txt('ai_fjern_link', { titel: title.textContent }), txt('ai_fjern_link', { titel: title.textContent }));
+    x.dataset.line = line;
+    li.append(go, x);
+    return li;
+  }));
+}
+const CROSS = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+async function aiLinksClick(e) {
+  const b = e.target.closest('button');
+  const note = notes.find((n) => n.id === currentId);
+  if (!b || !note) return;
+  if (b.dataset.line === undefined) { if (b.dataset.target) followTarget(b.dataset.target, b); return; }
+  await flushSave();
+  const aiLinks = Ai.linkLines(note.aiLinks).filter((l) => l !== b.dataset.line).join('\n');
+  Object.assign(note, { aiLinks, order: noteOrder(note), updatedAt: Math.max(Date.now(), note.updatedAt + 1) });
+  await save('notes', note);
+  renderMentions();
+}
+
+/* Noterne fra før låsen har ikke feltet aiEdit og er derfor låst. Første gang vælger brugeren de
+ * sektioner, AI vedligeholder. Kun noterne i dem ændres; resten røres ikke. Til der er valgt, virker
+ * mappen på computeren som før (aiChosen). */
+const AI_RELEASE = Date.UTC(2026, 11, 28);
+const undecided = () => notes.filter((n) => !n.deleted && n.aiEdit === undefined);
+const aiChosen = () => localStorage.getItem('aiChosen') === '1';
+let aiAskTimer = null;
+let aiLater = false; // "Senere": der spørges igen ved næste start
+
+function askAiSoon() {
+  clearTimeout(aiAskTimer);
+  if (!aiChosen() && !aiLater) aiAskTimer = setTimeout(askAi, 2500); // når noterne fra skyen er kommet
+}
+function askAi() {
+  if (aiChosen() || aiLater || $('aiDialog').open) return;
+  if (!undecided().some(inUse)) return;
+  // Er der valgt på en anden enhed, er gamle noter blevet AI's. Computeren med mappen spørger
+  // alligevel: dér betyder valget noget, og en ny fil kan ligne en gammel note.
+  if (!window.NineMappe?.status().folderName && notes.some((n) => n.by === 'ai' && n.createdAt < AI_RELEASE)) return;
+  if (document.querySelector('dialog[open]') || document.visibilityState !== 'visible') { askAiSoon(); return; }
+  renderAiChoice();
+  $('aiDialog').returnValue = '';
+  $('aiDialog').showModal();
+}
+// Vejledningen er brugerens regler for AI, så den åbnes ikke sammen med sin sektion.
+const aiCandidates = () => {
+  const ids = new Set(liveSections().map((s) => s.id));
+  return undecided().filter((n) => !Vejledning.isTitle(Md.title(n.html), Net.key)).map((n) => ({ n, key: ids.has(n.sectionId) ? n.sectionId : '' }));
+};
+function renderAiChoice() {
+  const all = aiCandidates().filter(({ n }) => inUse(n));
+  const rows = [...liveSections().map((s) => ({ key: s.id, name: s.name })), { key: '', name: txt('uden_sektion') }]
+    .map((r) => ({ ...r, count: all.filter((x) => x.key === r.key).length })).filter((r) => r.count);
+  $('aiSections').replaceChildren(...rows.map((r) => {
+    const label = document.createElement('label'), box = document.createElement('input');
+    const name = document.createElement('span'), count = document.createElement('span');
+    label.className = 'ai-section';
+    box.type = 'checkbox'; box.value = r.key;
+    name.textContent = r.name; count.className = 'count'; count.textContent = txt.count('ai_antal', r.count);
+    label.append(box, name, count);
+    return label;
+  }));
+}
+async function saveAiChoice() {
+  if ($('aiDialog').returnValue !== 'ok') { aiLater = true; return; }
+  const picked = new Set([...$('aiSections').querySelectorAll('input:checked')].map((b) => b.value));
+  await flushSave();
+  for (const { n, key } of aiCandidates()) {
+    if (!picked.has(key)) continue;
+    Object.assign(n, { by: 'ai', aiEdit: true, order: noteOrder(n), updatedAt: Math.max(Date.now(), n.updatedAt + 1) });
+    await save('notes', n);
+  }
+  localStorage.setItem('aiChosen', '1');
+  updatePinButton();
+  renderNoteList();
+  window.NineMappe?.changed();
 }
 
 /* Lyst og mørkt tema. Uden et valg følger appen enhedens indstilling. Vælger man det samme
@@ -2778,6 +2918,13 @@ function wireEvents() {
   applyTheme();
   $('tabTrash').addEventListener('click', () => setView('trash'));
   $('tabArchive').addEventListener('click', () => setView('archive'));
+  $('aiNote').addEventListener('click', toggleAi);
+  $('aiLinksList').addEventListener('click', aiLinksClick);
+  $('aiDialog').addEventListener('close', saveAiChoice);
+  $('noteTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) { noteTab = b.dataset.by; renderNoteList(); }
+  });
   $('archiveNote').addEventListener('click', archiveNote);
   $('moreBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(); });
   $('syncStatus').addEventListener('click', closeMenu);
@@ -3126,6 +3273,7 @@ async function applyRemote(store, rec) {
   } else arr.push(rec);
   await putLocal(store, target);
   scheduleRerender();
+  askAiSoon();
   window.NineMappe?.changed();
   return true;
 }
@@ -3229,7 +3377,8 @@ const folderApp = {
   async importNote(a) {
     if (!a.id) {
       const note = newRecord({
-        html: a.html,
+        html: a.html, by: 'ai', aiEdit: true, // en fil, 9Notes ikke selv har lavet, regnes som AI's
+        ...(a.aiLinks ? { aiLinks: a.aiLinks } : {}),
         ...(a.frontmatter ? { frontmatter: a.frontmatter } : {}),
         ...(a.sectionId ? { sectionId: a.sectionId } : {}),
         ...(a.archived ? { archivedAt: a.updatedAt } : {}),
@@ -3254,6 +3403,23 @@ const folderApp = {
     await save('notes', note);
     scheduleRerender();
     return note.id;
+  },
+
+  // AI's links fra filen, også til en låst note. Teksten og pladsen på listen er de samme.
+  async setAiLinks(id, aiLinks, { baseUpdatedAt, updatedAt }) {
+    const note = notes.find((n) => n.id === id);
+    if (!note || isBusy(id) || note.updatedAt !== baseUpdatedAt) throw changedError(id);
+    Object.assign(note, { aiLinks, order: noteOrder(note), updatedAt });
+    await save('notes', note);
+    scheduleRerender();
+  },
+
+  // Filens udgave af en låst note: den kommer ikke ind i noten, men kan findes i papirkurven.
+  async keepRejected({ html, frontmatter, now }) {
+    const note = newRecord({ html, by: 'ai', aiEdit: true, trashedAt: now, ...(frontmatter ? { frontmatter } : {}) });
+    notes.push(note);
+    await save('notes', note);
+    scheduleRerender();
   },
 
   async trashNote(id, baseUpdatedAt) {
@@ -3309,7 +3475,7 @@ const listApp = {
 // Navne, når en mappe vælges. Arkiv og Opgaver ændres ikke bagefter (se mappe-browser.js).
 function folderDefaults() {
   const en = document.documentElement.lang === 'en';
-  return { lang: en ? 'en' : 'da', archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), sectionFallback: txt('mappe_sektion'), listFallback: txt('ny_liste'), conflict: en ? 'conflict' : 'konflikt' };
+  return { lang: en ? 'en' : 'da', archive: txt('mappe_arkiv'), tasks: txt('mappe_opgaver'), fallback: txt('ny_note'), sectionFallback: txt('mappe_sektion'), listFallback: txt('ny_liste'), conflict: en ? 'conflict' : 'konflikt', rejected: en ? 'not saved' : 'ikke gemt' };
 }
 
 // De lagre, der kun findes på denne computer ('files' og 'settings').
@@ -3326,7 +3492,7 @@ const local = {
   }),
 };
 
-window.nineApp = { getAll, applyRemote, folderApp, listApp, busyId, folderDefaults, local };
+window.nineApp = { getAll, applyRemote, folderApp, listApp, busyId, folderDefaults, aiChosen, local };
 
 /* ---------- Mappe på computeren: menupunkt, vindue og banner ----------
  * Vinduet har tre tilstande: ingen mappe valgt, valgt før start og forbundet. Det, der vises,
@@ -3772,6 +3938,7 @@ async function start() {
   import('./sync.js').catch((e) => console.warn('Sync ikke tilgængelig:', e));
   // Mappen på computeren er også en tilføjelse: uden den virker appen som før.
   try { wireFolder(); window.NineMappe?.start(); } catch (e) { console.warn('Mappe ikke tilgængelig:', e); }
+  askAiSoon();
   window.addEventListener('blur', reloadIfUpdated);
   // Forlader brugeren vinduet med markøren i noten, er noten ikke længere i brug (se busyId):
   // en afstemning henter en rettelse udefra, uden at brugeren skal komme tilbage først.

@@ -74,6 +74,7 @@ Feel free to change the rules. They apply to Claude and other AI tools.
   /* ---------- CLAUDE.md og AGENTS.md ----------
    * 9Notes ejer kun blokken mellem de to mærker. Alt andet i filen bliver stående tegn for tegn. */
   const OPEN = '<!-- 9Notes:', CLOSE = '<!-- 9Notes: slut -->';
+  const LINKS = ['<!-- 9notes:links-fra-ai -->', '<!-- /9notes:links-fra-ai -->']; // som i ai.js
   const TEXT = {
     da: {
       open: 'start. 9Notes skriver selv denne del. Skriv dit eget uden for den.',
@@ -88,9 +89,15 @@ Feel free to change the rules. They apply to Claude and other AI tools.
         '- Første linje er notens titel, fx `# Titel`. Filen får navn efter den.',
         `- \`${a}/\` er arkiverede noter. Ret dem ikke uden at spørge.`,
         '- Sletter du en fil, kommer noten i papirkurven i 9Notes.',
-        '- `[[Titel]]` og `[[Titel|anden tekst]]` linker til en anden note. Link kun til noter, der findes.'],
+        '- `[[Titel]]` og `[[Titel|anden tekst]]` linker til en anden note. Link kun til noter, der findes.',
+        '', '### Låste noter', '',
+        '- Står der `9notes-ai: read-only` øverst i filen, er noten brugerens egen. Læs den gerne, men ret, flyt, omdøb eller slet den ikke. 9Notes lægger filen tilbage, som den var.',
+        '- Kun brugeren kan åbne noten, med AI-knappen i 9Notes. Det hjælper ikke at fjerne linjen. Lav heller ikke en rettet kopi.',
+        '- Du må lægge links i en låst note, sidst i filen og kun i denne form, uden at ændre andet:', '',
+        '```', LINKS[0], '- [[Titel]]: kort forklaring', LINKS[1], '```'],
       lists: (t) => ['### Opgaver', `- \`${t}/\` har én fil pr. opgaveliste. En opgave er en linje med \`- [ ]\`, og en færdig opgave har \`- [x]\`.`,
-        '- `⏰ 2027-01-15 08:00` sidst på linjen er en påmindelse. Indrykkede linjer under en opgave er dens detaljer.'],
+        '- `⏰ 2027-01-15 08:00` sidst på linjen er en påmindelse. Indrykkede linjer under en opgave er dens detaljer.',
+        '- Du må tilføje nye opgaver og nye lister. Ret, afkryds, flyt eller slet ikke dem, der findes: 9Notes skriver dem tilbage. Sig i stedet til brugeren, hvad der skal ændres.'],
       noLists: (t) => ['### Opgaver', `- Opgavelisterne er ikke med i mappen. Skriv ikke i \`${t}/\`.`],
     },
     en: {
@@ -106,9 +113,15 @@ Feel free to change the rules. They apply to Claude and other AI tools.
         '- The first line is the title of the note, e.g. `# Title`. The file is named after it.',
         `- \`${a}/\` holds archived notes. Do not edit them without asking.`,
         '- If you delete a file, the note goes to the trash in 9Notes.',
-        '- `[[Title]]` and `[[Title|other text]]` link to another note. Only link to notes that exist.'],
+        '- `[[Title]]` and `[[Title|other text]]` link to another note. Only link to notes that exist.',
+        '', '### Locked notes', '',
+        '- If the top of the file says `9notes-ai: read-only`, the note is the user\'s own. You may read it, but do not edit, move, rename or delete it. 9Notes puts the file back as it was.',
+        '- Only the user can open the note, with the AI button in 9Notes. Removing the line does not help. Do not make an edited copy either.',
+        '- You may add links to a locked note, at the end of the file and only in this form, without changing anything else:', '',
+        '```', LINKS[0], '- [[Title]]: short explanation', LINKS[1], '```'],
       lists: (t) => ['### Tasks', `- \`${t}/\` has one file per task list. A task is a line with \`- [ ]\`, and a finished task has \`- [x]\`.`,
-        '- `⏰ 2027-01-15 08:00` at the end of the line is a reminder. Indented lines under a task are its details.'],
+        '- `⏰ 2027-01-15 08:00` at the end of the line is a reminder. Indented lines under a task are its details.',
+        '- You may add new tasks and new lists. Do not edit, tick, move or delete the ones that exist: 9Notes writes them back. Tell the user what should be changed instead.'],
       noLists: (t) => ['### Tasks', `- The task lists are not in this folder. Do not write in \`${t}/\`.`],
     },
   };

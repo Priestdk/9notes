@@ -3297,29 +3297,10 @@ const listApp = {
     return list.id;
   },
 
-  async updateList(id, fields, { baseUpdatedAt, updatedAt }) {
-    const list = lists.find((l) => l.id === id);
-    if (!list || list.updatedAt !== baseUpdatedAt) throw changedError(id);
-    Object.assign(list, fields, { updatedAt });
-    await save('lists', list);
-    scheduleRerender();
-  },
-
-  async trashList(id, baseUpdatedAt) {
-    const list = lists.find((l) => l.id === id);
-    if (!list || !isLive(list)) return;
-    if (list.updatedAt !== baseUpdatedAt) throw changedError(id);
-    await moveToTrash('lists', list);
-    scheduleRerender();
-  },
-
-  async applyTasks(listId, { creates, updates, trash }) {
-    const found = new Map([...updates, ...trash].map((c) => [c, tasks.find((t) => t.id === c.id)]));
-    for (const [c, t] of found) if (!t || t.updatedAt !== c.baseUpdatedAt) throw changedError(c.id);
-    for (const [c, t] of found) Object.assign(t, c.fields ?? { trashedAt: c.updatedAt }, { updatedAt: c.updatedAt });
+  async createTasks(listId, creates) {
     const added = creates.map((c) => newRecord({ ...c, listId }));
     tasks.push(...added);
-    for (const t of [...found.values(), ...added]) await save('tasks', t);
+    for (const t of added) await save('tasks', t);
     scheduleRerender();
     return added.map((t) => t.id);
   },
@@ -3638,9 +3619,7 @@ async function askFolderRemovals(again = false) {
   let askAgain = false;
   try {
     const n = st.pendingRemovals.length;
-    const nLists = st.pendingLists.length;
-    const text = nLists === n ? txt.count('mappe_lister_vaek', n, { antal: n })
-      : nLists ? txt('mappe_begge_vaek', { antal: n }) : txt.count('mappe_mange_vaek', n, { antal: n });
+    const text = txt.count('mappe_mange_vaek', n, { antal: n });
     const yes = await ask(text, { okKey: 'flyt_til_papirkurv', danger: true, focusCancel: true });
     // Svaret gælder kun de filer, spørgsmålet handlede om (listen sendes med, så en fil, der
     // forsvinder bagefter, ikke kommer med i ja'et). Har listen ændret sig, mens boksen
@@ -3697,7 +3676,7 @@ function wireFolder() {
 let loadedVersion = null;
 
 async function fingerprint(cacheMode) {
-  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'vejledning.js', 'soeg.js', 'graf.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
+  const files = ['index.html', 'app.js', 'style.css', 'sprog.js', 'links.js', 'md.js', 'net.js', 'ai.js', 'vejledning.js', 'soeg.js', 'graf.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js', 'krypto.js', 'laas.js', 'qr.js', 'fortrolighed.js', 'sync.js', 'tekster.csv'];
   const texts = await Promise.all(files.map((f) =>
     fetch(f, { cache: cacheMode }).then((r) => {
       if (!r.ok) throw new Error(`${f}: ${r.status}`);

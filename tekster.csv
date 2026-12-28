@@ -190,9 +190,6 @@ mappe_vil_blive_lister_1;Efter mappe_lister_til_spoerg, når opgavemappen har en
 mappe_vil_blive_lister_n;Efter mappe_lister_til_spoerg, når opgavemappen har {antal} filer i forvejen;Der ligger allerede {antal} md-filer i mappen, som bliver til opgavelister.;There are already {antal} md files in the folder, which become task lists.
 mappe_lister_fra_spoerg;Spørgsmål, når opgavelisterne ikke skal med længere. {navn} er opgavemappen;"Skal 9Notes holde op med at opdatere opgavelisterne i mappen ""{navn}""? Filerne bliver liggende, og listerne bliver i 9Notes.";"Should 9Notes stop updating the task lists in the folder ""{navn}""? The files stay where they are, and the lists stay in 9Notes."
 mappe_lister_stop;Knap i mappe_lister_fra_spoerg;Stop;Stop
-mappe_lister_vaek_1;Spørgsmål, når filen til en opgaveliste er væk. {antal} er filerne (ental);1 opgaveliste er forsvundet fra mappen. Skal listen i papirkurven?;1 task list has disappeared from the folder. Move the list to the trash?
-mappe_lister_vaek_n;Spørgsmål, når filerne til flere opgavelister er væk. {antal} er filerne;{antal} opgavelister er forsvundet fra mappen. Skal listerne i papirkurven?;{antal} task lists have disappeared from the folder. Move the lists to the trash?
-mappe_begge_vaek;Spørgsmål, når filer til både noter og opgavelister er væk. {antal} er filerne;{antal} filer er forsvundet fra mappen. Skal noterne og opgavelisterne til dem i papirkurven?;{antal} files have disappeared from the folder. Move their notes and task lists to the trash?
 fortrolighed;⋯-menuen og titel på vinduet;Fortrolighed;Privacy
 mangler_noegle;⋯-menuen, når enheden ikke kan læse de låste noter;Mangler nøgle;Key needed
 laas_ikke_faerdig;⋯-menuen, når et skift er stoppet med en fejl;Noterne er ikke låst færdig;Locking isn't finished

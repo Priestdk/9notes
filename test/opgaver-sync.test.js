@@ -24,18 +24,12 @@ function world({ lists = [], tasks = [], files = {} } = {}) {
     list: (id, fields) => Object.assign(w.lists.find((l) => l.id === id), fields, { updatedAt: ++now }),
   };
   w.folder.during = (op, p) => { w.writes.push(`${op} ${p}`); };
-  const check = (rec, base) => { if (!rec || rec.updatedAt !== base) throw Object.assign(new Error('ændret'), { code: 'changed' }); };
   w.app = {
     lists: async () => w.lists,
     tasks: async () => w.tasks,
     async createList({ name, now: t }) { const id = `ny${w.seq++}`; w.lists.push(L(id, name, { createdAt: t, updatedAt: t })); return id; },
-    async updateList(id, fields, { baseUpdatedAt, updatedAt }) { const l = w.lists.find((x) => x.id === id); check(l, baseUpdatedAt); Object.assign(l, fields, { updatedAt }); },
-    async trashList(id, baseUpdatedAt) { const l = w.lists.find((x) => x.id === id); check(l, baseUpdatedAt); Object.assign(l, { trashedAt: ++now, updatedAt: now }); },
-    async applyTasks(listId, { creates, updates, trash }) {
+    async createTasks(listId, creates) {
       if (w.during) w.during();
-      for (const u of [...updates, ...trash]) check(w.tasks.find((t) => t.id === u.id), u.baseUpdatedAt);
-      for (const u of updates) Object.assign(w.tasks.find((t) => t.id === u.id), u.fields, { updatedAt: u.updatedAt });
-      for (const u of trash) Object.assign(w.tasks.find((t) => t.id === u.id), { trashedAt: u.updatedAt, updatedAt: u.updatedAt });
       return creates.map((c) => { const id = `op${w.seq++}`; w.tasks.push({ id, listId, ...c }); return id; });
     },
     async saveSettings(patch) { Object.assign(w.settings, patch); },
@@ -69,17 +63,18 @@ test('første gang skrives alle lister, og appen ændres ikke', async () => {
   await w.settled();
 });
 
-test('rettelser går begge veje', async () => {
+test('nye opgaver i filen kommer ind, og appens ændringer kommer ud', async () => {
   const w = world({ lists: [L('L', 'Indkøb')], tasks: [T('a', 'Mælk')] });
   await w.run();
   w.put('Opgaver/Indkøb.md', '# Indkøb\n\nTil fest:\n- [x] Mælk\n- [ ] Brød ⏰ 2030-01-02 09:30\n');
   await w.run();
-  assert.strictEqual(w.tasks[0].done, true);
+  assert.deepStrictEqual([w.tasks[0].done, w.tasks[0].updatedAt], [false, 10]); // krydset i filen rører ikke opgaven
+  assert.strictEqual(w.text('Opgaver/Indkøb.md'), '# Indkøb\n\nTil fest:\n- [ ] Mælk\n- [ ] Brød ⏰ 2030-01-02 09:30\n');
   assert.deepStrictEqual([w.tasks[1].text, w.tasks[1].remindAt, w.tasks[1].listId], ['Brød', at('2030-01-02 09:30'), 'L']);
   await w.settled();
   w.task(w.tasks[1].id, { done: true, remindAt: null });
   await w.run();
-  assert.strictEqual(w.text('Opgaver/Indkøb.md'), '# Indkøb\n\nTil fest:\n- [x] Mælk\n- [x] Brød\n');
+  assert.strictEqual(w.text('Opgaver/Indkøb.md'), '# Indkøb\n\nTil fest:\n- [ ] Mælk\n- [x] Brød\n');
   await w.settled();
 });
 
@@ -115,7 +110,7 @@ test('en fil, der er tom et øjeblik, ændrer intet', async () => {
   await w.settled();
 });
 
-test('nyt navn i appen flytter filen, og en omdøbt fil beholder listens navn', async () => {
+test('nyt navn i appen flytter filen, og en omdøbt fil lægges tilbage', async () => {
   const w = world({ lists: [L('L', 'Indkøb')], tasks: [T('a', 'Mælk')] });
   await w.run();
   w.list('L', { name: 'Mad' });
@@ -124,15 +119,15 @@ test('nyt navn i appen flytter filen, og en omdøbt fil beholder listens navn', 
   assert.strictEqual(w.text('Opgaver/Mad.md'), '# Mad\n\n- [ ] Mælk\n');
   const f = w.folder.files.get('Opgaver/Mad.md');
   w.folder.files.delete('Opgaver/Mad.md');
-  w.put('Opgaver/Uge 3.md', `${f.text}- [ ] Brød\n`); // omdøbt og rettet
+  w.put('Opgaver/Uge 3.md', `${f.text}- [ ] Brød\n`); // omdøbt og med en ny opgave
   await w.run();
-  assert.deepStrictEqual([w.lists.length, w.lists[0].name, !!w.lists[0].trashedAt], [1, 'Mad', false]);
+  assert.deepStrictEqual([w.lists.length, w.lists[0].name, w.paths()], [1, 'Mad', ['Opgaver/Mad.md']]);
   assert.deepStrictEqual(w.live(), ['Mælk', 'Brød']);
   await w.settled();
-  w.put('Opgaver/Uge 3.md', w.text('Opgaver/Uge 3.md').replace('# Mad', '# Middag'));
+  w.put('Opgaver/Mad.md', w.text('Opgaver/Mad.md').replace('# Mad', '# Middag'));
   await w.run();
-  assert.strictEqual(w.lists[0].name, 'Middag');
-  assert.deepStrictEqual(w.paths(), ['Opgaver/Uge 3.md']);
+  assert.strictEqual(w.lists[0].name, 'Mad');
+  assert.match(w.text('Opgaver/Mad.md'), /^# Mad\n/);
   await w.settled();
 });
 
@@ -153,31 +148,18 @@ test('papirkurv fjerner filen, og en gendannet liste får også filens anden tek
   await w.settled();
 });
 
-test('en forsvundet fil spørger, når det er mange, og et ja gælder kun den', async () => {
-  const lists = ['A', 'B', 'C', 'D', 'E'].map((n) => L(n, n));
-  const w = world({ lists });
+test('slettede filer skrives igen, også når alle er væk, og appen ændres ikke', async () => {
+  const w = world({ lists: ['A', 'B', 'C'].map((n) => L(n, n)), tasks: [T('a', 'Mælk', { listId: 'A' })] });
   await w.run();
-  w.folder.files.delete('Opgaver/A.md');
-  assert.deepStrictEqual((await w.run()).pendingRemovals, []); // én af fem
-  assert.ok(w.lists[0].trashedAt);
-  w.folder.files.delete('Opgaver/B.md');
-  w.folder.files.delete('Opgaver/C.md');
-  const r = await w.run();
-  assert.deepStrictEqual(r.pendingRemovals, ['Opgaver/B.md', 'Opgaver/C.md']);
-  assert.deepStrictEqual(w.writes, []);
-  assert.ok(!w.lists[1].trashedAt);
-  await w.run({ allowRemovals: ['Opgaver/B.md'] });
-  assert.deepStrictEqual([!!w.lists[1].trashedAt, !!w.lists[2].trashedAt], [true, false]);
-});
-
-test('hele mappen væk eller ulæselig: intet kommer i papirkurven', async () => {
-  const w = world({ lists: [L('L', 'Indkøb')], tasks: [T('a', 'Mælk')] });
-  await w.run();
-  const saved = w.folder.files.get('Opgaver/Indkøb.md');
-  w.folder.files.delete('Opgaver/Indkøb.md');
-  assert.deepStrictEqual((await w.run()).pendingRemovals, ['Opgaver/Indkøb.md']);
-  assert.ok(!w.lists[0].trashedAt);
-  w.folder.files.set('Opgaver/Indkøb.md', saved);
+  const before = JSON.stringify([w.lists, w.tasks]);
+  const files = JSON.stringify(w.paths());
+  for (const gone of [['Opgaver/A.md'], w.paths()]) {
+    for (const p of gone) w.folder.files.delete(p);
+    await w.run();
+    assert.strictEqual(JSON.stringify(w.paths()), files);
+    assert.strictEqual(w.text('Opgaver/A.md'), '# A\n\n- [ ] Mælk\n');
+  }
+  assert.strictEqual(JSON.stringify([w.lists, w.tasks]), before);
   w.folder.failNextList();
   await assert.rejects(w.run());
   await w.settled();
@@ -226,18 +208,6 @@ test('stopper kørslen, efter en ny liste er oprettet, bliver den ikke oprettet 
   w.store.put = put;
   await w.run();
   assert.deepStrictEqual([w.lists.length, w.tasks.length], [1, 1]);
-  await w.settled();
-});
-
-test('en opgave rettes i appen, mens filen læses ind: kørslen stopper og tager begge med bagefter', async () => {
-  const w = world({ lists: [L('L', 'Indkøb')], tasks: [T('a', 'Køb mælk')] });
-  await w.run();
-  w.put('Opgaver/Indkøb.md', '# Indkøb\n\n- [ ] Køb sødmælk\n');
-  w.during = () => { w.during = null; w.task('a', { done: true }); };
-  await assert.rejects(w.run(), { code: 'changed' });
-  await w.run();
-  assert.deepStrictEqual([w.tasks[0].text, w.tasks[0].done], ['Køb sødmælk', true]);
-  assert.strictEqual(w.text('Opgaver/Indkøb.md'), '# Indkøb\n\n- [x] Køb sødmælk\n');
   await w.settled();
 });
 

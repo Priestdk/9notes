@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { FakeFirestore } from './fake-firestore.js';
 import { laesbartLager } from '../src/lager.js';
-import { opretOpgave, visOpgaver, markerFaerdig, OpgaveFejl } from '../src/opgaver.js';
+import { opretOpgave, visOpgaver, OpgaveFejl } from '../src/opgaver.js';
 
 const UID = 'u1';
 const L = (id) => `users/${UID}/lists/${id}`;
@@ -114,41 +114,14 @@ test('vis_opgaver viser kun åbne, levende opgaver i levende lister', async () =
   task('t6', { createdAt: 60, listId: 'c' }); // listen ligger i papirkurven
   task('t7', { createdAt: 70, listId: 'a' });
 
-  const aendret = new Date(1).toISOString();
   const alle = await visOpgaver(laesbartLager(db, UID));
   assert.deepEqual(alle, {
     lister: [
-      { id: 'b', navn: 'Opgaver', opgaver: [{ id: 't1', tekst: 't1', detaljer: 'noget', aendret }, { id: 't3', tekst: 't3', aendret }] },
-      { id: 'a', navn: 'Indkøb', opgaver: [{ id: 't7', tekst: 't7', aendret }] },
+      { id: 'b', navn: 'Opgaver', opgaver: [{ id: 't1', tekst: 't1', detaljer: 'noget' }, { id: 't3', tekst: 't3' }] },
+      { id: 'a', navn: 'Indkøb', opgaver: [{ id: 't7', tekst: 't7' }] },
     ],
   });
   const en = await visOpgaver(laesbartLager(db, UID), { liste: 'indkøb' });
   assert.deepEqual(en.lister.map((l) => l.navn), ['Indkøb']);
   await assert.rejects(visOpgaver(laesbartLager(db, UID), { liste: 'Findes ikke' }), OpgaveFejl);
-});
-
-test('marker_faerdig sætter done og en nyere updatedAt og rører intet andet', async () => {
-  const db = nyDb();
-  const { id } = await opretOpgave(laesbartLager(db, UID), { tekst: 'Betal husleje', detaljer: 'inden den 1.' });
-  const foer = db.read(T(id));
-  await new Promise((r) => setTimeout(r, 5));
-  const r = await markerFaerdig(laesbartLager(db, UID), { id });
-  assert.equal(r.faerdig, true);
-  const efter = db.read(T(id));
-  assert.equal(efter.done, true);
-  assert.ok(efter.updatedAt > foer.updatedAt); // ellers henter enhederne ikke ændringen
-  assert.deepEqual({ ...efter, done: foer.done, updatedAt: foer.updatedAt }, foer);
-  assert.match((await markerFaerdig(laesbartLager(db, UID), { id })).bemaerkning, /allerede/);
-});
-
-test('marker_faerdig afviser ukendte, slettede og ugyldige id\'er', async () => {
-  const db = nyDb();
-  db.put(T('slettet'), { id: 'slettet', text: 'x', done: false, listId: 'b', createdAt: 1, updatedAt: 1, deleted: false, trashedAt: 2 });
-  for (const id of ['findes-ikke', 'slettet']) {
-    await assert.rejects(markerFaerdig(laesbartLager(db, UID), { id }), /findes ikke/);
-  }
-  for (const id of ['', 'a/b', '../lists/a', 'x'.repeat(200), undefined]) {
-    await assert.rejects(markerFaerdig(laesbartLager(db, UID), { id }), /Ugyldigt opgave-id/);
-  }
-  assert.equal(db.read(L('a')).name, 'Indkøb');
 });

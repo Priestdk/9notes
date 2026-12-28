@@ -1,5 +1,6 @@
-/* Opgavelister og notesektioner i 9Notes: vis, opret og omdøb. */
+/* Opgavelister og notesektioner i 9Notes: vis og opret, og omdøb sektioner. */
 import { randomUUID } from 'node:crypto';
+import Ai from './ai.cjs';
 import { isLive, sammeNavn, listOrder, nyTid, OpgaveFejl } from './opgaver.js';
 
 const sectionOrder = (s) => s.order ?? s.createdAt;
@@ -53,12 +54,16 @@ export async function opretSektion(lager, { navn } = {}) {
   return { oprettet: true, id: rec.id, navn: rec.name };
 }
 
-export async function omdoeb(lager, { type, navn, nyt_navn } = {}) {
-  const alle = await hentAlle(lager, type);
-  const valgt = find(alle, type, navn);
-  const name = nytNavn(alle, type, nyt_navn, valgt.id);
-  return lager.ret(typen(type).store, valgt.id, (rec) => {
-    if (!rec || !isLive(rec) || rec.name !== valgt.name) throw new OpgaveFejl(`${typen(type).en} er ændret imens. Intet er ændret. Prøv igen.`);
+// Kun sektioner: AI må ikke rette i opgavelister. En sektion med låste noter er brugerens egen.
+export async function omdoebSektion(lager, { navn, nyt_navn } = {}) {
+  const alle = await hentAlle(lager, 'sektion');
+  const valgt = find(alle, 'sektion', navn);
+  const name = nytNavn(alle, 'sektion', nyt_navn, valgt.id);
+  if ((await lager.alle('notes')).some((n) => isLive(n) && n.sectionId === valgt.id && !Ai.mayEdit(n))) {
+    throw new OpgaveFejl(`Sektionen "${valgt.name}" har noter, der er låst for AI, så kun Dennis kan give den et nyt navn. Intet er ændret.`);
+  }
+  return lager.ret('sections', valgt.id, (rec) => {
+    if (!rec || !isLive(rec) || rec.name !== valgt.name) throw new OpgaveFejl('Sektionen er ændret imens. Intet er ændret. Prøv igen.');
     return {
       ...(rec.name !== name && { aendringer: { name, updatedAt: nyTid(rec) } }),
       svar: { omdoebt: true, id: rec.id, fra: rec.name, til: name },

@@ -40,10 +40,10 @@ const initialize = (path, headers = {}) => fetch(base + path, {
     params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'curl', version: '1' } } }),
 });
 
-test('nøgle i adressen: opret, vis og markér som færdig', async () => {
+test('nøgle i adressen: opret, og vis', async () => {
   const client = await connect(`/${KEY}/mcp`);
   const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['flyt_note', 'gendan', 'laeg_i_papirkurv', 'laes_note', 'marker_faerdig', 'omdoeb', 'opret_liste', 'opret_note', 'opret_opgave', 'opret_sektion', 'ret_note', 'ret_opgave', 'soeg_noter', 'tilfoej_til_note', 'vis_links', 'vis_noter', 'vis_opgaver', 'vis_papirkurv', 'vis_sektioner', 'vis_vejledning']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['flyt_note', 'gendan', 'laeg_i_papirkurv', 'laes_note', 'omdoeb_sektion', 'opret_liste', 'opret_note', 'opret_opgave', 'opret_sektion', 'ret_note', 'saet_ai_links', 'soeg_noter', 'tilfoej_til_note', 'vis_links', 'vis_noter', 'vis_opgaver', 'vis_papirkurv', 'vis_sektioner', 'vis_vejledning']);
   assert.deepEqual(tools.find((t) => t.name === 'opret_opgave').inputSchema.required, ['tekst']);
   assert.match(client.getInstructions(), /9Notes/);
 
@@ -57,8 +57,11 @@ test('nøgle i adressen: opret, vis og markér som færdig', async () => {
   const vist = json(await client.callTool({ name: 'vis_opgaver', arguments: {} }));
   assert.deepEqual(vist.lister[0].opgaver.map((o) => [o.id, o.tekst]), [[id, 'Ring til revisoren fredag']]);
 
-  assert.ok(!(await client.callTool({ name: 'marker_faerdig', arguments: { id } })).isError);
-  assert.equal(db.read(`users/${UID}/tasks/${id}`).done, true);
+  // AI må oprette opgaver, men aldrig rette dem: de gamle værktøjer findes ikke.
+  for (const name of ['marker_faerdig', 'ret_opgave', 'omdoeb']) {
+    const r = await client.callTool({ name, arguments: { id } }).catch(() => ({ isError: true }));
+    assert.equal(r.isError, true, name);
+  }
 
   const fejl = await client.callTool({ name: 'opret_opgave', arguments: { tekst: 'x', liste: 'Findes ikke' } });
   assert.equal(fejl.isError, true);
@@ -119,7 +122,7 @@ test('ret, flyt, omdøb, papirkurv og gendan gennem MCP', async () => {
   const { tools } = await client.listTools();
   for (const t of tools) {
     assert.equal(t.annotations.readOnlyHint, /^(vis|laes|soeg)_/.test(t.name), t.name);
-    assert.equal(!!t.annotations.destructiveHint, ['ret_note', 'ret_opgave', 'laeg_i_papirkurv'].includes(t.name), t.name);
+    assert.equal(!!t.annotations.destructiveHint, ['ret_note', 'laeg_i_papirkurv'].includes(t.name), t.name);
   }
   assert.deepEqual(tools.find((t) => t.name === 'ret_note').inputSchema.required.sort(), ['aendret', 'gammel', 'id', 'ny']);
 
@@ -132,24 +135,31 @@ test('ret, flyt, omdøb, papirkurv og gendan gennem MCP', async () => {
   assert.match(forkert.content[0].text, /ændret, siden/);
 
   await kald('opret_sektion', { navn: 'Hus' });
-  await kald('omdoeb', { type: 'sektion', navn: 'Hus', nyt_navn: 'Hjem' });
+  await kald('omdoeb_sektion', { navn: 'Hus', nyt_navn: 'Hjem' });
   assert.equal((await kald('flyt_note', { id, sektion: 'Hjem' })).sektion, 'Hjem');
   assert.equal((await kald('vis_sektioner')).sektioner[0].noter, 1);
   assert.equal((await kald('soeg_noter', { ord: 'ny tekst' })).noter[0].id, id);
-  await kald('laeg_i_papirkurv', { type: 'note', id });
+  await kald('laeg_i_papirkurv', { id });
   assert.ok((await kald('vis_papirkurv')).indhold.some((x) => x.id === id));
-  await kald('gendan', { type: 'note', id });
+  await kald('gendan', { id });
 
   await kald('opret_liste', { navn: 'Have' });
-  const o = await kald('opret_opgave', { tekst: 'Slå græs' });
-  assert.equal((await kald('ret_opgave', { id: o.id, aendret: o.aendret, liste: 'Have' })).liste, 'Have');
+  const o = await kald('opret_opgave', { tekst: 'Slå græs', liste: 'Have', paamindelse: '2099-06-01' });
+  assert.deepEqual([o.liste, o.paamindelse], ['Have', '2099-06-01T08:00']);
+  // Et gammelt kald med type kan ikke ramme en opgave.
+  const vaek = await client.callTool({ name: 'laeg_i_papirkurv', arguments: { type: 'opgave', id: o.id } });
+  assert.equal(vaek.isError, true);
+  assert.equal(db.read(`users/${UID}/tasks/${o.id}`).trashedAt, undefined);
+
+  const { aendret } = await kald('laes_note', { id });
+  assert.deepEqual((await kald('saet_ai_links', { id, aendret, links: [{ titel: 'Plan', forklaring: 'samme emne' }] })).ai_links, ['[[Plan]]: samme emne']);
   await client.close();
 });
 
 test('nøgle i headeren og adressen med /ninemcp/ foran virker også', async () => {
   for (const [path, headers] of [['/mcp', { authorization: `Bearer ${KEY}` }], [`/ninemcp/${KEY}/mcp`, {}], [`/${KEY}`, {}]]) {
     const client = await connect(path, headers);
-    assert.equal((await client.listTools()).tools.length, 20);
+    assert.equal((await client.listTools()).tools.length, 19);
     await client.close();
   }
 });

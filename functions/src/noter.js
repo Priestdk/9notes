@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import Md from './md.cjs';
 import Net from './net.cjs';
+import Ai from './ai.cjs';
 import { isLive, nyTid, sammeNavn, aendretTekst, tjekUaendret, OpgaveFejl, GYLDIGT_ID } from './opgaver.js';
 import { hentAlle, find } from './lister.js';
 import { MAKS_NOTE_BYTES } from './lager.js';
@@ -60,7 +61,7 @@ export async function opretNote(lager, { titel, indhold, sektion, vejledning_aft
 
   // Samme felter som newRecord({ html }) i app.js.
   const now = Date.now();
-  const note = { id: randomUUID(), createdAt: now, updatedAt: now, deleted: false, html, ...(valgt && { sectionId: valgt.id }) };
+  const note = { id: randomUUID(), createdAt: now, updatedAt: now, deleted: false, html, by: 'ai', aiEdit: true, ...(valgt && { sectionId: valgt.id }) };
   await lager.opret('notes', note);
   return { oprettet: true, id: note.id, titel: htmlTilLinjer(html)[0], ...(valgt && { sektion: valgt.name }), aendret: aendretTekst(note) };
 }
@@ -100,8 +101,18 @@ function tjekId(id) {
 const titelPaa = (html) => htmlTilLinjer(html)[0] ?? 'Ny note';
 function tjekKanRettes(note) {
   if (!note || !isLive(note)) throw ikkeFundet();
+  tjekLaas(note);
   if (note.archivedAt) throw arkiveret();
 }
+
+/* Kun brugeren kan åbne en note for AI, og kun i appen. Derfor er der intet værktøj til det. */
+const LAAST = 'Noten er låst for AI, så intet er ændret. Kun Dennis kan åbne den, med AI-knappen øverst i noten i 9Notes. '
+  + 'Du må gerne læse den, og du kan lægge links i den med saet_ai_links.';
+export function tjekLaas(note) {
+  if (!Ai.mayEdit(note)) throw new OpgaveFejl(LAAST);
+}
+
+const laasFelter = (note) => (Ai.mayEdit(note) ? {} : { laast_for_ai: true });
 
 export async function laesNote(lager, { id, format = 'tekst' } = {}) {
   if (!['tekst', 'md'].includes(format)) throw new OpgaveFejl('format skal være "tekst" eller "md".');
@@ -114,6 +125,8 @@ export async function laesNote(lager, { id, format = 'tekst' } = {}) {
     tekst: format === 'md' ? Md.noteToFile(note) : htmlTilLinjer(note.html, { punkter: true }).join('\n'),
     aendret: aendretTekst(note),
     ...(note.archivedAt && { arkiveret: true }),
+    ...laasFelter(note),
+    ...(note.aiLinks && { ai_links: Ai.linkLines(note.aiLinks) }),
     ...(format === 'md' && !kanVaereMd(note) && { bemaerkning: IKKE_MD }),
   };
 }
@@ -273,7 +286,7 @@ export async function retNote(lager, { id, aendret, gammel, ny, vejledning_aftal
 
 /* ---------- Links mellem noter ---------- */
 
-const linknet = (noter) => Net.build(noter.filter(isLive), { titleOf: Md.title });
+const linknet = (noter) => Net.build(noter.filter(isLive).map(Ai.withLinks), { titleOf: Md.title });
 
 // Noten er allerede rettet, så en fejl her må ikke ligne en mislykket rettelse.
 async function gamleLinks(lager, id, foer, nu) {
@@ -303,6 +316,35 @@ export async function visLinks(lager, { id } = {}) {
   };
 }
 
+/* AI's egne links i en note, også en låst: de står i et felt for sig, og brugerens tekst røres ikke.
+ * Listen erstatter den, der er der, og en tom liste fjerner den. */
+export async function saetAiLinks(lager, { id, aendret, links } = {}) {
+  tjekId(id);
+  if (!Array.isArray(links)) throw new OpgaveFejl('links skal være en liste.');
+  const net = linknet(await lager.alle('notes'));
+  const linjer = links.map(({ titel, forklaring }) => {
+    const mangler = !net.ids(String(titel ?? '')).length;
+    if (mangler) throw new OpgaveFejl(`Der er ingen note med titlen "${String(titel ?? '').trim()}". Intet er ændret. Find titlen med soeg_noter.`);
+    const hvorfor = String(forklaring ?? '').replace(/\s+/g, ' ').trim();
+    return `[[${Net.name(titel)}]]${hvorfor ? `: ${hvorfor}` : ''}`;
+  });
+  const aiLinks = Ai.parseLinks(linjer.join('\n'));
+  if (aiLinks === null) throw new OpgaveFejl('Der er for mange links, eller en forklaring er for lang. Intet er ændret.');
+  return lager.ret('notes', id, async (note) => {
+    if (!note || !isLive(note)) throw ikkeFundet();
+    if (note.archivedAt) throw new OpgaveFejl('Noten er arkiveret. Intet er ændret.');
+    tjekUaendret(note, aendret, 'laes_note');
+    const ens = (note.aiLinks ?? '') === aiLinks;
+    // order: noten beholder sin plads på listen, for dens tekst er den samme.
+    const efter = ens ? note : { ...note, aiLinks, order: noteOrder(note), updatedAt: nyTid(note) };
+    await tjekStorrelse(lager, efter);
+    return {
+      ...(!ens && { aendringer: { aiLinks, order: efter.order, updatedAt: efter.updatedAt } }),
+      svar: { gemt: true, id, titel: titelPaa(note.html), ai_links: Ai.linkLines(aiLinks), aendret: aendretTekst(efter) },
+    };
+  });
+}
+
 /* ---------- Flyt og søg ---------- */
 
 export async function flytNote(lager, { id, sektion, arkiveret: arkiv, vejledning_aftalt } = {}) {
@@ -316,6 +358,7 @@ export async function flytNote(lager, { id, sektion, arkiveret: arkiv, vejlednin
   }
   return lager.ret('notes', id, async (note, hent) => {
     if (!note || !isLive(note)) throw ikkeFundet();
+    tjekLaas(note);
     if (valgt) {
       const s = await hent('sections', valgt.id);
       if (!s || !isLive(s)) throw new OpgaveFejl('Sektionen er lige blevet slettet. Intet er ændret.');
@@ -359,7 +402,7 @@ export async function soegNoter(lager, { ord, arkiverede = false, antal } = {}) 
       return {
         id: note.id, titel: titelPaa(note.html),
         uddrag: `${start ? '…' : ''}${stykke}${start + UDDRAG < tekst.length ? '…' : ''}`,
-        ...(sektion && { sektion }), ...(note.archivedAt && { arkiveret: true }), aendret: aendretTekst(note),
+        ...(sektion && { sektion }), ...(note.archivedAt && { arkiveret: true }), ...laasFelter(note), aendret: aendretTekst(note),
       };
     }),
     i_alt: fundet.length,

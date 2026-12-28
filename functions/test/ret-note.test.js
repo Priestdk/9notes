@@ -8,7 +8,7 @@ const P = (s) => `users/u1/${s}`;
 const iso = (t) => new Date(t).toISOString();
 function setup(html = '<h1>Rejse</h1><p>Tag <b>pas</b> med</p><ul><li>sok</li><li>sko</li></ul>', ekstra = {}) {
   const db = new FakeFirestore();
-  db.put(P('notes/a'), { id: 'a', createdAt: 1, updatedAt: 10, deleted: false, html, order: 3, sectionId: 's1', nyt: 7, ...ekstra });
+  db.put(P('notes/a'), { id: 'a', createdAt: 1, updatedAt: 10, deleted: false, aiEdit: true, html, order: 3, sectionId: 's1', nyt: 7, ...ekstra });
   db.put(P('sections/s1'), { id: 's1', name: 'Ferie', createdAt: 1, updatedAt: 1, deleted: false, order: 1 });
   db.put(P('sections/s2'), { id: 's2', name: 'Arbejde', createdAt: 2, updatedAt: 2, deleted: false, order: 2 });
   const lager = laesbartLager(db, 'u1');

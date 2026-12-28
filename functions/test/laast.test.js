@@ -5,11 +5,9 @@ import { readFileSync } from 'node:fs';
 import Krypto from '../src/krypto.cjs';
 import { FakeFirestore } from './fake-firestore.js';
 import { aabnLager, meldBroen, offentligNoegle, OpgaveFejl } from '../src/lager.js';
-import { opretOpgave, visOpgaver, markerFaerdig } from '../src/opgaver.js';
+import { opretOpgave, visOpgaver } from '../src/opgaver.js';
 import { opretNote, visNoter, laesNote, tilfoejTilNote } from '../src/noter.js';
 import { retNote, flytNote } from '../src/noter.js';
-import { retOpgave } from '../src/opgaver.js';
-import { laegIPapirkurv, gendan } from '../src/papirkurv.js';
 import { sendDueReminders } from '../src/paamindelser.js';
 
 const UID = 'u1';
@@ -27,8 +25,8 @@ async function setup({ access = true, state = 'active' } = {}) {
   await put('lists', { id: 'l1', name: 'Opgaver', createdAt: 1, updatedAt: 1, deleted: false });
   await put('tasks', { id: 't1', text: 'Vand blomster', done: false, listId: 'l1', createdAt: 1, updatedAt: 1, deleted: false, remindAt: FUTURE });
   db.put(P('reminders/t1'), await box.lockReminder({ id: 't1', updatedAt: 1, text: 'Vand blomster', listId: 'l1', remindAt: FUTURE }, null, 1));
-  await put('notes', { id: 'n1', html: '<h1>Rejse</h1><p>Pas</p>', createdAt: 1, updatedAt: 5, deleted: false, nyt: 7 });
-  await put('notes', { id: 'n2', html: '<p>Arkiveret</p>', createdAt: 1, updatedAt: 6, deleted: false, archivedAt: 6 });
+  await put('notes', { id: 'n1', html: '<h1>Rejse</h1><p>Pas</p>', createdAt: 1, updatedAt: 5, deleted: false, aiEdit: true, nyt: 7 });
+  await put('notes', { id: 'n2', html: '<p>Arkiveret</p>', createdAt: 1, updatedAt: 6, deleted: false, aiEdit: true, archivedAt: 6 });
   const open = () => aabnLager({ db, uid: UID, privateKey: pair.privateKey });
   const read = async (store, id) => box.unlockRecord(store, db.read(P(`e_${store}/${id}`)));
   return { db, pair, box, secret, open, read };
@@ -56,13 +54,6 @@ test('med adgang kan alle værktøjer det samme som før, og intet ligger læsba
   const all = JSON.stringify([...s.db.store], (k, v) => (ArrayBuffer.isView(v) ? Buffer.from(v).toString('latin1') : v));
   assert.doesNotMatch(all, /billet|Hemmelig|Kamera|Vand|Rejse/);
   assert.ok(![...s.db.store.keys()].some((p) => /\/(notes|tasks|lists)\//.test(p)));
-});
-
-test('en færdig opgave mister sin påmindelse', async () => {
-  const s = await setup();
-  await markerFaerdig(await s.open(), { id: 't1' });
-  assert.equal((await s.read('tasks', 't1')).done, true);
-  assert.equal(s.db.read(P('reminders/t1')), undefined);
 });
 
 test('uden adgang, med en forkert nøgle og efter et nøgleskift svarer broen, at den skal slås til', async () => {
@@ -97,7 +88,7 @@ test('fjernes adgangen midt i et kald, skrives intet', async () => {
 
 test('en låst note, der bliver for stor, afvises uden ændringer', async () => {
   const s = await setup();
-  s.db.put(P('e_notes/n1'), await s.box.lockRecord('notes', { id: 'n1', html: `<p>${'x'.repeat(1_040_000)}</p>`, createdAt: 1, updatedAt: 5, deleted: false }));
+  s.db.put(P('e_notes/n1'), await s.box.lockRecord('notes', { id: 'n1', html: `<p>${'x'.repeat(1_040_000)}</p>`, createdAt: 1, updatedAt: 5, deleted: false, aiEdit: true }));
   await assert.rejects(tilfoejTilNote(await s.open(), { id: 'n1', indhold: 'y'.repeat(9000) }), /for stor/);
   assert.equal((await s.read('notes', 'n1')).updatedAt, 5);
 });
@@ -126,7 +117,7 @@ test('en låst påmindelse sendes låst, kun én gang, og enheden kan låse den 
     { text: 'Vand blomster', listId: 'l1' });
 });
 
-test('låst: rettelser og kopien ligger låst, og påmindelsen følger opgaven', async () => {
+test('låst: rettelser, kopien og en ny opgaves påmindelse ligger låst', async () => {
   const s = await setup();
   const iso = (t) => new Date(t).toISOString();
   await retNote(await s.open(), { id: 'n1', aendret: iso(5), gammel: 'Pas', ny: 'Visum' });
@@ -138,19 +129,8 @@ test('låst: rettelser og kopien ligger låst, og påmindelsen følger opgaven',
   await flytNote(await s.open(), { id: 'n2', arkiveret: false });
   assert.equal((await s.read('notes', 'n2')).archivedAt, null);
 
-  const r = await retOpgave(await s.open(), { id: 't1', aendret: iso(1), tekst: 'Vand kaktus' });
-  assert.equal((await s.box.unlockReminder('t1', s.db.read(P('reminders/t1')))).text, 'Vand kaktus');
-  await retOpgave(await s.open(), { id: 't1', aendret: r.aendret, paamindelse: '' });
-  assert.equal(s.db.read(P('reminders/t1')), undefined);
+  const o = await opretOpgave(await s.open(), { tekst: 'Vand kaktus', paamindelse: '2099-01-01T08:00' });
+  assert.equal((await s.box.unlockReminder(o.id, s.db.read(P(`reminders/${o.id}`)))).text, 'Vand kaktus');
   const all = JSON.stringify([...s.db.store], (k, v) => (ArrayBuffer.isView(v) ? Buffer.from(v).toString('latin1') : v));
   assert.doesNotMatch(all, /Visum|kaktus|Rejse|Claudes/);
-});
-
-test('låst: ligger listen i papirkurven, sendes dens påmindelser ikke, og de kommer tilbage med den', async () => {
-  const s = await setup();
-  await laegIPapirkurv(await s.open(), { type: 'liste', id: 'l1' });
-  assert.equal(s.db.read(P('reminders/t1')), undefined);
-  assert.equal((await s.read('tasks', 't1')).updatedAt, 1, 'opgaven selv ændres ikke');
-  await gendan(await s.open(), { type: 'liste', id: 'l1' });
-  assert.equal((await s.box.unlockReminder('t1', s.db.read(P('reminders/t1')))).text, 'Vand blomster');
 });

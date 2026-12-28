@@ -24,9 +24,10 @@ test('ny note har præcis de felter, appen selv giver en note', async () => {
   const before = Date.now();
   const r = await opretNote(laesbartLager(db, UID), { titel: ' Indkøb ', indhold: 'mælk\n\n- brød\n* ost\nslut' });
   const note = db.read(N(r.id));
-  assert.deepEqual(Object.keys(note).sort(), Object.keys(newRecord()({ html: '' })).sort());
+  assert.deepEqual(Object.keys(note).sort(), Object.keys(newRecord()({ html: '', by: 'user', aiEdit: false })).sort());
   assert.equal(note.html, '<h1>Indkøb</h1><p>mælk</p><ul><li>brød</li><li>ost</li></ul><p>slut</p>');
   assert.equal(note.deleted, false);
+  assert.deepEqual([note.by, note.aiEdit], ['ai', true]);
   assert.ok(note.createdAt >= before && note.updatedAt === note.createdAt);
   assert.equal(r.titel, 'Indkøb');
   assert.match(note.id, /^[0-9a-f-]{36}$/);
@@ -73,7 +74,7 @@ test('htmlTilLinjer kan bevare punkter som linjer med "- "', () => {
 // En note med formatering, en tabel og et billede, som broen ikke må røre.
 const RIG = '<h1>Møde</h1><p><b>Fed</b> og <i>kursiv</i></p>'
   + '<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table><p><img src="data:image/png;base64,AAAA" alt="x"></p>';
-const note = (id, html, ekstra = {}) => ({ id, createdAt: 1, updatedAt: 10, deleted: false, html, ...ekstra });
+const note = (id, html, ekstra = {}) => ({ id, createdAt: 1, updatedAt: 10, deleted: false, aiEdit: true, html, ...ekstra });
 
 test('laes_note: id, titel og hele teksten med punkter', async () => {
   const db = new FakeFirestore();

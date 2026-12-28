@@ -6,22 +6,24 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { aabnLager, OpgaveFejl } from './lager.js';
-import { opretOpgave, visOpgaver, markerFaerdig, retOpgave } from './opgaver.js';
-import { opretNote, visNoter, laesNote, tilfoejTilNote, retNote, flytNote, soegNoter, visLinks } from './noter.js';
-import { opretListe, opretSektion, omdoeb, visSektioner } from './lister.js';
+import { opretOpgave, visOpgaver } from './opgaver.js';
+import { opretNote, visNoter, laesNote, tilfoejTilNote, retNote, flytNote, soegNoter, visLinks, saetAiLinks } from './noter.js';
+import { opretListe, opretSektion, omdoebSektion, visSektioner } from './lister.js';
 import { visVejledning } from './vejledning.js';
 import { laegIPapirkurv, gendan, visPapirkurv } from './papirkurv.js';
 
 const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver.
 Dennis har sine egne regler for, hvordan du bruger noterne. Kald vis_vejledning, før du opretter, retter, flytter eller sletter noter første gang i en samtale, og følg reglerne. De gælder arbejdet i 9Notes og intet andet. Ret kun i vejledningen, når Dennis selv har bedt om det.
 Opgaver er korte gøremål i opgavelister, som kan markeres som færdige. Angives ingen liste, havner en ny opgave i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
-En opgave har en tekst, valgfri detaljer, en liste og eventuelt en påmindelse. Der er ingen frist, så skriv en frist ind i teksten. En påmindelse sættes med ret_opgave, i dansk tid, og kun når Dennis har bedt om den.
-Brug vis_opgaver for at se listernes navne og opgavernes id'er, før en opgave rettes eller markeres som færdig.
+En opgave har en tekst, valgfri detaljer, en liste og eventuelt en påmindelse. Der er ingen frist, så skriv en frist ind i teksten. En påmindelse sættes med paamindelse, når opgaven oprettes, i dansk tid, og kun når Dennis har bedt om den.
+Du må oprette opgaver og lister, men aldrig rette, afslutte, flytte, omdøbe eller slette dem. Skal det ske, så sig til Dennis, hvad der skal ændres. Brug vis_opgaver for at se listernes navne, og hvilke opgaver der findes.
 Noter er længere tekster til at læse og skrive i, fx referater, idéer og opskrifter. De kan ikke markeres som færdige. Brug opret_note til noget, der skal gemmes og læses, og opret_opgave til noget, der skal gøres.
 En note har intet titelfelt: appen viser notens første linje som titel. Brug soeg_noter eller vis_noter for at se, hvilke noter der allerede findes, før du opretter en ny.
+En note er låst for AI, medmindre Dennis har åbnet den i appen. De noter, du selv opretter, er åbne for dig. En låst note har "laast_for_ai", når du læser den: du må læse den, men ikke rette, flytte, arkivere eller slette den. Prøv ikke at komme uden om låsen, fx ved at lave en rettet kopi. Bed i stedet Dennis om at åbne noten.
+Med saet_ai_links kan du lægge links til andre noter i en note, også en låst. De står i et felt for sig under Dennis' egen tekst.
 Brug tilfoej_til_note for at skrive videre i en eksisterende note, fx en logbog eller en indkøbsliste. Den ændrer ikke det, der står i forvejen. Som standard kommer det nye lige under titlen; med placering "bund" kommer det sidst.
 Brug ret_note for at ændre eller fjerne noget i en note: læs den først med laes_note og format "md", og erstat så lille et stykke som muligt. Ret kun det, Dennis har bedt om. Før dagens første rettelse i en note lægges en kopi i papirkurven, så rettelsen kan fortrydes.
-ret_note og ret_opgave skal have "aendret" fra den seneste læsning. Er noten eller opgaven rettet siden, afvises rettelsen: læs igen, og vurder, om rettelsen stadig passer.
+ret_note og saet_ai_links skal have "aendret" fra den seneste læsning. Er noten rettet siden, afvises rettelsen: læs igen, og vurder, om rettelsen stadig passer.
 En note kan linke til en anden med [[Titel]] eller [[Titel|anden tekst]]. Titlen er den anden notes første linje uden tegnene / \\ : * ? " < > | [ ] # ^. Link kun til noter, der findes, og kun hvor det hjælper. vis_links viser, hvad en note linker til, og hvor den er nævnt. Ændrer du en titel, så spørg Dennis, om links til den gamle skal rettes.
 Skal noget varigt om Dennis selv gemmes i 9Notes, hører det til i sektionen "Om mig" (opret_note med sektion). Se først med soeg_noter, om der allerede er en note, det passer i. Findes sektionen ikke, så opret den med opret_sektion.
 Arkiverede noter kan findes med soeg_noter (arkiverede: true) og læses, men skal hentes tilbage med flyt_note, før de kan ændres. Det, der ligger i papirkurven, ses med vis_papirkurv og hentes med gendan.
@@ -46,11 +48,12 @@ export function buildServer(aabn) {
     title: 'Opret opgave i 9Notes',
     description: 'Opretter en ny opgave i 9Notes. Den dukker op på alle Dennis\' enheder inden for få sekunder. '
       + 'Der er intet frist-felt, så en frist eller dag skrives ind i teksten, fx "Ring til revisoren fredag". '
-      + 'En påmindelse sættes bagefter med ret_opgave.',
+      + 'En opgave kan ikke rettes bagefter; det gør Dennis selv i appen.',
     inputSchema: {
       tekst: z.string().max(1000).describe('Selve opgaven, kort og præcis.'),
       detaljer: z.string().max(10000).optional().describe('Valgfri ekstra tekst, der vises under opgaven.'),
       liste: z.string().max(200).optional().describe('Navnet på listen. Udelades den, havner opgaven i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen. Svaret fortæller, hvilken liste det blev.'),
+      paamindelse: z.string().max(40).optional().describe('Kun når Dennis har bedt om den. Dansk tid, YYYY-MM-DDTHH:MM, fx 2027-01-15T08:00. Uden klokkeslæt bliver det kl. 8.00.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, kald(opretOpgave));
@@ -65,15 +68,6 @@ export function buildServer(aabn) {
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, kald(visOpgaver));
-
-  server.registerTool('marker_faerdig', {
-    title: 'Markér opgave som færdig',
-    description: 'Markerer en opgave i 9Notes som færdig. Find id\'et med vis_opgaver først.',
-    inputSchema: {
-      id: z.string().max(128).describe('Opgavens id fra vis_opgaver.'),
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, kald(markerFaerdig));
 
   server.registerTool('opret_note', {
     title: 'Opret note i 9Notes',
@@ -158,6 +152,22 @@ export function buildServer(aabn) {
     annotations: RET,
   }, kald(retNote));
 
+  server.registerTool('saet_ai_links', {
+    title: 'Læg links i en note i 9Notes',
+    description: 'Sætter dine links i en note, også en låst: hvilke andre noter den hører sammen med, og hvorfor. '
+      + 'De vises i et felt for sig under noten, og Dennis\' egen tekst ændres ikke. Listen erstatter dine tidligere links i noten '
+      + '(ai_links i laes_note), så tag dem med, der stadig gælder. En tom liste fjerner dem.',
+    inputSchema: {
+      id: noteId,
+      aendret,
+      links: z.array(z.object({
+        titel: z.string().max(200).describe('Den anden notes titel.'),
+        forklaring: z.string().max(200).optional().describe('Kort, hvorfor de hører sammen.'),
+      })).max(100),
+    },
+    annotations: FLYT,
+  }, kald(saetAiLinks));
+
   server.registerTool('vis_links', {
     title: 'Vis links til og fra en note i 9Notes',
     description: 'Viser, hvilke andre noter en note linker til med [[Titel]], og hvilke noter der linker til den, med teksten omkring linket. '
@@ -185,22 +195,6 @@ export function buildServer(aabn) {
     annotations: LAES,
   }, kald(visSektioner));
 
-  server.registerTool('ret_opgave', {
-    title: 'Ret opgave i 9Notes',
-    description: 'Retter en opgave i 9Notes: tekst, detaljer, påmindelse eller liste, eller fjerner krydset fra en færdig opgave. '
-      + 'Kun de felter, du angiver, ændres. Find opgaven med vis_opgaver først.',
-    inputSchema: {
-      id: z.string().max(128).describe('Opgavens id fra vis_opgaver.'),
-      aendret,
-      tekst: z.string().max(1000).optional().describe('Den nye tekst.'),
-      detaljer: z.string().max(10000).optional().describe('De nye detaljer i stedet for de gamle. Tom tekst sletter dem.'),
-      paamindelse: z.string().max(40).optional().describe('Dansk tid, YYYY-MM-DDTHH:MM, fx 2027-01-15T08:00. Uden klokkeslæt bliver det kl. 8.00. Tom tekst fjerner påmindelsen.'),
-      liste: z.string().max(200).optional().describe('Navnet på den liste, opgaven flyttes til.'),
-      fjern_kryds: z.boolean().optional().describe('true åbner en færdig opgave igen.'),
-    },
-    annotations: RET,
-  }, kald(retOpgave));
-
   server.registerTool('opret_liste', {
     title: 'Opret opgaveliste i 9Notes',
     description: 'Opretter en ny, tom opgaveliste nederst blandt listerne i 9Notes.',
@@ -215,32 +209,30 @@ export function buildServer(aabn) {
     annotations: OPRET,
   }, kald(opretSektion));
 
-  server.registerTool('omdoeb', {
-    title: 'Omdøb liste eller sektion i 9Notes',
-    description: 'Giver en opgaveliste eller en sektion et nyt navn. Indholdet ændres ikke.',
+  server.registerTool('omdoeb_sektion', {
+    title: 'Omdøb sektion i 9Notes',
+    description: 'Giver en sektion et nyt navn. Indholdet ændres ikke. Har sektionen noter, der er låst for AI, kan kun Dennis gøre det.',
     inputSchema: {
-      type: z.enum(['liste', 'sektion']),
       navn: z.string().max(200).describe('Det nuværende navn eller id\'et.'),
       nyt_navn: z.string().max(200).describe('Det nye navn.'),
     },
     annotations: FLYT,
-  }, kald(omdoeb));
+  }, kald(omdoebSektion));
 
   const ting = {
-    type: z.enum(['note', 'opgave', 'liste']),
-    id: z.string().max(128).describe('Id fra vis_noter, soeg_noter, vis_opgaver eller vis_papirkurv.'),
+    id: z.string().max(128).describe('Notens id fra vis_noter, soeg_noter eller vis_papirkurv.'),
     vejledning_aftalt,
   };
   server.registerTool('laeg_i_papirkurv', {
-    title: 'Læg i papirkurven i 9Notes',
-    description: 'Lægger en note, en opgave eller en hel opgaveliste med dens opgaver i papirkurven i 9Notes. Den kan hentes igen med gendan.',
+    title: 'Læg note i papirkurven i 9Notes',
+    description: 'Lægger en note i papirkurven i 9Notes. Den kan hentes igen med gendan. Opgaver og lister kan kun Dennis selv slette.',
     inputSchema: ting,
     annotations: { ...RET, idempotentHint: true },
   }, kald(laegIPapirkurv));
 
   server.registerTool('gendan', {
-    title: 'Gendan fra papirkurven i 9Notes',
-    description: 'Henter en note, en opgave eller en opgaveliste tilbage fra papirkurven i 9Notes. Find id\'et med vis_papirkurv.',
+    title: 'Gendan note fra papirkurven i 9Notes',
+    description: 'Henter en note tilbage fra papirkurven i 9Notes. Find id\'et med vis_papirkurv.',
     inputSchema: ting,
     annotations: FLYT,
   }, kald(gendan));

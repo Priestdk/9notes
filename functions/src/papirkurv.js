@@ -1,39 +1,36 @@
 /* Papirkurven i 9Notes, som i app.js: trashedAt sættes og fjernes. Intet slettes permanent herfra. */
 import { tjekVejledning } from './vejledning.js';
-import { isLive, nyTid, OpgaveFejl, GYLDIGT_ID } from './opgaver.js';
+import { tjekLaas } from './noter.js';
+import { nyTid, OpgaveFejl, GYLDIGT_ID } from './opgaver.js';
 
-const STORES = { note: 'notes', opgave: 'tasks', liste: 'lists' };
-
-function tjek(type, id) {
-  if (!Object.hasOwn(STORES, type)) throw new OpgaveFejl('type skal være "note", "opgave" eller "liste".');
-  if (!GYLDIGT_ID.test(String(id ?? ''))) throw ikkeFundet(type);
+const ikkeFundet = () => new OpgaveFejl('Der findes ikke en note med det id i 9Notes. '
+  + 'Brug vis_noter eller soeg_noter for at finde det rigtige id, eller vis_papirkurv, hvis den ligger i papirkurven.');
+function tjekId(id) {
+  if (!GYLDIGT_ID.test(String(id ?? ''))) throw ikkeFundet();
 }
-const ikkeFundet = (type) => new OpgaveFejl(`Der findes ikke en ${type} med det id i 9Notes. `
-  + `Brug ${type === 'note' ? 'vis_noter eller soeg_noter' : 'vis_opgaver'} for at finde det rigtige id, eller vis_papirkurv, hvis den ligger i papirkurven.`);
 
-export async function laegIPapirkurv(lager, { type, id, vejledning_aftalt } = {}) {
-  tjek(type, id);
-  return lager.ret(STORES[type], id, (rec) => {
-    if (!rec || rec.deleted) throw ikkeFundet(type);
-    const svar = { i_papirkurv: true, type, id };
-    if (type === 'note') tjekVejledning(vejledning_aftalt, rec.html);
-    if (rec.trashedAt) return { svar: { ...svar, bemaerkning: 'Den lå allerede i papirkurven.' } };
-    return { aendringer: { trashedAt: Date.now(), updatedAt: nyTid(rec), ...(rec.archivedAt && { archivedAt: null }) }, svar };
+// Kun noter: AI må oprette opgaver og lister, men aldrig slette eller gendanne dem.
+export async function laegIPapirkurv(lager, { id, vejledning_aftalt } = {}) {
+  tjekId(id);
+  return lager.ret('notes', id, (note) => {
+    if (!note || note.deleted) throw ikkeFundet();
+    tjekLaas(note);
+    tjekVejledning(vejledning_aftalt, note.html);
+    const svar = { i_papirkurv: true, id };
+    if (note.trashedAt) return { svar: { ...svar, bemaerkning: 'Den lå allerede i papirkurven.' } };
+    return { aendringer: { trashedAt: Date.now(), updatedAt: nyTid(note), ...(note.archivedAt && { archivedAt: null }) }, svar };
   });
 }
 
-export async function gendan(lager, { type, id, vejledning_aftalt } = {}) {
-  tjek(type, id);
-  return lager.ret(STORES[type], id, async (rec, hent) => {
-    if (!rec || rec.deleted) throw ikkeFundet(type);
-    const svar = { gendannet: true, type, id };
-    if (type === 'note') tjekVejledning(vejledning_aftalt, rec.html);
-    if (type === 'opgave' && rec.listId) {
-      const liste = await hent('lists', rec.listId);
-      if (liste && !isLive(liste)) svar.bemaerkning = `Listen "${liste.name}" ligger i papirkurven, så opgaven kan først ses, når listen også gendannes (id ${liste.id}).`;
-    }
-    if (!rec.trashedAt) return { svar: { ...svar, bemaerkning: 'Den lå ikke i papirkurven.' } };
-    return { aendringer: { trashedAt: null, updatedAt: nyTid(rec) }, svar };
+export async function gendan(lager, { id, vejledning_aftalt } = {}) {
+  tjekId(id);
+  return lager.ret('notes', id, (note) => {
+    if (!note || note.deleted) throw ikkeFundet();
+    tjekLaas(note);
+    tjekVejledning(vejledning_aftalt, note.html);
+    const svar = { gendannet: true, id };
+    if (!note.trashedAt) return { svar: { ...svar, bemaerkning: 'Den lå ikke i papirkurven.' } };
+    return { aendringer: { trashedAt: null, updatedAt: nyTid(note) }, svar };
   });
 }
 

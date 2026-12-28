@@ -9,7 +9,7 @@ import { visVejledning } from '../src/vejledning.js';
 
 const P = (s) => `users/u1/${s}`;
 const iso = (t) => new Date(t).toISOString();
-const n = (db, id, html, x = {}) => db.put(P(`notes/${id}`), { id, createdAt: 1, updatedAt: 10, deleted: false, html, ...x });
+const n = (db, id, html, x = {}) => db.put(P(`notes/${id}`), { id, createdAt: 1, updatedAt: 10, deleted: false, aiEdit: true, html, ...x });
 function setup() {
   const db = new FakeFirestore();
   n(db, 'v', '<h1>Vejledning til AI</h1><p>Søg <b>først</b>.</p>');
@@ -42,27 +42,26 @@ test('vejledningen kan kun ændres, når brugeren har bedt om det', async () => 
   await afvist(retNote(lager, ret));
   await afvist(tilfoejTilNote(lager, { id: 'v', indhold: 'x' }));
   await afvist(flytNote(lager, { id: 'v', arkiveret: true }));
-  await afvist(laegIPapirkurv(lager, { type: 'note', id: 'v' }));
+  await afvist(laegIPapirkurv(lager, { id: 'v' }));
   // En note mere med titlen ville sætte reglerne ud af kraft.
   await afvist(opretNote(lager, { titel: 'Guide for AI', indhold: 'x' }));
   await afvist(opretNote(lager, { indhold: 'vejledning til ai\nx' }));
   await afvist(retNote(lager, { id: 'a', aendret: iso(10), gammel: '# Andet', ny: '# Vejledning til AI' }));
   await afvist(tilfoejTilNote(setupTom(db), { id: 'tom', indhold: 'Vejledning til AI' }));
   n(db, 'g', '<h1>Guide for AI</h1>', { trashedAt: 1 });
-  await afvist(gendan(lager, { type: 'note', id: 'g' }));
+  await afvist(gendan(lager, { id: 'g' }));
   assert.equal(JSON.stringify(db.read(P('notes/v'))), foer);
   assert.equal(db.read(P('notes/a')).html, '<h1>Andet</h1><p>tekst</p>');
 
   assert.equal((await retNote(lager, { ...ret, vejledning_aftalt: true })).rettet, true);
   assert.match(db.read(P('notes/v')).html, /Led/);
-  assert.equal((await laegIPapirkurv(lager, { type: 'note', id: 'v', vejledning_aftalt: true })).i_papirkurv, true);
+  assert.equal((await laegIPapirkurv(lager, { id: 'v', vejledning_aftalt: true })).i_papirkurv, true);
 });
 function setupTom(db) { n(db, 'tom', '<p><br></p>'); return laesbartLager(db, 'u1'); }
 
-test('andre noter, opgaver og sletning virker uden vejledning_aftalt', async () => {
+test('andre noter virker uden vejledning_aftalt', async () => {
   const { db, lager } = setup();
-  db.put(P('tasks/t'), { id: 't', text: 'Vejledning til AI', createdAt: 1, updatedAt: 1, deleted: false });
-  assert.equal((await laegIPapirkurv(lager, { type: 'opgave', id: 't' })).i_papirkurv, true);
   assert.equal((await tilfoejTilNote(lager, { id: 'a', indhold: 'Vejledning til AI' })).tilfoejet, true);
   assert.equal((await flytNote(lager, { id: 'a', arkiveret: true })).flyttet, true);
+  assert.equal((await laegIPapirkurv(lager, { id: 'a' })).i_papirkurv, true);
 });

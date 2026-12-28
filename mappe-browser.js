@@ -9,7 +9,7 @@
  *
  * Indstillingerne ligger i lageret settings under nøglen 'mappe':
  * { handle, connected, archive, tasks, lists, excluded, fallback, sectionFallback, listFallback, conflict,
- *   sectionFolders, pendingRemovals, pendingLists, guide }. lists: opgavelisterne er med (tasks er mappens navn).
+ *   sectionFolders, pendingRemovals, guide }. lists: opgavelisterne er med (tasks er mappens navn).
  * guide: vejledningen til AI i CLAUDE.md og AGENTS.md: { on, files: { navn: det, 9Notes skrev sidst },
  *   force: [navne, brugeren lige har valgt til] } (se vejledning.js).
  * Indekset (sidste afstemning pr. fil) ligger i lageret files med stien som nøgle, både for noter
@@ -238,11 +238,10 @@
   };
 
   /* ---------- Status ---------- */
-  // pendingRemovals: stierne til alle forsvundne filer, der ventes svar om; pendingLists er dem af
-  // dem, der er opgavelister. skippedReasons: sti → 'size' (for stor), 'encoding' (ikke UTF-8) eller 'unreadable' (kan ikke
+  // pendingRemovals: stierne til alle forsvundne filer, der ventes svar om. skippedReasons: sti → 'size' (for stor), 'encoding' (ikke UTF-8) eller 'unreadable' (kan ikke
   // læses lige nu) for filerne i skipped. failures: fejl i træk. progress: { done, total } under
   // en kørsel, ellers null. guide: CLAUDE.md og AGENTS.md → 'ok', 'edited' (rettet af andre) eller 'error'.
-  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], pendingLists: [], guide: {}, error: null, failures: 0, progress: null };
+  let status = { state: 'off', folderName: null, lastSync: null, fileCount: 0, skipped: [], skippedReasons: {}, pendingRemovals: [], guide: {}, error: null, failures: 0, progress: null };
   const listeners = new Set();
   function setStatus(patch) {
     status = { ...status, ...patch };
@@ -391,10 +390,10 @@
         sectionFallback: d.sectionFallback,
         listFallback: d.listFallback,
         conflict: d.conflict,
-        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [], pendingLists: [], guide: null } : {}),
+        ...(resetIndex || other ? { sectionFolders: {}, pendingRemovals: [], guide: null } : {}),
       });
       connected = true;
-      setStatus({ state: 'ok', folderName: handle.name, skipped: [], skippedReasons: {}, pendingRemovals: [], pendingLists: [] });
+      setStatus({ state: 'ok', folderName: handle.name, skipped: [], skippedReasons: {}, pendingRemovals: [] });
       queued = { full: true, allowRemovals: [] }; // et ja til fjernelser gjaldt den gamle mappe
     },
     async disconnect() {
@@ -405,7 +404,7 @@
     },
     // Slås listerne fra, bliver filerne og indekset, som de er, så det kan fortsætte senere.
     async setLists(on) {
-      await saveSettings({ lists: !!on, listFallback: window.nineApp.folderDefaults().listFallback, ...(on ? {} : { pendingLists: [] }) });
+      await saveSettings({ lists: !!on, listFallback: window.nineApp.folderDefaults().listFallback });
       queued = { full: true, allowRemovals: [] };
     },
     // Slås vejledningen fra, fjerner næste kørsel kun det, 9Notes selv har skrevet.
@@ -492,21 +491,21 @@
       const folder = createFolder(settings.handle, { tasks: settings.tasks });
       const app = { ...window.nineApp.folderApp, saveSettings };
       const result = await Mappe.sync({
-        folder, app, settings, index: { ...index, all: async () => Opgaver.splitIndex(await index.all()).notes }, busyId: window.nineApp.busyId(), allowRemovals, now: Date.now(), full, onProgress,
+        folder, app, settings: { ...settings, lockUnset: window.nineApp.aiChosen(), rejected: window.nineApp.folderDefaults().rejected }, index: { ...index, all: async () => Opgaver.splitIndex(await index.all()).notes }, busyId: window.nineApp.busyId(), allowRemovals, now: Date.now(), full, onProgress,
       });
       const listResult = settings.lists
-        ? await Opgaver.sync({ folder, index, app: { ...window.nineApp.listApp, saveSettings }, settings, allowRemovals, now: Date.now(), full })
-        : { pendingRemovals: [], skipped: [], skippedReasons: {}, fileCount: 0 };
+        ? await Opgaver.sync({ folder, index, app: window.nineApp.listApp, settings, now: Date.now(), full })
+        : { skipped: [], skippedReasons: {}, fileCount: 0 };
       const guide = await syncGuide(folder, settings);
       retries = 0;
       // Filerne, der hører til en note eller en opgaveliste.
       const fileCount = Opgaver.splitIndex(await index.all()).notes.size + listResult.fileCount;
-      const pendingRemovals = [...result.pendingRemovals, ...listResult.pendingRemovals];
+      const { pendingRemovals } = result;
       setStatus({
         state: pendingRemovals.length ? 'confirmRemovals' : 'ok',
         lastSync: Date.now(), fileCount,
         skipped: [...result.skipped, ...listResult.skipped], skippedReasons: { ...result.skippedReasons, ...listResult.skippedReasons },
-        pendingRemovals, pendingLists: listResult.pendingRemovals, guide, progress: null,
+        pendingRemovals, guide, progress: null,
       });
     } catch (err) {
       if (status.progress) setStatus({ progress: null });
@@ -642,7 +641,7 @@
       changeTimer = setTimeout(() => run(), WRITE_DELAY);
     },
     status() {
-      return { ...status, skipped: [...status.skipped], skippedReasons: { ...status.skippedReasons }, pendingRemovals: [...status.pendingRemovals], pendingLists: [...(status.pendingLists || [])], guide: { ...status.guide } };
+      return { ...status, skipped: [...status.skipped], skippedReasons: { ...status.skippedReasons }, pendingRemovals: [...status.pendingRemovals], guide: { ...status.guide } };
     },
 
     onStatus(callback) {

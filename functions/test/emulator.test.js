@@ -6,7 +6,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import Krypto from '../src/krypto.cjs';
 import { aabnLager } from '../src/lager.js';
 import { laesNote, retNote } from '../src/noter.js';
-import { retOpgave, visOpgaver } from '../src/opgaver.js';
+import { opretOpgave } from '../src/opgaver.js';
 import { laegIPapirkurv, gendan, visPapirkurv } from '../src/papirkurv.js';
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST;
@@ -22,7 +22,7 @@ for (const laast of [false, true]) {
     const poster = {
       lists: [{ id: 'l1', name: 'Opgaver', createdAt: 1, updatedAt: 1, deleted: false }],
       tasks: [{ id: 't1', text: 'Vand', done: false, listId: 'l1', createdAt: 1, updatedAt: 1, deleted: false, remindAt: FREMTID }],
-      notes: [{ id: 'n1', html: '<h1>T</h1><p>en</p><p>to</p>', createdAt: 1, updatedAt: 5, deleted: false }],
+      notes: [{ id: 'n1', html: '<h1>T</h1><p>en</p><p>to</p>', createdAt: 1, updatedAt: 5, deleted: false, aiEdit: true }],
     };
     if (laast) {
       await user.collection('keys').doc('account').set({ v: 1, state: 'active', kid: box.kid });
@@ -42,13 +42,7 @@ for (const laast of [false, true]) {
     await gendan(await open(), kurv.indhold[0]);
     assert.match((await laesNote(await open(), { id: kurv.indhold[0].id })).tekst, /^T \(før Claudes rettelse .*\)\nen\nto$/);
 
-    const t = (await visOpgaver(await open())).lister[0].opgaver[0];
-    await retOpgave(await open(), { id: 't1', aendret: t.aendret, tekst: 'Vand kaktus' });
-    const reminder = async () => (await user.collection('reminders').doc('t1').get()).exists;
-    assert.equal(await reminder(), laast);
-    await laegIPapirkurv(await open(), { type: 'liste', id: 'l1' });
-    assert.equal(await reminder(), false);
-    await gendan(await open(), { type: 'liste', id: 'l1' });
-    assert.equal(await reminder(), laast);
+    const { id } = await opretOpgave(await open(), { tekst: 'Vand kaktus', paamindelse: '2099-01-01T08:00' });
+    assert.equal((await user.collection('reminders').doc(id).get()).exists, laast);
   });
 }

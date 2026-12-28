@@ -37,14 +37,14 @@ test('render skriver åbne, ventende og færdige opgaver', () => {
 function base(text, tasks) {
   return { text, name: Opgaver.parse(text).heading, tasks: tasks.map((t) => Opgaver.snapshot(t)) };
 }
-const merge = (o) => Opgaver.merge({ list: { id: 'L', name: 'L', updatedAt: 1 }, now: 1000, mtime: 500, ...o });
+const merge = (o) => Opgaver.merge({ list: { id: 'L', name: 'L', updatedAt: 1 }, now: 1000, ...o });
 
 test('uændret giver intet, også med CRLF, BOM og anden tekst', () => {
   const text = '\ufeff# L\r\n\r\nNoget tekst\r\n* [ ] a\r\n\tdetalje\r\n- punkt';
   const tasks = [T('a', 'a', { details: 'detalje' })];
   const r = merge({ base: base(text, tasks), text, tasks });
   assert.strictEqual(r.text, text);
-  assert.deepStrictEqual([r.creates, r.updates, r.trash], [[], [], []]);
+  assert.deepStrictEqual(r.creates, []);
 });
 
 test('appens ændringer retter kun opgavens linje', () => {
@@ -54,46 +54,36 @@ test('appens ændringer retter kun opgavens linje', () => {
   const r = merge({ base: base(text, before), text, tasks });
   assert.strictEqual(r.text, '# L\r\n\r\nIntro\r\n* [x] a\r\n\tdetalje\r\nMidt\r\n- [ ] c2\r\n- [ ] ny\r\n    x\r\n\r\nSlut\r\n');
   assert.deepStrictEqual(r.ids, ['a', 'c', 'd']);
-  assert.deepStrictEqual([r.creates, r.updates, r.trash], [[], [], []]);
+  assert.deepStrictEqual(r.creates, []);
 });
 
-test('filens ændringer kommer ind i appen', () => {
-  const old = '# L\n\n- [ ] Køb mælk\n- [ ] Ring til tandlægen\n- [ ] Vask bil\n';
-  const tasks = [T('a', 'Køb mælk'), T('b', 'Ring til tandlægen'), T('c', 'Vask bil')];
-  const text = '# L\n\n- [x] Køb mælk\n- [ ] Ring til tandlægen i dag ⏰ 2030-01-02 08:00\n- [ ] Skriv brev\n    til Bo\n';
+test('kun nye opgaver kommer ind: alt andet i filen skrives tilbage, som det er i appen', () => {
+  const old = '# L\n\n- [ ] Køb mælk\n- [ ] Ring til tandlægen\n- [ ] Vask bil\n    udenpå\n';
+  const tasks = [T('a', 'Køb mælk'), T('b', 'Ring til tandlægen'), T('c', 'Vask bil', { details: 'udenpå' })];
+  const text = '# L\n\nTekst\n- [x] Køb mælk\n- [ ] Ring til tandlægen i dag ⏰ 2030-01-02 08:00\n    husk kort\n- [ ] Skriv brev\n    til Bo\n';
   const r = merge({ base: base(old, tasks), text, tasks });
-  assert.strictEqual(r.text, text);
-  assert.deepStrictEqual(r.updates, [{ id: 'a', fields: { done: true, remindAt: null } }, { id: 'b', fields: { text: 'Ring til tandlægen i dag', remindAt: at('2030-01-02 08:00') } }]);
+  assert.strictEqual(r.text, '# L\n\nTekst\n- [ ] Køb mælk\n- [ ] Ring til tandlægen\n- [ ] Skriv brev\n    til Bo\n- [ ] Vask bil\n    udenpå\n');
   assert.deepStrictEqual(r.creates, [{ text: 'Skriv brev', done: false, details: 'til Bo' }]);
-  assert.deepStrictEqual(r.trash, ['c']);
+  assert.deepStrictEqual(r.ids, ['a', 'b', null, 'c']);
+  assert.deepStrictEqual(Object.keys(r).sort(), ['creates', 'ids', 'text']);
 });
 
-test('en slettet og en ny, helt anden opgave er to opgaver', () => {
+test('erstattes en opgave af en helt anden, bliver den gamle, og den nye oprettes', () => {
   const tasks = [T('a', 'Køb mælk')];
   const r = merge({ base: base('- [ ] Køb mælk\n', tasks), text: '- [ ] Ring til banken\n', tasks });
-  assert.deepStrictEqual(r.trash, ['a']);
   assert.strictEqual(r.creates[0].text, 'Ring til banken');
+  assert.strictEqual(r.text, '- [ ] Ring til banken\n- [ ] Køb mælk\n');
 });
 
-test('forskellige felter flettes, og samme felt følger den nyeste ændring', () => {
-  const old = '- [ ] Køb mælk\n';
+test('er opgaven rettet begge steder, gælder appen, også når filen er nyest', () => {
   const was = [T('a', 'Køb mælk')];
-  const text = '- [ ] Køb sødmælk\n';
-  const both = merge({ base: base(old, was), text, tasks: [{ ...was[0], done: true, updatedAt: 600 }] });
-  assert.strictEqual(both.text, '- [x] Køb sødmælk\n');
-  assert.deepStrictEqual(both.updates, [{ id: 'a', fields: { text: 'Køb sødmælk' } }]);
-  const app = merge({ base: base(old, was), text, tasks: [{ ...was[0], text: 'Køb minimælk', updatedAt: 600 }] });
-  assert.strictEqual(app.text, '- [ ] Køb minimælk\n');
-  assert.deepStrictEqual(app.updates, []);
-  const file = merge({ base: base(old, was), text, tasks: [{ ...was[0], text: 'Køb minimælk', updatedAt: 400 }] });
-  assert.strictEqual(file.text, text);
-  assert.deepStrictEqual(file.updates, [{ id: 'a', fields: { text: 'Køb sødmælk' } }]);
+  const r = merge({ base: base('- [ ] Køb mælk\n', was), text: '- [ ] Køb sødmælk\n', tasks: [{ ...was[0], done: true, updatedAt: 20 }] });
+  assert.deepStrictEqual([r.text, r.creates], ['- [x] Køb mælk\n', []]);
 });
 
 test('fjernet i filen, men rettet i appen: opgaven skrives igen', () => {
   const was = [T('a', 'Køb mælk'), T('b', 'b')];
   const r = merge({ base: base('- [ ] Køb mælk\n- [ ] b\n', was), text: '- [ ] b\n', tasks: [{ ...was[0], details: 'økologisk', updatedAt: 20 }, was[1]] });
-  assert.deepStrictEqual(r.trash, []);
   assert.strictEqual(r.text, '- [ ] b\n- [ ] Køb mælk\n    økologisk\n');
 });
 
@@ -102,7 +92,8 @@ test('uden sidste afstemning lægges fil og liste sammen uden dubletter', () => 
   assert.strictEqual(r.text, '# L\n- [ ] a\n- [ ] b\n- [ ] c\n');
   assert.deepStrictEqual(r.creates.map((c) => c.text), ['a']);
   assert.deepStrictEqual(r.ids, [null, '1', '2']);
-  assert.deepStrictEqual([r.updates, r.trash], [[], []]);
+  // Filens kryds sætter ikke et kryds i appen, og detaljer, der kun står i filen, bliver der.
+  assert.strictEqual(merge({ base: null, text: '- [x] a\n    b\n', tasks: [T('1', 'a')] }).text, '- [ ] a\n    b\n');
 });
 
 test('en gammel påmindelse bliver ikke til en ny, og linjen ændres ikke', () => {
@@ -112,12 +103,10 @@ test('en gammel påmindelse bliver ikke til en ny, og linjen ændres ikke', () =
   assert.strictEqual(r.text, text);
 });
 
-test('navnet følger overskriften, og et nyt navn i appen retter den', () => {
+test('overskriften følger listens navn i appen', () => {
   const b = { ...base('# L\n', []), name: 'L' };
-  assert.strictEqual(merge({ base: b, text: '# Ny\n', tasks: [] }).name, 'Ny');
-  const r = merge({ base: b, text: '# L\n', tasks: [], list: { id: 'L', name: 'Bedre', updatedAt: 20 } });
-  assert.strictEqual(r.name, null);
-  assert.strictEqual(r.text, '# Bedre\n');
+  assert.strictEqual(merge({ base: b, text: '# Ny\n', tasks: [] }).text, '# L\n');
+  assert.strictEqual(merge({ base: b, text: '# L\n', tasks: [], list: { id: 'L', name: 'Bedre', updatedAt: 20 } }).text, '# Bedre\n');
 });
 
 test('en ny opgave i en fil uden afsluttende linjeskift', () => {
@@ -130,7 +119,7 @@ test('en kodeblok, der ikke er lukket, skjuler ikke opgaverne under den', () => 
   const was = [T('a', 'a'), T('b', 'b')];
   const text = '- [ ] a\n```\n- [ ] b\n';
   const r = merge({ base: base('- [ ] a\n- [ ] b\n', was), text, tasks: was });
-  assert.deepStrictEqual([r.trash, r.text], [[], text]);
+  assert.strictEqual(r.text, text);
   assert.strictEqual(merge({ base: null, text: 'ord\n```\n', tasks: [T('c', 'c')] }).text, 'ord\n```\n\n- [ ] c\n');
 });
 

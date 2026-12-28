@@ -1,9 +1,10 @@
 /* Mappe: noterne som md-filer i en mappe, brugeren vælger. Her findes filnavne, de stier,
  * noterne skal have, og planen for, hvad en afstemning skal gøre (rene funktioner), og til sidst
  * scan og sync, der udfører planen mod en mappe-grænseflade. Bruges af app.js og testene
- * (require). Kræver md.js. */
+ * (require). Kræver md.js og ai.js. */
 (function (root) {
   const Md = typeof module !== 'undefined' && module.exports ? require('./md.js') : root.Md;
+  const Ai = typeof module !== 'undefined' && module.exports ? require('./ai.js') : root.Ai;
 
   // Tegn, som filnavne og [[links]] ikke tåler.
   const ILLEGAL_RE = /[\/\\:*?"<>|\[\]#^]/g;
@@ -176,7 +177,13 @@
   }
 
   // Det, indekset husker om noten, da note og fil sidst var ens. Se plan.
-  const syncFields = (note) => ({ noteUpdatedAt: note.updatedAt || 0, title: Md.title(note.html), noteKey: shortHash(contentKey(note)) });
+  // locked: er noten låst for AI (se lockUnset i plan)? aiKey fortæller, om filen har låsens mærke,
+  // og hvilke af AI's links der står i den; den er kun med, når der er noget at huske.
+  const linksKey = (links) => (links ? shortHash(links) : '');
+  const aiKey = (locked, links) => (locked ? 'L' : '') + linksKey(links);
+  const aiField = (key) => (key ? { aiKey: key } : {});
+  const syncFields = (note, locked = false) => ({ ...noteFields(note), ...aiField(aiKey(locked, note.aiLinks)) });
+  const noteFields = (note) => ({ noteUpdatedAt: note.updatedAt || 0, title: Md.title(note.html), noteKey: shortHash(contentKey(note)) });
 
   // Html med " (label)" bag titlen (første linje). Lykkes det ikke, kommer titlen øverst som et afsnit.
   function conflictHtml(html, label) {
@@ -190,6 +197,9 @@
     const escaped = want.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     return `<p>${escaped}</p>${html}`;
   }
+
+  // Er en note låst for AI? Se lockUnset under plan.
+  const lockedBy = (settings) => (note) => !Ai.mayEdit(note) && (note.aiEdit !== undefined || !!settings.lockUnset);
 
   /* plan(state) → { actions, pendingRemovals, skipped, sectionFolders }. Ren funktion uden I/O.
    *
@@ -212,6 +222,13 @@
    * En forsvundet fil lægger kun noten i papirkurven, hvis noten ikke er rettet i appen siden
    * sidste afstemning (ny tekst eller titel; ny placering alene tæller ikke). En rettet note
    * vinder: den skrives igen på sin ønskede sti, og det er ikke en fjernelse.
+   *
+   * Låst for AI (se ai.js): en md-fil kan være rettet af AI, så en låst note ændres aldrig af sin fil.
+   * Er filen rettet, lægges dens udgave i papirkurven (rejected), og filen skrives igen. Er den
+   * slettet, flyttet eller omdøbt, lægges den tilbage (putBack). Kun AI's links kan komme ind
+   * (aiLinks), og kun når teksten er den samme. Er alle filer væk på én gang, spørges der som ellers:
+   * det ligner ikke en rettelse. settings.lockUnset: noter uden feltet aiEdit er låst. Det er de,
+   * når brugeren har svaret på, hvem der må rette i dem.
    *
    * Handlingerne udføres i rækkefølge. Felterne ud over dem i planen:
    * - import og conflict har sectionId (en eksisterende sektion eller null) ud over
@@ -244,6 +261,8 @@
     const dirs = (state.dirs || []).filter((d) => !d.startsWith('.') && nameKey(d) !== nameKey(settings.tasks));
     const notesById = new Map(notes.map((n) => [n.id, n]));
     const isLive = (n) => n && !n.deleted && !n.trashedAt;
+    const isLocked = lockedBy(settings);
+    const emptied = !files.size && index.size > 0;
     const oldFolders = settings.sectionFolders || {};
     const excluded = new Set(settings.excluded);
 
@@ -302,6 +321,8 @@
       const targets = new Set(inside.filter(([p]) => movedTo.has(p)).map(([p]) => topOf(movedTo.get(p))));
       const [to] = targets;
       if (targets.size !== 1 || !to || known.has(nameKey(to))) continue;
+      // Er der en låst note i mappen, beholder sektionen sit navn, og noten lægges tilbage.
+      if (inside.some(([, e]) => isLive(notesById.get(e.id)) && isLocked(notesById.get(e.id)))) continue;
       renamed.set(s.id, to);
       known.add(nameKey(to));
       folderSection.set(nameKey(to), s.id);
@@ -383,6 +404,7 @@
     const info = new Map();
     const hold = new Set(); // noter, der ikke får flere handlinger i denne kørsel
     const trashes = [];
+    const away = new Map(); // låste noter, hvis fil er flyttet (→ stien nu) eller slettet (→ null)
 
     const patch = (n, fields) => patched.set(n.id, { ...(patched.get(n.id) ?? n), ...fields });
     function importInto(n, path, version, place, times) {
@@ -396,12 +418,12 @@
     // dens mappe får lov at ligge urørt.
     function importNew(path) {
       const f = files.get(path);
-      const version = Md.fileToNote(f.text);
+      const version = Ai.fromFile(f.text);
       const place = placeOf(path, null);
       if (!Md.title(version.html) || excluded.has(place.sectionId)) return;
       ensureSection(place);
       const id = `\u0000fil:${path}`;
-      fileActions.push({ type: 'import', id: null, path, html: version.html, frontmatter: version.frontmatter, ...placeFields(place), createdAt: f.mtime, order: f.mtime, updatedAt: now });
+      fileActions.push({ type: 'import', id: null, path, html: version.html, frontmatter: version.frontmatter, ...(version.aiLinks && { aiLinks: version.aiLinks }), ...placeFields(place), createdAt: f.mtime, order: f.mtime, updatedAt: now });
       added.push({ id, html: version.html, frontmatter: version.frontmatter, sectionId: place.sectionId, archivedAt: place.archived ? now : null, createdAt: f.mtime, order: f.mtime, updatedAt: now });
       current.set(id, path);
     }
@@ -423,6 +445,26 @@
       if (path) current.set(id, path);
     }
 
+    // AI's links er ændret i filen. Er de også ændret i appen, gælder appen.
+    const linksTouched = (n, e, version) => {
+      const was = (e.aiKey ?? '').replace(/^L/, '');
+      return linksKey(version.aiLinks) !== was && linksKey(n.aiLinks) === was;
+    };
+    function takeLinks(n, path, version) {
+      fileActions.push({ type: 'aiLinks', id: n.id, path, aiLinks: version.aiLinks, updatedAt: now });
+      patch(n, { aiLinks: version.aiLinks, updatedAt: now });
+    }
+    // Filens udgave af en låst note. Ligger den der allerede (en kørsel stoppede halvvejs, eller AI
+    // prøver igen), lægges den ikke i papirkurven en gang til.
+    const trashKeys = new Set(notes.filter((n) => n.trashedAt && !n.deleted).map(contentKey));
+    function reject(n, version) {
+      const html = conflictHtml(version.html, settings.rejected || 'ikke gemt');
+      const key = contentKey({ html, frontmatter: version.frontmatter });
+      if (!Md.title(version.html) || trashKeys.has(key)) return;
+      trashKeys.add(key);
+      fileActions.push({ type: 'rejected', ofId: n.id, html, frontmatter: version.frontmatter });
+    }
+
     const seen = new Set();
     for (const [path, e] of entries) {
       const n = notesById.get(e.id);
@@ -432,6 +474,8 @@
       // updatedAt stiger også ved ny placering eller rækkefølge. Kun tekst og titel tæller her.
       const edited = appChanged && (e.noteKey === undefined || syncFields(n).noteKey !== e.noteKey);
       const retitled = appChanged && (e.title === undefined || Md.title(n.html) !== e.title);
+      const locked = isLive(n) && isLocked(n);
+      const marked = !!n && (e.aiKey ?? '') !== aiKey(isLocked(n), n.aiLinks); // låsens mærke eller AI's links skal rettes i filen
       const extra = seen.has(e.id); // to poster for samme note: den første gælder
       seen.add(e.id);
 
@@ -442,7 +486,7 @@
       if (f && f.hash === e.hash) {
         if (!n || extra) continue; // ukendt note: filen får lov at ligge
         current.set(n.id, path);
-        info.set(n.id, { edited, retitled, write: edited, same: true });
+        info.set(n.id, { edited, retitled, write: edited, mark: marked, same: true });
         continue;
       }
       if (f) {
@@ -455,18 +499,26 @@
           importNew(path); // noten er væk eller i papirkurven: filens udgave bliver en ny note
           continue;
         }
-        const version = Md.fileToNote(f.text);
-        if (!Md.title(version.html)) {
+        const version = Ai.fromFile(f.text);
+        if (locked) {
+          const same = contentKey(version) === contentKey(n) || shortHash(contentKey(version)) === e.noteKey;
+          if (!same) reject(n, version);
+          else if (linksTouched(n, e, version)) takeLinks(n, path, version);
+          current.set(n.id, path);
+          info.set(n.id, { edited, retitled, write: true });
+        } else if (!Md.title(version.html)) {
           // Filen er tom eller uden titel, fx et øjeblik under en synkronisering: den venter, til
           // der står noget i den, og noten røres ikke.
           hold.add(n.id);
         } else if (contentKey(version) === contentKey(n)) {
           fileActions.push({ type: 'link', id: n.id, path });
+          if (linksTouched(n, e, version)) takeLinks(n, path, version);
           current.set(n.id, path);
           info.set(n.id, { edited, retitled, write: false });
         } else if (!edited) {
           // Teksten er kun rettet i filen. Er noten flyttet i appen, beholder den sin nye placering.
           importInto(n, path, version, placeOfNote(n), { order: now, updatedAt: now });
+          if (linksTouched(n, e, version)) takeLinks(n, path, version);
           info.set(n.id, {});
         } else if (f.mtime > n.updatedAt) {
           if (Md.normalize(n.html) || n.frontmatter) conflict(n, n, path); // en tom note er ikke værd at gemme
@@ -484,6 +536,10 @@
       if (to) {
         if (busy) {
           hold.add(e.id);
+        } else if (locked) {
+          away.set(n.id, to);
+          current.set(n.id, path);
+          info.set(n.id, { write: edited, mark: marked });
         } else if (!n) {
           importNew(to);
         } else if (!isLive(n)) {
@@ -501,7 +557,10 @@
       // Filen er væk. En note, der er rettet i appen siden, er nyere end sletningen: den får
       // ingen sti her og skrives derfor igen i anden runde.
       if (busy) hold.add(e.id);
-      else if (isLive(n) && edited) info.set(n.id, { edited, retitled, write: true });
+      else if (locked && !emptied) {
+        away.set(n.id, null);
+        current.set(n.id, path);
+      } else if (isLive(n) && edited) info.set(n.id, { edited, retitled, write: true });
       else trashes.push({ type: 'trash', id: e.id, path });
     }
 
@@ -547,16 +606,16 @@
     for (const path of newFiles) {
       if (consumed.has(path)) continue;
       if (excluded.has(placeOf(path, null).sectionId)) continue; // se importNew
-      const version = Md.fileToNote(files.get(path).text);
+      const version = Ai.fromFile(files.get(path).text);
       const match = unlinked.get(contentKey(version))?.shift();
       if (match) {
         // Ligger filen et andet sted, end noten hører til, følger noten filen (se import ovenfor).
         // Noten i brug får ikke import; den forbindes bare.
         const place = placeOf(path, match);
-        if (match.id !== busyId && !samePlace(place, placeOfNote(match))) importInto(match, path, match, place, { order: match.order, updatedAt: now });
+        if (match.id !== busyId && !isLocked(match) && !samePlace(place, placeOfNote(match))) importInto(match, path, match, place, { order: match.order, updatedAt: now });
         else fileActions.push({ type: 'link', id: match.id, path });
         current.set(match.id, path);
-        info.set(match.id, {});
+        info.set(match.id, { mark: aiKey(isLocked(match), match.aiLinks) !== aiKey(version.marked, version.aiLinks) });
       } else if (!hiddenKeys.has(contentKey(version))) {
         importNew(path);
       }
@@ -566,7 +625,9 @@
     /* ---------- Anden runde: fra noterne til mappen ---------- */
     const vNotes = notes.map((n) => patched.get(n.id) ?? n).concat(added).sort(oldestFirst);
     const desired = desiredPaths(vNotes, { sections: vSections, settings: vSettings, current, fallback, dirs });
-    const write = (n, path) => noteActions.push({ type: 'write', id: n.id, path, text: Md.noteToFile({ html: n.html, frontmatter: n.frontmatter }) });
+    const write = (n, path) => noteActions.push({ type: 'write', id: n.id, path, text: Ai.toFile(n, isLocked(n)) });
+    // Teksten er den samme, så kun låsens mærke og AI's links rettes i filen, og resten bliver, som den er skrevet.
+    const mark = (n, path) => noteActions.push({ type: 'mark', id: n.id, path });
     // En ledig sti i den ønskede mappe. Med keepName beholder filen sit navn, hvis det er ledigt.
     function target(n, want, cur, keepName) {
       const path = keepName ? join(dirOf(want), cur.slice(cur.lastIndexOf('/') + 1)) : want;
@@ -577,18 +638,33 @@
       if (hold.has(n.id) || isTemp(n.id) && !current.has(n.id)) continue;
       const cur = current.get(n.id);
       const want = desired.get(n.id);
-      const { edited = false, retitled = false, write: mustWrite = false, same = false } = info.get(n.id) ?? {};
+      const { edited = false, retitled = false, write: mustWrite = false, mark: mustMark = false, same = false } = info.get(n.id) ?? {};
       if (n.id === busyId) {
         // Noten i brug skrives kun på sin nuværende sti og kun over en uændret fil.
         if (cur && want && same && mustWrite) write(n, cur);
+        else if (cur && want && same && mustMark) mark(n, cur);
         continue;
       }
       if (!want) {
         // En note uden titel, som ikke er rettet i appen, beholder sin fil.
         const gone = !isLive(n) || (vFolders.has(n.sectionId) && excluded.has(n.sectionId)) || edited;
-        if (cur && gone && !isTemp(n.id)) {
+        if (away.has(n.id)) {
+          // En låst note, der ikke længere skal have en fil, og hvis fil er flyttet: den nye fil er den samme.
+          if (gone && away.get(n.id) && isFree(cur, n.id)) {
+            noteActions.push({ type: 'putBack', id: n.id, from: away.get(n.id), to: claim(cur), was: cur }, { type: 'remove', id: n.id, path: cur });
+          }
+        } else if (cur && gone && !isTemp(n.id)) {
           noteActions.push({ type: 'remove', id: n.id, path: cur });
         }
+        continue;
+      }
+      if (away.has(n.id)) {
+        // En låst note, hvis fil er flyttet eller slettet: den lægges tilbage, helst på sin gamle sti.
+        const from = away.get(n.id);
+        const to = target(n, want, null, false);
+        if (from) noteActions.push({ type: 'putBack', id: n.id, from, to, was: cur });
+        if (!from || mustWrite) write(n, to);
+        else if (mustMark) mark(n, to);
         continue;
       }
       if (!cur) {
@@ -606,15 +682,16 @@
       }
       if (isTemp(n.id)) continue;
       if (mustWrite) write(n, to);
+      else if (mustMark) mark(n, to);
     }
 
     /* ---------- Sektionsmapperne efter kørslen ---------- */
     // Mapperne øverst, der stadig har md-filer, når handlingerne er udført.
     const after = new Set([...files.keys()].map(nameKey));
     for (const a of [...fileActions, ...noteActions]) {
-      if (a.type === 'move') after.delete(nameKey(a.from));
+      if (a.type === 'move' || a.type === 'putBack') after.delete(nameKey(a.from));
       if (a.type === 'remove') after.delete(nameKey(a.path));
-      const added = a.type === 'move' ? a.to : a.type === 'write' || a.type === 'conflict' ? a.path : null;
+      const added = a.type === 'move' || a.type === 'putBack' ? a.to : a.type === 'write' || a.type === 'conflict' ? a.path : null;
       if (added) after.add(nameKey(added));
     }
     const leftIn = new Set([...after].filter((p) => p.includes('/')).map((p) => p.slice(0, p.indexOf('/'))));
@@ -710,6 +787,8 @@
    * - importNote får import-handlingen med sectionId slået op (også for en sektion, der lige er
    *   oprettet), og for en konfliktkopi en handling med type 'conflict', id null og createdAt,
    *   order og updatedAt = now. Uden id opretter den en ny note; ellers retter den noten.
+   * - setAiLinks(id, links, { baseUpdatedAt, updatedAt }) gemmer AI's links i noten og intet andet.
+   *   keepRejected({ html, frontmatter, now }) lægger en ny note direkte i papirkurven.
    * - baseUpdatedAt (på importNote-handlingen og som andet argument til trashNote) er notens
    *   updatedAt, som sync kender den. Er den levende notes updatedAt en anden, har brugeren
    *   (eller skyen) rettet noten imens: så skal importNote og trashNote kaste en fejl med code
@@ -796,6 +875,14 @@
       return { mtime: known.mtime, size: known.size };
     }
     const baseOf = (id) => versions.get(id)?.updatedAt;
+    const isLocked = lockedBy(settings);
+    // Mærket og AI's links, som de står i filen nu. Passer de ikke med noten, skrives filen igen.
+    function fileAi(path) {
+      const f = files.get(path);
+      if (f?.text === undefined) return aiField(map.get(path)?.aiKey);
+      const { marked, aiLinks } = Ai.fromFile(f.text);
+      return aiField(aiKey(marked, aiLinks));
+    }
     /* Note-felterne til en fil, som import eller link forbinder med noten. Er filen flyttet
      * udefra (notens forrige post har samme kontrolsum), har den stadig den tekst, posten
      * beskriver, også når noten er rettet siden: en write bagefter skriver notens nye tekst.
@@ -804,7 +891,7 @@
     function noteFieldsFor(path, id, version) {
       const h = files.get(path)?.hash;
       const prev = [...map].find(([p, e]) => e.id === id && p !== path && e.hash === h)?.[1];
-      return prev ? { noteUpdatedAt: prev.noteUpdatedAt, title: prev.title, noteKey: prev.noteKey } : syncFields(version);
+      return prev ? { noteUpdatedAt: prev.noteUpdatedAt, title: prev.title, noteKey: prev.noteKey } : noteFields(version);
     }
 
     let failure = null;
@@ -826,7 +913,7 @@
           const id = (await app.importNote(action)) ?? a.id;
           const version = { ...(versions.get(id) ?? {}), id, html: a.html, frontmatter: a.frontmatter, updatedAt: a.updatedAt };
           versions.set(id, version);
-          await put(a.path, id, { ...scanned(a.path), ...noteFieldsFor(a.path, id, version) });
+          await put(a.path, id, { ...scanned(a.path), ...noteFieldsFor(a.path, id, version), ...fileAi(a.path) });
         } else if (a.type === 'conflict') {
           const action = { ...a, id: null, sectionId: resolve(a), createdAt: now, order: now, updatedAt: now };
           const id = await app.importNote(action);
@@ -843,11 +930,33 @@
           const version = versions.get(a.id);
           // Teksten er lavet af denne udgave. Passer de ikke sammen, er der en fejl i planen, og
           // indekset ville huske en tekst, der ikke er i filen.
-          if (!version || Md.noteToFile(version) !== a.text) throw new Error(`Uventet tekst til ${a.path}`);
+          if (!version || Ai.toFile(version, isLocked(version)) !== a.text) throw new Error(`Uventet tekst til ${a.path}`);
           const stat = await folder.write(a.path, a.text, await expect(a.path));
           const h = await hash(a.text);
           disk.set(a.path, { ...stat, hash: h });
-          await put(a.path, a.id, { hash: h, ...stat, ...syncFields(version) });
+          await put(a.path, a.id, { hash: h, ...stat, ...syncFields(version, isLocked(version)) });
+        } else if (a.type === 'mark') {
+          const version = versions.get(a.id);
+          const expected = await expect(a.path);
+          const text = Ai.retag(await folder.read(a.path), version, isLocked(version));
+          const stat = await folder.write(a.path, text, expected);
+          const h = await hash(text);
+          disk.set(a.path, { ...stat, hash: h });
+          const { aiKey: _old, ...rest } = map.get(a.path);
+          await put(a.path, a.id, { ...rest, hash: h, ...stat, ...aiField(aiKey(isLocked(version), version.aiLinks)) });
+        } else if (a.type === 'rejected') {
+          await app.keepRejected({ html: a.html, frontmatter: a.frontmatter, now });
+        } else if (a.type === 'aiLinks') {
+          await app.setAiLinks(a.id, a.aiLinks, { baseUpdatedAt: baseOf(a.id), updatedAt: a.updatedAt });
+          versions.set(a.id, { ...versions.get(a.id), aiLinks: a.aiLinks, updatedAt: a.updatedAt });
+        } else if (a.type === 'putBack') {
+          const e = map.get(a.was);
+          const stat = await folder.move(a.from, a.to, await expect(a.from));
+          disk.set(a.to, { ...stat, hash: disk.get(a.from).hash });
+          disk.delete(a.from);
+          await remove(a.was);
+          const { id, mtime, size, ...rest } = e;
+          await put(a.to, id, { ...rest, ...stat });
         } else if (a.type === 'move') {
           const e = map.get(a.from);
           if (!e) throw new Error(`Filen er ikke i indekset: ${a.from}`);
@@ -867,7 +976,7 @@
           if (n && !n.deleted && !n.trashedAt) await app.trashNote(a.id, n.updatedAt);
           await remove(a.path);
         } else if (a.type === 'link') {
-          await put(a.path, a.id, { ...scanned(a.path), ...noteFieldsFor(a.path, a.id, versions.get(a.id)) });
+          await put(a.path, a.id, { ...scanned(a.path), ...noteFieldsFor(a.path, a.id, versions.get(a.id)), ...fileAi(a.path) });
         } else {
           throw new Error(`Ukendt handling: ${a.type}`);
         }

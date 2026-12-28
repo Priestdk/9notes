@@ -174,21 +174,23 @@
     return result;
   }
 
-  /* merge({ list, tasks, base, text, mtime, now }) → { text, ids, creates, updates, trash, name }
+  /* Filen er til at læse i og til nye opgaver. En md-fil kan rettes af AI, og AI må aldrig ændre en
+   * opgave, så kun nye linjer kommer ind i appen. Er en kendt opgave rettet, afkrydset eller fjernet
+   * i filen, skrives den tilbage, som den er i appen.
+   *
+   * merge({ list, tasks, base, text, now }) → { text, ids, creates }
    * list: listen i appen. tasks: alle appens opgaver (også fra andre lister og papirkurven).
    * base: { text, name, tasks: [snapshot] } fra sidste afstemning (tasks svarer til opgaverne i
-   * base.text i rækkefølge), eller null. text og mtime: filen nu.
+   * base.text i rækkefølge), eller null. text: filen nu.
    * Resultatet: text er filens nye tekst (den samme, når intet skal skrives) og ids dens opgaver i
-   * rækkefølge (null: den næste i creates). updates: [{ id, fields }]. name: listens nye navn eller null. */
-  function merge({ list, tasks, base, text, mtime, now }) {
+   * rækkefølge (null: den næste i creates). */
+  function merge({ list, tasks, base, text, now }) {
     const file = parse(text);
     const was = base ? parse(base.text) : { tasks: [], heading: null };
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const inList = (t) => !!t && !t.deleted && !t.trashedAt && t.listId === list.id;
     const known = new Set(base ? base.tasks.map((s) => s.id) : []);
     const creates = [];
-    const updates = [];
-    const trash = [];
     const edits = new Map(); // indeks i file.tasks → null (fjernes) eller { text, state, details }
 
     // Filens felter til appen. En påmindelse, der er overstået, sættes ikke.
@@ -201,19 +203,6 @@
       const { done, remindAt } = stateFields(t.state);
       creates.push({ text: t.text, done, ...(remindAt ? { remindAt } : {}), ...(t.details ? { details: t.details } : {}) });
       return null;
-    }
-    function update(t, want) {
-      const have = fieldsOf(t);
-      const fields = {};
-      if (want.text !== have.text) fields.text = want.text;
-      if (want.details !== have.details) fields.details = want.details;
-      if (want.state !== have.state) {
-        const s = stateFields(want.state);
-        if (!!t.done !== s.done) fields.done = s.done;
-        if ((t.remindAt || null) !== s.remindAt) fields.remindAt = s.remindAt;
-        if (s.done) fields.remindAt = null;
-      }
-      if (Object.keys(fields).length) updates.push({ id: t.id, fields });
     }
     function edit(i, want) {
       const t = file.tasks[i];
@@ -235,14 +224,11 @@
           ids.push(create(t));
           return;
         }
-        // Samme opgave i filen og appen uden en fælles fortid: den nyeste gælder, og detaljer,
-        // der kun står det ene sted, bevares.
+        // Samme opgave i filen og appen uden en fælles fortid. Detaljer, der kun står i filen, får
+        // lov at blive der.
         used.add(own.id);
         const have = fieldsOf(own);
-        const newest = mtime > (own.updatedAt || 0) ? t : have;
-        const want = { text: t.text, state: newest.state, details: !t.details ? have.details : !have.details ? t.details : newest.details };
-        update(own, want);
-        edit(i, want);
+        edit(i, { text: t.text, state: have.state, details: !base && !have.details ? t.details : have.details });
         ids.push(own.id);
         return;
       }
@@ -250,50 +236,27 @@
       const snap = base.tasks[pairs[i]];
       const own = byId.get(snap.id);
       used.add(snap.id);
-      const inFile = (k) => t[k] !== old[k];
       if (!inList(own)) {
-        // Væk fra listen i appen. Er teksten rettet i filen siden, bliver den til en ny opgave.
-        if ((inFile('text') || inFile('details')) && mtime > (own?.updatedAt || 0)) ids.push(create(t));
-        else edits.set(i, null);
+        edits.set(i, null); // væk fra listen i appen
         return;
       }
+      // Kun felter, der er ændret et af stederne, skrives. Ellers ville fx en ny tidszone skrive alle filer om.
       const have = fieldsOf(own);
       const touched = (own.updatedAt || 0) !== snap.u;
-      const inApp = (k) => touched && have[k] !== snap[k] && (k !== 'text' || have.text);
-      const toFile = { text: t.text, state: t.state, details: t.details };
-      const toApp = { ...have };
+      const want = { text: t.text, state: t.state, details: t.details };
       for (const k of ['text', 'state', 'details']) {
-        if (inFile(k) && (!inApp(k) || mtime > own.updatedAt)) toApp[k] = t[k];
-        else if (inApp(k)) toFile[k] = have[k];
+        if ((t[k] !== old[k] || (touched && have[k] !== snap[k])) && (k !== 'text' || have.text)) want[k] = have[k];
       }
-      update(own, toApp);
-      edit(i, toFile);
+      edit(i, want);
       ids.push(own.id);
     });
 
-    // Opgaver, der er fjernet fra filen. Er de rettet i appen siden, skrives de igen.
-    const append = [];
-    for (const snap of base ? base.tasks : []) {
-      const own = byId.get(snap.id);
-      if (used.has(snap.id) || !inList(own)) continue;
-      const have = fieldsOf(own);
-      const edited = (own.updatedAt || 0) !== snap.u && ['text', 'state', 'details'].some((k) => have[k] !== snap[k]);
-      if (edited) append.push(own);
-      else trash.push(own.id);
-    }
-    append.push(...unlinked.filter((t) => !used.has(t.id)));
-    append.sort(byAge);
+    // Opgaver, der mangler i filen, skrives igen.
+    const append = tasks.filter((t) => inList(t) && !used.has(t.id) && oneLine(t.text)).sort(byAge);
 
-    // Navnet: overskriften i filen eller listens navn i appen, det, der er ændret (senest).
-    let name = null;
-    let heading = file.heading;
-    if (file.heading !== null) {
-      const have = oneLine(list.name);
-      const fileNamed = base ? file.heading !== was.heading : false;
-      const appNamed = base ? have !== oneLine(base.name) : false;
-      if (fileNamed && (!appNamed || mtime > (list.updatedAt || 0))) name = file.heading === have ? null : file.heading;
-      else if (appNamed) heading = have;
-    }
+    // Overskriften følger listens navn i appen, når en af dem er ændret.
+    const name = oneLine(list.name);
+    const heading = base && file.heading !== null && (file.heading !== was.heading || name !== oneLine(base.name)) ? name : file.heading;
 
     // Kun de ændrede linjer skrives om.
     const { lines, eol } = file;
@@ -351,7 +314,7 @@
     if (rule(out[0]) && !rule(lines[0])) out.unshift(cr);
     const next = out.join('\n');
     if (parse(next).tasks.length !== ids.length) throw new Error('Opgavefilen kan ikke skrives uden at ændre betydning');
-    return { text: next, ids, creates, updates, trash, name };
+    return { text: next, ids, creates };
   }
 
   /* ---------- Planen for alle lister ----------
@@ -361,7 +324,6 @@
    * post huskes under nøglen TRASHED + id, så filens anden tekst kommer med, hvis den gendannes. */
   const TRASHED = '\u0000liste/';
   const MAX_SIZE = 400000;
-  const MAX_REMOVALS = 10;
   const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1);
   const isLive = (r) => !!r && !r.deleted && !r.trashedAt;
 
@@ -373,19 +335,18 @@
     return { notes, lists };
   }
 
-  /* plan({ lists, tasks, settings, index, files, dir, allowRemovals, now }) → { actions, pendingRemovals, skipped }.
+  /* plan({ lists, tasks, settings, index, files, dir, now }) → { actions, skipped }.
    * index: listernes poster. files: Map fra Mappe.scan med filerne direkte i opgavemappen. dir:
-   * mappens navn på disken eller null. Handlinger:
+   * mappens navn på disken eller null. Er en fil slettet eller omdøbt udefra, lægges den tilbage.
+   * Handlinger:
    * - merge { id (null: ny liste), name, from (filens sti nu eller null), to, oldText, result }
-   * - trash { id, path }: filen er væk, og listen skal i papirkurven
-   * - removeFile { id, path, entry }: listen er væk, og filen skal fjernes
+   * - removeFile { id, path, entry }: listen er væk i appen, og filen skal fjernes
    * - forget { path, entry }: både liste og fil er væk */
-  function plan({ lists, tasks, settings, index, files, dir, allowRemovals = [], now }) {
+  function plan({ lists, tasks, settings, index, files, dir, now }) {
     const folder = dir ?? settings.tasks;
     const byId = new Map(lists.map((l) => [l.id, l]));
     const entries = [...index].filter(([p]) => !p.startsWith(TRASHED)).sort(([a], [b]) => (a < b ? -1 : 1));
     const actions = [];
-    const pendingRemovals = [];
     const skipped = [...files].filter(([p, f]) => (f.size > MAX_SIZE || f.undecodable || f.unreadable) && f.hash !== index.get(p)?.hash).map(([p]) => p).sort();
     const untouchable = new Set(skipped);
     const newFiles = [...files.keys()].filter((p) => !index.has(p) && !untouchable.has(p)).sort();
@@ -416,35 +377,21 @@
     }
 
     const handled = new Set(); // lister, der har en handling eller venter
-    function mergeInto(list, { base, path, oldPath = null, text, mtime }) {
+    // Filen følger listens navn i appen. oldPath: der, den lå ved sidste afstemning.
+    function mergeInto(list, { base, path, oldPath = path, text }) {
       handled.add(list.id);
-      const result = merge({ list, tasks, base, text, mtime, now });
-      const name = result.name ?? list.name;
-      // Filen følger listens navn, når det er ændret i appen. Er den omdøbt udefra, beholder den sit navn.
-      const renamed = base && result.name === null && oneLine(list.name) !== oneLine(base.name);
-      let to = path;
-      if (!path) to = pathFor(name, oldPath);
-      else if (renamed && !Mappe.fits(nameOf(path).slice(0, -3), Mappe.safeName(oneLine(name), settings.listFallback || 'Ny liste'))) to = pathFor(name, null);
-      actions.push({ type: 'merge', id: list.id, name, from: path, to, oldText: path ? text : null, result });
+      const result = merge({ list, tasks, base, text, now });
+      const moved = path !== oldPath || (base && oneLine(list.name) !== oneLine(base.name));
+      const fits = path === oldPath && path && Mappe.fits(nameOf(path).slice(0, -3), Mappe.safeName(oneLine(list.name), settings.listFallback || 'Ny liste'));
+      const to = path && (!moved || fits) ? path : pathFor(list.name, oldPath);
+      actions.push({ type: 'merge', id: list.id, name: list.name, from: path, to, oldText: path ? text : null, result });
     }
     function createFrom(path) {
       const f = files.get(path);
       const name = parse(f.text).heading ?? nameOf(path).slice(0, -3);
-      const result = merge({ list: { id: null, name }, tasks: [], base: null, text: f.text, mtime: f.mtime, now });
+      const result = merge({ list: { id: null, name }, tasks: [], base: null, text: f.text, now });
       actions.push({ type: 'merge', id: null, name, from: path, to: path, oldText: f.text, result, createdAt: Math.min(f.mtime, now) });
     }
-    // Er listen eller en af dens opgaver rettet i appen siden sidste afstemning?
-    function edited(list, e) {
-      const known = new Map(e.tasks.map((s) => [s.id, s]));
-      return oneLine(list.name) !== oneLine(e.name) || tasks.some((t) => {
-        if (!isLive(t) || t.listId !== list.id) return false;
-        const s = known.get(t.id);
-        const have = snapshot(t);
-        return !s || (have.u !== s.u && ['text', 'state', 'details'].some((k) => have[k] !== s[k]));
-      });
-    }
-
-    const trashes = [];
     const fresh = [...free];
     for (const [path, e] of entries) {
       const list = byId.get(e.id);
@@ -460,23 +407,9 @@
           if (f.hash === e.hash) actions.push({ type: 'removeFile', id: e.id, path: cur, entryPath: path, entry: list && !list.deleted ? e : null });
           else if (text.trim()) fresh.push(cur); // filen er rettet siden: den bliver til en ny liste
         } else if (!text.trim()) handled.add(e.id); // tom, fx et øjeblik under en synkronisering
-        else mergeInto(list, { base: e, path: cur, text, mtime: f.mtime });
+        else mergeInto(list, { base: e, path: cur, oldPath: path, text });
       } else if (!isLive(list)) actions.push({ type: 'forget', path, entry: list && !list.deleted ? e : null });
-      else if (edited(list, e)) mergeInto(list, { base: e, path: null, oldPath: path, text: e.text, mtime: 0 });
-      else {
-        handled.add(e.id);
-        trashes.push({ type: 'trash', id: e.id, path });
-      }
-    }
-
-    // Som for noterne: mange forsvundne filer, eller en ny fil, der ikke kunne læses, giver et spørgsmål.
-    const approved = new Set(allowRemovals);
-    const asked = new Set(settings.pendingLists || []);
-    const unapproved = trashes.filter((t) => !approved.has(t.path)).length;
-    const wait = unapproved > MAX_REMOVALS || unapproved > entries.length / 4 || skipped.some((p) => !index.has(p));
-    for (const t of trashes) {
-      if (!approved.has(t.path) && (wait || asked.has(t.path))) pendingRemovals.push(t.path);
-      else actions.push(t);
+      else mergeInto(list, { base: e, path: null, oldPath: path, text: e.text });
     }
 
     // Nye filer: samme navn som en liste uden fil lægger dem sammen; ellers bliver de nye lister.
@@ -486,41 +419,35 @@
       if (!f.text?.trim()) continue;
       const name = parse(f.text).heading ?? nameOf(path).slice(0, -3);
       const list = waiting.find((l) => !handled.has(l.id) && nameKey(oneLine(l.name)) === nameKey(name));
-      if (list) mergeInto(list, { base: null, path, text: f.text, mtime: f.mtime });
+      if (list) mergeInto(list, { base: null, path, text: f.text });
       else createFrom(path);
     }
     for (const list of waiting) {
       if (handled.has(list.id)) continue;
       const old = index.get(TRASHED + list.id);
-      if (old) mergeInto(list, { base: old, path: null, text: old.text, mtime: 0 });
+      if (old) mergeInto(list, { base: old, path: null, text: old.text });
       else {
         const { text, ids } = render(list.name, tasks.filter((t) => isLive(t) && t.listId === list.id), now);
-        actions.push({ type: 'merge', id: list.id, name: list.name, from: null, to: pathFor(list.name, null), oldText: null, result: { text, ids, creates: [], updates: [], trash: [], name: null } });
+        actions.push({ type: 'merge', id: list.id, name: list.name, from: null, to: pathFor(list.name, null), oldText: null, result: { text, ids, creates: [] } });
       }
     }
     // En liste, der er slettet permanent, skal ikke huskes.
     for (const [key, e] of index) if (key.startsWith(TRASHED) && !(byId.get(e.id) && !byId.get(e.id).deleted)) actions.push({ type: 'forget', path: key, entry: null });
-    return { actions, pendingRemovals, skipped };
+    return { actions, skipped };
   }
 
-  /* sync({ folder, index, app, settings, allowRemovals, now, full })
-   *   → { pendingRemovals, skipped, skippedReasons, fileCount }
+  /* sync({ folder, index, app, settings, now, full }) → { skipped, skippedReasons, fileCount }
    * folder: grænsefladen i mappe.js plus listTasks(navn) → { dir, files }. index: { all, put, delete }.
-   * app: { lists(), tasks(), createList({ name, now }) → id, updateList(id, felter, { baseUpdatedAt, updatedAt }),
-   *        trashList(id, baseUpdatedAt), applyTasks(listId, { creates, updates, trash }) → nye id'er,
-   *        saveSettings(ændringer) }.
-   * baseUpdatedAt er postens updatedAt, som sync kender den. Er den en anden nu, kaster appen
-   * 'changed' og ændrer intet; applyTasks tjekker alle opgaverne, før den retter den første.
-   * Appen får filens ændringer, før filen skrives, og indekset opdateres til sidst. Stopper en
+   * app: { lists(), tasks(), createList({ name, now }) → id, createTasks(listId, opgaver) → nye id'er }.
+   * Appen får de nye opgaver, før filen skrives, og indekset opdateres til sidst. Stopper en
    * kørsel undervejs, finder næste kørsel opgaverne igen på teksten, så der ikke kommer dubletter. */
-  async function sync({ folder, index, app, settings, allowRemovals = [], now, full = false }) {
+  async function sync({ folder, index, app, settings, now, full = false }) {
     const map = splitIndex(await index.all()).lists;
     const listing = await folder.listTasks(settings.tasks);
     const { files } = await Mappe.scan({ list: async () => ({ files: listing.files, dirs: [] }), read: (p) => folder.read(p) }, map, { full });
     const lists = (await app.lists()).map((l) => ({ ...l }));
     const tasks = (await app.tasks()).map((t) => ({ ...t }));
-    const result = plan({ lists, tasks, settings, index: map, files, dir: listing.dir, allowRemovals, now });
-    const listById = new Map(lists.map((l) => [l.id, l]));
+    const result = plan({ lists, tasks, settings, index: map, files, dir: listing.dir, now });
     const taskById = new Map(tasks.map((t) => [t.id, t]));
 
     async function drop(key) {
@@ -546,29 +473,15 @@
       }
       return { mtime: f.mtime, size: f.size };
     }
-    const later = (t) => Math.max(now, (t.updatedAt || 0) + 1);
 
     async function runMerge(a) {
       const { result: r } = a;
-      let id = a.id;
-      if (id === null) id = await app.createList({ name: a.name, now });
-      else if (r.name !== null) {
-        const l = listById.get(id);
-        const updatedAt = later(l);
-        await app.updateList(id, { name: r.name }, { baseUpdatedAt: l.updatedAt, updatedAt });
-        Object.assign(l, { name: r.name, updatedAt });
-      }
+      const id = a.id ?? await app.createList({ name: a.name, now });
       let ids = r.ids;
-      if (r.creates.length || r.updates.length || r.trash.length) {
-        const stamp = (tid) => ({ id: tid, baseUpdatedAt: taskById.get(tid).updatedAt, updatedAt: later(taskById.get(tid)) });
-        const change = {
-          creates: r.creates.map((c, i) => ({ ...c, createdAt: (a.createdAt ?? now) + i, updatedAt: now })),
-          updates: r.updates.map((u) => ({ ...stamp(u.id), fields: u.fields })),
-          trash: r.trash.map(stamp),
-        };
-        const newIds = [...(await app.applyTasks(id, change))];
-        newIds.forEach((n, i) => taskById.set(n, { ...change.creates[i], id: n, listId: id }));
-        for (const u of change.updates) Object.assign(taskById.get(u.id), u.fields, { updatedAt: u.updatedAt });
+      if (r.creates.length) {
+        const added = r.creates.map((c, i) => ({ ...c, createdAt: (a.createdAt ?? now) + i, updatedAt: now }));
+        const newIds = [...(await app.createTasks(id, added))];
+        newIds.forEach((n, i) => taskById.set(n, { ...added[i], id: n, listId: id }));
         ids = ids.map((x) => x ?? newIds.shift());
       }
       const f = a.from ? files.get(a.from) : null;
@@ -583,25 +496,15 @@
     }
     const keep = (key, id, entry) => (entry ? put(TRASHED + id, entry) : drop(key));
 
-    let failure = null;
-    try {
-      for (const a of result.actions) {
-        if (a.type === 'merge') await runMerge(a);
-        else if (a.type === 'removeFile') {
-          await folder.remove(a.path, await expect(a.path));
-          await keep(a.entryPath, a.id, a.entry);
-        } else if (a.type === 'trash') {
-          await app.trashList(a.id, listById.get(a.id).updatedAt);
-          await keep(a.path, a.id, map.get(a.path));
-        } else await keep(a.path, a.entry?.id, a.entry);
-      }
-    } catch (err) {
-      failure = err;
+    for (const a of result.actions) {
+      if (a.type === 'merge') await runMerge(a);
+      else if (a.type === 'removeFile') {
+        await folder.remove(a.path, await expect(a.path));
+        await keep(a.entryPath, a.id, a.entry);
+      } else await keep(a.path, a.entry?.id, a.entry);
     }
-    if (JSON.stringify(result.pendingRemovals) !== JSON.stringify(settings.pendingLists || [])) await app.saveSettings({ pendingLists: result.pendingRemovals });
-    if (failure) throw failure;
     const skippedReasons = Object.fromEntries(result.skipped.map((p) => [p, files.get(p).unreadable ? 'unreadable' : files.get(p).undecodable ? 'encoding' : 'size']));
-    return { pendingRemovals: result.pendingRemovals, skipped: result.skipped, skippedReasons, fileCount: [...map.keys()].filter((k) => !k.startsWith(TRASHED)).length };
+    return { skipped: result.skipped, skippedReasons, fileCount: [...map.keys()].filter((k) => !k.startsWith(TRASHED)).length };
   }
 
   const Opgaver = { parse, render, merge, snapshot, remindMs, remindText, splitIndex, plan, sync };

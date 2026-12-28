@@ -80,10 +80,10 @@ function openWindow(shared, { ackDelay } = {}) {
       return new Promise((resolve) => { shared.waiting = () => { shared.locked = true; resolve(fn({})); }; });
     } } },
     nineApp: {
-      busyId: () => null,
+      busyId: () => null, aiChosen: () => false,
       folderDefaults: () => ({ archive: 'Arkiv', tasks: 'Opgaver', fallback: 'Ny note', sectionFallback: 'Sektion', conflict: 'konflikt' }),
       folderApp: { notes: async () => shared.notes, sections: async () => [], importNote: async () => 'ny', trashNote: async () => {} },
-      listApp: { lists: async () => shared.lists, tasks: async () => shared.tasks, createList: async ({ name }) => { shared.lists.push({ id: name, name, createdAt: 1, updatedAt: 1 }); return name; }, applyTasks: async (listId, { creates }) => creates.map((c, i) => { shared.tasks.push({ id: `${listId}${i}`, listId, ...c }); return `${listId}${i}`; }) },
+      listApp: { lists: async () => shared.lists, tasks: async () => shared.tasks, createList: async ({ name }) => { shared.lists.push({ id: name, name, createdAt: 1, updatedAt: 1 }); return name; }, createTasks: async (listId, creates) => creates.map((c, i) => { shared.tasks.push({ id: `${listId}${i}`, listId, ...c }); return `${listId}${i}`; }) },
       local: {
         get: async () => shared.settings,
         getAll: async () => [...shared.files.values()],
@@ -96,7 +96,7 @@ function openWindow(shared, { ackDelay } = {}) {
   };
   win.window = win.self = win;
   vm.createContext(win);
-  for (const f of ['md.js', 'net.js', 'vejledning.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), win);
+  for (const f of ['md.js', 'net.js', 'ai.js', 'vejledning.js', 'mappe.js', 'opgaver.js', 'mappe-browser.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), win);
   return win;
 }
 const makeShared = (extra) => ({ channels: [], locked: false, waiting: null, settings: undefined, files: new Map(), notes: [], lists: [], tasks: [], ...extra });

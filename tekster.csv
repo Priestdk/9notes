@@ -337,11 +337,8 @@ vejl_findes_spoerg;Spørgsmål, når en af filerne findes i forvejen. {filer} er
 vejl_tilfoej;Knap i vejl_findes_spoerg;Tilføj;Add
 vejl_rettet;I vinduet, når andre har rettet 9Notes' del af filen. {filer} er filnavnene;9Notes' del af {filer} er rettet uden for 9Notes og bliver ikke opdateret. Fjern fluebenet, og sæt det igen for at skrive den forfra.;9Notes' part of {filer} was changed outside 9Notes and is no longer updated. Untick the box and tick it again to write it anew.
 vejl_fejl;I vinduet, når filen ikke kan læses eller skrives. {filer} er filnavnene;{filer} kan ikke læses eller skrives lige nu. 9Notes prøver igen.;{filer} can't be read or written right now. 9Notes will try again.
-ai_ai;Mærke på noter, AI har oprettet, og fane over noterne;AI;AI
+ai_ai;Mærke på noter, AI har oprettet;AI;AI
 ai_maerke_tip;Mærket AI på listen (værktøjstip);Oprettet af AI;Created by AI
-ai_faner;Skærmlæsertekst på fanerne over noterne;Hvem har oprettet noterne?;Who created the notes?
-ai_fane_alle;Fane over noterne;Alle;All
-ai_fane_mine;Fane over noterne: dem, brugeren selv har oprettet;Mine;Mine
 ai_maa_rette;Skærmlæsertekst på AI-knappen i noten (til eller fra);AI må rette i noten;AI may edit the note
 ai_laast_tip;AI-knappen i noten, når den er låst (værktøjstip);Låst: AI må læse noten, men ikke rette i den. Tryk for at give lov;Locked: AI may read the note but not edit it. Press to allow it
 ai_aaben_tip;AI-knappen i noten, når AI må rette (værktøjstip);AI må rette i noten. Tryk for at låse den;AI may edit the note. Press to lock it

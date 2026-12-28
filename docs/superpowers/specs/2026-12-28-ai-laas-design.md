@@ -34,7 +34,8 @@ De ligger i posten og bliver låst med kontoens nøgle som resten. Firestore-reg
 ## I appen
 
 - Knappen "AI" ved siden af Arkivér. Med streg over: låst. Uden: åben. Ét tryk skifter.
-- Fanerne Alle, Mine og AI over noterne. AI er de noter, AI har oprettet. De har et lille "AI" på listen.
+- Noter, AI har oprettet, har et lille "AI" på listen. (Fanerne Alle, Mine og AI over noterne blev
+  fjernet igen 29.12.2026: sektionerne deler allerede noterne op.)
 - "Links fra AI" under teksten med et kryds ved hvert link. De tæller med i "Nævnt i" og i grafen.
 - Første gang: "Hvem må redigere dine noter?" med sektionerne. Noterne i de valgte sektioner bliver
   AI's og åbne. De andre røres ikke og er låste. Efter "Senere" spørges der igen ved næste start, og

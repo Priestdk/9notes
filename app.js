@@ -531,10 +531,7 @@ function renderNoteList() {
 
 function buildNoteList(list, compact) {
   list.innerHTML = '';
-  const all = liveNotes();
-  // Fanerne Alle, Mine og AI gælder kun notekolonnen, ikke sidepanelet.
-  if (!compact) updateNoteTabs(all);
-  const items = compact || !noteTab ? all : all.filter((n) => (n.by === 'ai') === (noteTab === 'ai'));
+  const items = liveNotes();
   const secs = liveSections();
   const secIds = new Set(secs.map((s) => s.id));
   const sectionOf = (n) => (secIds.has(n.sectionId) ? n.sectionId : '');
@@ -568,7 +565,7 @@ function buildNoteList(list, compact) {
     list.classList.remove('grouped');
     for (const n of [...pinnedIn(shown.key), ...shown.notes]) list.append(noteItem(n, group(n), false));
     if (!shown.notes.length && !pinnedIn(shown.key).length) list.insertAdjacentHTML('beforeend', `<li class="list-empty">${txt('ingen_noter_i_sektion')}</li>`);
-    $('noteCount').textContent = all.length || '';
+    $('noteCount').textContent = items.length || '';
     return;
   }
   const foldSet = compact ? collapsedSide : collapsed;
@@ -579,7 +576,6 @@ function buildNoteList(list, compact) {
   }
   for (const n of pinned) list.append(noteItem(n, 'pinned', compact));
   for (const g of groups) {
-    if (items.length < all.length && !g.notes.length) continue; // en fane viser kun sektioner med noter
     const folded = foldSet.has(g.key || 'none');
     const active = compact && view === 'notes' && !mobile.matches && sectionFilter === g.key;
     if (showHeaders) list.append(sectionHeader(g.key, g.name, g.notes.length, g.section, folded, active));
@@ -589,16 +585,8 @@ function buildNoteList(list, compact) {
   const add = document.createElement('li');
   add.className = 'add-section';
   add.innerHTML = `<button class="nav-add" data-act="new-section">${txt('ny_sektion_knap')}</button>`;
-  if (items.length === all.length) list.append(add);
-  $('noteCount').textContent = all.length || '';
-}
-
-let noteTab = ''; // '' (alle), 'user' eller 'ai'
-function updateNoteTabs(all) {
-  const some = all.some((n) => n.by === 'ai');
-  if (!some) noteTab = '';
-  $('noteTabs').hidden = !some;
-  for (const b of $('noteTabs').children) b.setAttribute('aria-pressed', String(b.dataset.by === noteTab));
+  list.append(add);
+  $('noteCount').textContent = items.length || '';
 }
 
 function openNote(id) {
@@ -623,7 +611,6 @@ function openNote(id) {
 
 async function createNote() {
   const note = newRecord({ html: '<h1><br></h1>', by: 'user', aiEdit: false }); // første linje er altid Overskrift 1
-  if (noteTab === 'ai') noteTab = '';
   // Vises en sektion i notekolonnen, havner den nye note i den.
   if (view === 'notes' && sections.some((s) => s.id === sectionFilter && isLive(s))) note.sectionId = sectionFilter;
   notes.push(note);
@@ -2921,10 +2908,6 @@ function wireEvents() {
   $('aiNote').addEventListener('click', toggleAi);
   $('aiLinksList').addEventListener('click', aiLinksClick);
   $('aiDialog').addEventListener('close', saveAiChoice);
-  $('noteTabs').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (b) { noteTab = b.dataset.by; renderNoteList(); }
-  });
   $('archiveNote').addEventListener('click', archiveNote);
   $('moreBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(); });
   $('syncStatus').addEventListener('click', closeMenu);

@@ -152,6 +152,7 @@ function setView(v) {
   $('tasksPane').hidden = v !== 'tasks';
   $('trashPane').hidden = v !== 'trash' && v !== 'archive';
   $('remindersPane').hidden = v !== 'reminders';
+  $('overviewPane').hidden = v !== 'overview';
   $('notesNav').classList.toggle('active', v === 'notes');
   closeMenu();
   renderLists();
@@ -198,7 +199,8 @@ window.addEventListener('popstate', (e) => {
   const step = trail[depth];
   trail.length = Math.min(trail.length, depth);
   if (screens[depth] !== 'detail') leaveNote();
-  if (step && notes.some((n) => n.id === step.id && inUse(n))) {
+  if (step?.view === 'overview') setView('overview');
+  else if (step && notes.some((n) => n.id === step.id && inUse(n))) {
     if (view !== step.view) setView(step.view);
     openNote(step.id);
   }
@@ -210,10 +212,10 @@ window.addEventListener('popstate', (e) => {
  * noten, man kom fra, og to den, linket førte til. */
 const trail = [];
 function visitNote(id) {
-  if (id === currentId) { $('noteScroll').scrollTop = 0; return; }
+  if (id === currentId && view !== 'overview') { $('noteScroll').scrollTop = 0; return; }
   const depth = screens.length - 1;
   trail.length = depth;
-  trail[depth] = { id: currentId, view: view === 'notes' ? 'notes' : 'note', to: id };
+  trail[depth] = { id: currentId, view: ['notes', 'overview'].includes(view) ? view : 'note', to: id };
   screens.push('detail');
   history.pushState({ depth: depth + 1 }, '');
   editor.blur(); // på mobil åbner tastaturet ikke, før man selv trykker i noten
@@ -527,6 +529,100 @@ function sectionHeader(key, name, count, section, folded, active) {
 function renderNoteList() {
   buildNoteList($('noteList'), false);
   buildNoteList($('sideNotes'), true);
+  updateOverview();
+}
+
+/* ---------- Overblik ----------
+ * Noten "Briefing" som kort (se overblik.js). Siden læser kun. Den åbner af sig selv én gang pr.
+ * briefing, når man kommer til appen, men aldrig, mens man er i gang. */
+const AWAY = 30 * 60000; // så længe skal man have været væk, før siden må åbne igen
+const ARRIVAL = 60000;   // så længe må en ny briefing være om at komme med synkroniseringen
+let overviewDrawn = '', awayAt = -Infinity, arrivedAt = -Infinity;
+const briefing = () => Overblik.find(notes, Md.title);
+const overviewSeen = (note) => localStorage.setItem('overblikSet', Overblik.mark(note.html));
+
+function updateOverview() {
+  const note = briefing();
+  $('overviewNav').hidden = !note;
+  $('overviewNav').classList.toggle('active', view === 'overview');
+  if (view === 'overview') {
+    if (note) renderOverview(note); else setView('note');
+  } else if (note && note.id === currentId && editorFocused()) overviewSeen(note); // brugeren retter selv i den
+  else if (note) openFreshOverview(note);
+}
+
+function openFreshOverview(note = briefing()) {
+  if (!note || view === 'overview' || Date.now() - arrivedAt > ARRIVAL || document.visibilityState !== 'visible') return;
+  if (localStorage.getItem('overblikSet') === Overblik.mark(note.html) || document.querySelector('dialog[open]')) return;
+  arrivedAt = -Infinity;
+  setView('overview');
+  go('detail');
+}
+
+// arrived: appen er åbnet som normalt, ikke ved et tryk på en påmindelse.
+function wireOverview(arrived) {
+  const leave = () => { if (awayAt === -Infinity) awayAt = Date.now(); };
+  const come = () => {
+    if (document.visibilityState !== 'visible') return;
+    const away = Date.now() - awayAt;
+    awayAt = -Infinity;
+    if (away !== Infinity && away >= AWAY) arrivedAt = Date.now();
+    updateOverview(); // også en ny dag
+  };
+  window.addEventListener('blur', leave);
+  window.addEventListener('focus', come);
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? leave() : come()));
+  // Rører man appen, er man i gang, og så åbner siden ikke af sig selv.
+  for (const t of ['pointerdown', 'keydown']) document.addEventListener(t, () => { arrivedAt = -Infinity; }, true);
+  if (!arrived) return;
+  arrivedAt = Date.now();
+  if (document.visibilityState !== 'visible') awayAt = 0; // åbnet i baggrunden: den tæller, når man ser den
+  openFreshOverview();
+}
+
+function renderOverview(note) {
+  const today = Overblik.isToday(Overblik.parse(note.html).date, note.updatedAt);
+  const drawn = `${today}${note.html}`;
+  overviewSeen(note);
+  if (drawn === overviewDrawn) return;
+  overviewDrawn = drawn;
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const { date, meta, cards } = Overblik.parse(note.html);
+  const top = el('div', 'overview-top');
+  const status = el('p', `overview-status${today ? '' : ' old'}`, [today ? '' : txt('overblik_gammel'), meta && meta[0].toUpperCase() + meta.slice(1)].filter(Boolean).join(' · '));
+  // Dagens dato skrives kort: "Mandag 4. maj". En ældre vises, som den står.
+  const day = today ? date.replace(/ d\. (?=\d)/, ' ').replace(/ \d{4}$/, '') : date;
+  top.append(el('h1', '', day || txt('overblik')), status);
+  const grid = el('div', 'overview-grid');
+  for (const c of cards) {
+    const card = el('section', ['overview-card', c.first && 'first', c.wide && 'wide', c.short && 'short', c.urgent && 'urgent'].filter(Boolean).join(' '));
+    if (c.title) {
+      const h = el('h2'), b = el('button', '', c.title);
+      b.type = 'button'; b.title = txt('overblik_aabn');
+      h.append(b); card.append(h);
+    }
+    for (const r of c.rows) {
+      const row = el('p', `overview-row ${r.kind}${r.when ? ' timed' : ''}`), body = el('span');
+      if (r.when) row.append(el('span', 'when', r.when), ' ');
+      for (const part of r.parts) {
+        if (!part.target) { body.append(part.text); continue; }
+        const b = el('button', 'overview-link', part.text);
+        b.type = 'button'; b.dataset.target = part.target;
+        body.append(b);
+      }
+      row.append(body); card.append(row);
+    }
+    grid.append(card);
+  }
+  $('overview').replaceChildren(top, grid);
+}
+
+// Et link åbner noten, resten af kortet åbner briefingen. Markerer man tekst, sker der ingenting.
+function overviewClick(e) {
+  const link = e.target.closest('.overview-link');
+  if (link) { followTarget(link.dataset.target, link); return; }
+  const note = e.target.closest('.overview-card') && getSelection().isCollapsed && briefing();
+  if (note) visitNote(note.id);
 }
 
 function buildNoteList(list, compact) {
@@ -2893,6 +2989,8 @@ function wireEvents() {
   $('trashNav').addEventListener('click', () => { setView('trash'); go('detail'); });
   $('archiveNav').addEventListener('click', () => { setView('archive'); go('detail'); });
   $('remindersNav').addEventListener('click', () => { setView('reminders'); go('detail'); });
+  $('overviewNav').addEventListener('click', () => { setView('overview'); go('detail'); });
+  $('overview').addEventListener('click', overviewClick);
   $('remindersList').addEventListener('click', (e) => {
     const b = e.target.closest('button'); const id = b?.closest('li')?.dataset.id;
     if (!id) return;
@@ -3879,7 +3977,7 @@ function restoreLastScreen() {
   history.replaceState({ depth: 0 }, '');
   setScreen('menu');
   if (last.view === 'tasks' && liveLists().some((l) => l.id === currentListId)) setView('tasks');
-  else if (['trash', 'archive', 'notes', 'reminders'].includes(last.view)) setView(last.view);
+  else if (['trash', 'archive', 'notes', 'reminders'].includes(last.view) || (last.view === 'overview' && briefing())) setView(last.view);
   else setView('note');
   if (view === 'notes' && (last.screen === 'list' || last.screen === 'detail')) go('list');
   if (last.screen === 'detail' && (note || (view !== 'notes' && view !== 'note'))) go('detail');
@@ -3894,9 +3992,10 @@ function openTaskList(listId) {
 
 function openListFromUrl() {
   const id = new URLSearchParams(location.search).get('list');
-  if (id === null) return;
+  if (id === null) return false;
   history.replaceState(history.state, '', './');
   openTaskList(id);
+  return true;
 }
 
 /* ---------- Start ---------- */
@@ -3910,7 +4009,7 @@ async function start() {
   wireEvents();
   renderTasks();
   restoreLastScreen();
-  openListFromUrl();
+  wireOverview(!openListFromUrl());
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js');
   }

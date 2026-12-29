@@ -352,3 +352,7 @@ ai_antal_1;Ved en sektion i vinduet;1 note;1 note
 ai_antal_n;Ved en sektion i vinduet;{n} noter;{n} notes
 ai_gem;Knap i vinduet;Gem;Save
 ai_senere;Knap i vinduet: spørg igen næste gang;Senere;Later
+overblik;Menuen og overskrift på siden med dagens briefing;Overblik;Overview
+overblik_tip;Overblik i menuen (værktøjstip);Vis dagens briefing;Show today's briefing
+overblik_aabn;Overskriften på et kort (værktøjstip);Åbn briefingen;Open the briefing
+overblik_gammel;Øverst på Overblik, når briefingen er fra en anden dag;Ikke fra i dag;Not from today

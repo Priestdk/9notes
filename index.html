@@ -41,6 +41,8 @@
       <button class="new-btn new-btn-light" id="newNote" data-t="ny_note_knap"></button>
     </div>
     <nav class="side-scroll">
+      <!-- Vises kun, når der er en note med titlen "Briefing" (overblik.js) -->
+      <button class="nav-heading nav-heading-btn" id="overviewNav" data-t="overblik" data-t-title="overblik_tip" hidden></button>
       <div class="nav-heading" data-t="opgavelister"></div>
       <div id="listNav"></div>
       <button class="nav-add" id="newList" data-t="ny_liste_knap"></button>
@@ -143,6 +145,15 @@
   </main>
 
   <!-- Påmindelser: opgaver, der venter på deres dato -->
+  <!-- Overblik: noten "Briefing" som kort -->
+  <main class="overview-pane" id="overviewPane" hidden>
+    <header class="pane-header list-header">
+      <button class="back-btn" data-back data-t-aria="tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="pane-title" data-t="overblik"></span>
+    </header>
+    <div class="overview" id="overview"></div>
+  </main>
+
   <main class="trash-pane" id="remindersPane" hidden>
     <header class="pane-header list-header">
       <button class="back-btn" data-back data-t-aria="tilbage"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -423,6 +434,7 @@
   <script src="net.js"></script>
   <script src="ai.js"></script>
   <script src="vejledning.js"></script>
+  <script src="overblik.js"></script>
   <script src="soeg.js"></script>
   <script src="graf.js"></script>
   <script src="mappe.js"></script>

@@ -5,9 +5,10 @@ import { readFileSync } from 'node:fs';
 import Krypto from '../src/krypto.cjs';
 import { FakeFirestore } from './fake-firestore.js';
 import { aabnLager, meldBroen, offentligNoegle, OpgaveFejl } from '../src/lager.js';
-import { opretOpgave, visOpgaver } from '../src/opgaver.js';
+import { opretOpgave, visOpgaver, sletOpgave } from '../src/opgaver.js';
 import { opretNote, visNoter, laesNote, tilfoejTilNote } from '../src/noter.js';
 import { retNote, flytNote } from '../src/noter.js';
+import { flytOpgave } from '../src/lister.js';
 import { sendDueReminders } from '../src/paamindelser.js';
 
 const UID = 'u1';
@@ -133,4 +134,26 @@ test('låst: rettelser, kopien og en ny opgaves påmindelse ligger låst', async
   assert.equal((await s.box.unlockReminder(o.id, s.db.read(P(`reminders/${o.id}`)))).text, 'Vand kaktus');
   const all = JSON.stringify([...s.db.store], (k, v) => (ArrayBuffer.isView(v) ? Buffer.from(v).toString('latin1') : v));
   assert.doesNotMatch(all, /Visum|kaktus|Rejse|Claudes/);
+});
+
+test('låst: en slettet opgave ligger låst i papirkurven, og dens påmindelse er væk', async () => {
+  const s = await setup();
+  assert.ok(s.db.read(P('reminders/t1')));
+  assert.equal((await sletOpgave(await s.open(), { id: 't1' })).tekst, 'Vand blomster');
+  const t = await s.read('tasks', 't1');
+  assert.ok(t.trashedAt && t.updatedAt > 1);
+  assert.deepEqual([t.text, t.listId, t.remindAt], ['Vand blomster', 'l1', FUTURE]);
+  assert.equal(s.db.read(P('reminders/t1')), undefined);
+  const all = JSON.stringify([...s.db.store], (k, v) => (ArrayBuffer.isView(v) ? Buffer.from(v).toString('latin1') : v));
+  assert.doesNotMatch(all, /Vand/);
+});
+
+test('låst: en flyttet opgave beholder sin påmindelse', async () => {
+  const s = await setup();
+  s.db.put(P('e_lists/l2'), await s.box.lockRecord('lists', { id: 'l2', name: 'Haven', createdAt: 2, updatedAt: 2, deleted: false }));
+  assert.equal((await flytOpgave(await s.open(), { id: 't1', liste: 'Haven' })).fra, 'Opgaver');
+  assert.deepEqual([(await s.read('tasks', 't1')).listId, (await s.read('tasks', 't1')).remindAt], ['l2', FUTURE]);
+  assert.deepEqual(await s.box.unlockReminder('t1', s.db.read(P('reminders/t1'))), { text: 'Vand blomster', listId: 'l2' });
+  const all = JSON.stringify([...s.db.store], (k, v) => (ArrayBuffer.isView(v) ? Buffer.from(v).toString('latin1') : v));
+  assert.doesNotMatch(all, /Vand|Haven/);
 });

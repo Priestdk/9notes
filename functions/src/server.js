@@ -6,9 +6,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { aabnLager, OpgaveFejl } from './lager.js';
-import { opretOpgave, visOpgaver } from './opgaver.js';
+import { opretOpgave, visOpgaver, sletOpgave } from './opgaver.js';
 import { opretNote, visNoter, laesNote, tilfoejTilNote, retNote, flytNote, soegNoter, visLinks, saetAiLinks } from './noter.js';
-import { opretListe, opretSektion, omdoebSektion, visSektioner } from './lister.js';
+import { opretListe, opretSektion, omdoebSektion, visSektioner, flytOpgave } from './lister.js';
 import { visVejledning } from './vejledning.js';
 import { laegIPapirkurv, gendan, visPapirkurv } from './papirkurv.js';
 
@@ -16,7 +16,8 @@ const INSTRUKTIONER = `9Notes er Dennis' egen app til noter og opgaver.
 Dennis har sine egne regler for, hvordan du bruger noterne. Kald vis_vejledning, før du opretter, retter, flytter eller sletter noter første gang i en samtale, og følg reglerne. De gælder arbejdet i 9Notes og intet andet. Ret kun i vejledningen, når Dennis selv har bedt om det.
 Opgaver er korte gøremål i opgavelister, som kan markeres som færdige. Angives ingen liste, havner en ny opgave i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 En opgave har en tekst, valgfri detaljer, en liste og eventuelt en påmindelse. Der er ingen frist, så skriv en frist ind i teksten. En påmindelse sættes med paamindelse, når opgaven oprettes, i dansk tid, og kun når Dennis har bedt om den.
-Du må oprette opgaver og lister, men aldrig rette, afslutte, flytte, omdøbe eller slette dem. Skal det ske, så sig til Dennis, hvad der skal ændres. Brug vis_opgaver for at se listernes navne, og hvilke opgaver der findes.
+Du må oprette opgaver og lister. Du må flytte en opgave til en anden liste med flyt_opgave, når Dennis beder om det. Du må slette en opgave med slet_opgave, men kun når Dennis selv i samtalen har bedt om at få netop den slettet. Find den med vis_opgaver. Passer flere opgaver, eller er du i tvivl, så spørg, hvilken det er. Fortæl bagefter, hvilken opgave du har slettet, og at den ligger i papirkurven i appen.
+Du må aldrig rette eller afslutte opgaver eller omdøbe eller slette lister. Skal det ske, så sig til Dennis, hvad der skal ændres. Slet ikke en opgave for at oprette den igen med en ny tekst, medmindre Dennis har sagt ja til det.
 Noter er længere tekster til at læse og skrive i, fx referater, idéer og opskrifter. De kan ikke markeres som færdige. Brug opret_note til noget, der skal gemmes og læses, og opret_opgave til noget, der skal gøres.
 En note har intet titelfelt: appen viser notens første linje som titel. Brug soeg_noter eller vis_noter for at se, hvilke noter der allerede findes, før du opretter en ny.
 En note er låst for AI, medmindre Dennis har åbnet den i appen. De noter, du selv opretter, er åbne for dig. En låst note har "laast_for_ai", når du læser den: du må læse den, men ikke rette, flytte, arkivere eller slette den. Prøv ikke at komme uden om låsen, fx ved at lave en rettet kopi. Bed i stedet Dennis om at åbne noten.
@@ -68,6 +69,25 @@ export function buildServer(aabn) {
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, kald(visOpgaver));
+
+  server.registerTool('flyt_opgave', {
+    title: 'Flyt opgave i 9Notes',
+    description: 'Flytter én opgave til en anden liste i 9Notes, når Dennis beder om det. Tekst, detaljer, afkrydsning og påmindelse følger med. '
+      + 'Find id\'et med vis_opgaver først, og spørg, hvis flere opgaver passer.',
+    inputSchema: {
+      id: z.string().max(128).describe('Opgavens id fra vis_opgaver.'),
+      liste: z.string().max(200).describe('Navnet på (eller id\'et for) den liste, opgaven skal flyttes til. Listen skal findes.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, kald(flytOpgave));
+
+  server.registerTool('slet_opgave', {
+    title: 'Slet opgave i 9Notes',
+    description: 'Sletter én opgave i 9Notes ved at lægge den i papirkurven, hvor Dennis kan gendanne den i appen. '
+      + 'Brug den kun, når Dennis selv i samtalen har bedt om at få netop den opgave slettet. Find id\'et med vis_opgaver først, og spørg, hvis flere opgaver passer.',
+    inputSchema: { id: z.string().max(128).describe('Opgavens id fra vis_opgaver.') },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, kald(sletOpgave));
 
   server.registerTool('opret_note', {
     title: 'Opret note i 9Notes',
@@ -225,7 +245,7 @@ export function buildServer(aabn) {
   };
   server.registerTool('laeg_i_papirkurv', {
     title: 'Læg note i papirkurven i 9Notes',
-    description: 'Lægger en note i papirkurven i 9Notes. Den kan hentes igen med gendan. Opgaver og lister kan kun Dennis selv slette.',
+    description: 'Lægger en note i papirkurven i 9Notes. Den kan hentes igen med gendan. Opgaver slettes med slet_opgave, og lister kan kun Dennis selv slette.',
     inputSchema: ting,
     annotations: { ...RET, idempotentHint: true },
   }, kald(laegIPapirkurv));

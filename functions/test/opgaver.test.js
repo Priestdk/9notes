@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { FakeFirestore } from './fake-firestore.js';
 import { laesbartLager } from '../src/lager.js';
-import { opretOpgave, visOpgaver, OpgaveFejl } from '../src/opgaver.js';
+import { opretOpgave, visOpgaver, sletOpgave, OpgaveFejl } from '../src/opgaver.js';
+import { visPapirkurv } from '../src/papirkurv.js';
+import { flytOpgave } from '../src/lister.js';
 
 const UID = 'u1';
 const L = (id) => `users/${UID}/lists/${id}`;
@@ -124,4 +126,67 @@ test('vis_opgaver viser kun åbne, levende opgaver i levende lister', async () =
   const en = await visOpgaver(laesbartLager(db, UID), { liste: 'indkøb' });
   assert.deepEqual(en.lister.map((l) => l.navn), ['Indkøb']);
   await assert.rejects(visOpgaver(laesbartLager(db, UID), { liste: 'Findes ikke' }), OpgaveFejl);
+});
+
+test('slet_opgave lægger kun den ene opgave i papirkurven, som appen gør', async () => {
+  const db = nyDb();
+  const lager = laesbartLager(db, UID);
+  const fremtid = Date.now() + 60_000; // en enhed, hvis ur er foran
+  db.put(T('t1'), { id: 't1', createdAt: 1, updatedAt: fremtid, deleted: false, done: false, listId: 'b', text: 'Køb mælk', details: 'sød' });
+  db.put(T('t2'), { id: 't2', createdAt: 2, updatedAt: 2, deleted: false, done: true, listId: 'b', text: 'Køb brød' });
+  const foer = db.read(T('t1'));
+
+  assert.deepEqual(await sletOpgave(lager, { id: 't1' }), { slettet: true, id: 't1', tekst: 'Køb mælk', i_papirkurv: true });
+  const { trashedAt, updatedAt, ...resten } = db.read(T('t1'));
+  const { updatedAt: _, ...restenFoer } = foer;
+  assert.ok(trashedAt > 0 && updatedAt > fremtid);
+  assert.deepEqual(resten, restenFoer); // intet andet er ændret, så den kan gendannes
+  assert.equal(db.read(T('t2')).trashedAt, undefined);
+  assert.deepEqual((await visPapirkurv(lager)).indhold.filter((x) => x.type === 'opgave').map((x) => x.id), ['t1']);
+  assert.deepEqual((await visOpgaver(lager, { liste: 'Opgaver' })).lister[0].opgaver, []);
+
+  await sletOpgave(lager, { id: 't2' }); // en færdig opgave kan også slettes
+  assert.ok(db.read(T('t2')).trashedAt);
+});
+
+test('slet_opgave: ukendt, slettet og ugyldigt id ændrer intet', async () => {
+  const db = nyDb();
+  const lager = laesbartLager(db, UID);
+  db.put(T('kurv'), { id: 'kurv', createdAt: 1, updatedAt: 1, deleted: false, trashedAt: 5, done: false, listId: 'b', text: 'x' });
+  db.put(T('vaek'), { id: 'vaek', createdAt: 1, updatedAt: 1, deleted: true, done: false, listId: 'b', text: '' });
+  assert.match((await sletOpgave(lager, { id: 'kurv' })).bemaerkning, /allerede/);
+  assert.equal(db.read(T('kurv')).trashedAt, 5);
+  for (const id of ['vaek', 'findes-ikke', 'a/b', '', undefined, 'b']) await assert.rejects(sletOpgave(lager, { id }), /findes ikke/);
+  assert.equal(db.read(L('b')).trashedAt, undefined); // en liste kan ikke rammes
+});
+
+test('flyt_opgave skifter kun liste, som appen gør', async () => {
+  const db = nyDb();
+  const lager = laesbartLager(db, UID);
+  const t1 = { id: 't1', createdAt: 1, updatedAt: 5, deleted: false, done: false, listId: 'b', text: 'Køb mælk', details: 'sød', remindAt: Date.now() + 1e6 };
+  db.put(T('t1'), t1);
+  assert.deepEqual(await flytOpgave(lager, { id: 't1', liste: ' indkøb ' }), { flyttet: true, id: 't1', tekst: 'Køb mælk', fra: 'Opgaver', til: 'Indkøb' });
+  const { updatedAt, ...efter } = db.read(T('t1'));
+  const { updatedAt: _, ...foer } = t1;
+  assert.ok(updatedAt > 5);
+  assert.deepEqual(efter, { ...foer, listId: 'a' });
+
+  // Samme liste igen: intet skrives.
+  const r = await flytOpgave(lager, { id: 't1', liste: 'a' });
+  assert.equal(r.flyttet, false);
+  assert.equal(db.read(T('t1')).updatedAt, updatedAt);
+});
+
+test('flyt_opgave: ukendt opgave eller liste ændrer intet', async () => {
+  const db = nyDb();
+  const lager = laesbartLager(db, UID);
+  const put = (id, f) => db.put(T(id), { id, createdAt: 1, updatedAt: 1, deleted: false, done: false, listId: 'b', text: id, ...f });
+  put('t1'); put('kurv', { trashedAt: 5 }); put('vaek', { deleted: true });
+  for (const id of ['kurv', 'vaek', 'findes-ikke', 'a/b', undefined]) await assert.rejects(flytOpgave(lager, { id, liste: 'Indkøb' }), /findes ikke/);
+  await assert.rejects(flytOpgave(lager, { id: 't1', liste: 'Gammel' }), /Listerne hedder: Opgaver, Indkøb/); // i papirkurven
+  await assert.rejects(flytOpgave(lager, { id: 't1' }), OpgaveFejl);
+  db.put(L('e'), { id: 'e', name: 'indkøb', createdAt: 9, updatedAt: 9, deleted: false });
+  await assert.rejects(flytOpgave(lager, { id: 't1', liste: 'Indkøb' }), /hedder det samme/);
+  assert.equal(db.read(T('t1')).listId, 'b');
+  assert.equal((await flytOpgave(lager, { id: 't1', liste: 'e' })).til, 'indkøb');
 });

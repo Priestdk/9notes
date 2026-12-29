@@ -9,7 +9,7 @@ function tjekId(id) {
   if (!GYLDIGT_ID.test(String(id ?? ''))) throw ikkeFundet();
 }
 
-// Kun noter: AI må oprette opgaver og lister, men aldrig slette eller gendanne dem.
+// Kun noter. En opgave slettes med sletOpgave i opgaver.js, og lister må AI ikke slette.
 export async function laegIPapirkurv(lager, { id, vejledning_aftalt } = {}) {
   tjekId(id);
   return lager.ret('notes', id, (note) => {

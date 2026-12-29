@@ -1,7 +1,7 @@
 /* Opgaver i 9Notes, læst og skrevet gennem lager.js (læsbart eller låst).
  * Posterne skal se ud præcis som dem, app.js selv laver (newRecord), så sync.js
  * på hver enhed henter dem og viser dem som alle andre opgaver.
- * AI må oprette opgaver, men aldrig rette dem, så her er intet, der ændrer en opgave.
+ * AI må oprette opgaver og flytte dem (flytOpgave i lister.js) og lægge dem i papirkurven, men aldrig rette eller afkrydse dem.
  * Enhver ændring af en note sætter updatedAt: Date.now(),
  * fordi enhederne kun henter poster med updatedAt nyere end sidst. */
 import { randomUUID } from 'node:crypto';
@@ -99,4 +99,21 @@ export async function visOpgaver(lager, { liste, faerdige = false } = {}) {
         })),
     })),
   };
+}
+
+export const opgaveIkkeFundet = () => new OpgaveFejl('Opgaven findes ikke i 9Notes, eller den ligger i papirkurven. Intet er ændret. Brug vis_opgaver for at finde det rigtige id.');
+export function tjekOpgaveId(id) {
+  if (!GYLDIGT_ID.test(String(id ?? ''))) throw opgaveIkkeFundet();
+}
+
+/* Lægger én opgave i papirkurven, som moveToTrash i app.js. Dennis kan gendanne den i appen.
+ * Teksten er med i svaret, så Claude kan fortælle, hvilken opgave det blev. */
+export async function sletOpgave(lager, { id } = {}) {
+  tjekOpgaveId(id);
+  return lager.ret('tasks', id, (task) => {
+    if (!task || task.deleted) throw opgaveIkkeFundet();
+    const svar = { slettet: true, id, tekst: task.text, i_papirkurv: true };
+    if (task.trashedAt) return { svar: { ...svar, bemaerkning: 'Den lå allerede i papirkurven.' } };
+    return { aendringer: { trashedAt: Date.now(), updatedAt: nyTid(task) }, svar };
+  });
 }

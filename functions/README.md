@@ -1,12 +1,13 @@
 # 9Notes-broen (MCP)
 
-Broen lader Claude læse, oprette og rette noter og opgaver i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. `sync.js` henter de nye opgaver og noter som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
+Broen lader Claude læse, oprette og rette noter og læse, oprette, flytte og slette opgaver i 9Notes. Den er en Cloud Function i Firebase-projektet `notes-e5d57` og skriver direkte i Firestore, samme sted som appen. `sync.js` henter de nye opgaver og noter som alle andre, så de dukker op på alle enheder inden for få sekunder, når appen er åben.
 
 ## Værktøjer
 
 - `opret_opgave(tekst, detaljer?, liste?)` opretter en opgave. Uden liste havner den i listen "Opgaver", hvis den findes, og ellers i den øverste liste i appen.
 - `vis_opgaver(liste?, faerdige?)` viser åbne opgaver med id, påmindelse og `aendret`, grupperet efter liste. `faerdige: true` viser de færdige i stedet.
-- `marker_faerdig(id)` markerer en opgave som færdig.
+- `flyt_opgave(id, liste)` flytter én opgave til en anden liste. Alt andet på opgaven er uændret.
+- `slet_opgave(id)` lægger én opgave i papirkurven. Den gendannes i appen. Broen kan ikke rette eller afkrydse opgaver.
 - `opret_note(indhold, titel?, sektion?)` opretter en note, eventuelt i en sektion. Titlen bliver første linje som Overskrift 1; uden titel er første linje titlen. Hver linje bliver et afsnit, og linjer, der starter med "- ", bliver punkter.
 - `vis_noter(antal?)` viser de senest ændrede noter (standard 10) med id, titel og et kort uddrag. Arkiverede noter og noter i papirkurven vises ikke.
 - `laes_note(id, format?)` viser id, titel og hele notens tekst. Hver linje er et afsnit, og punkter starter med "- ". Med `format: "md"` vises noten som den md-tekst, `ret_note` arbejder på. Arkiverede noter kan også læses.
@@ -17,9 +18,8 @@ Broen lader Claude læse, oprette og rette noter og opgaver i 9Notes. Den er en 
 - `vis_links(id)` viser, hvilke noter en note linker til med `[[Titel]]`, og hvilke der linker til den. Får en note ny titel med `ret_note`, fortæller svaret, hvor mange noter der stadig linker til den gamle.
 - `vis_vejledning()` viser brugerens egne regler fra noten "Vejledning til AI" (`vejledning.js` finder den på titlen). Alt, der ændrer den note eller giver en anden note dens titel, afvises uden `vejledning_aftalt: true`.
 - `flyt_note(id, sektion?, arkiveret?)` skifter sektion, arkiverer eller henter tilbage.
-- `ret_opgave(id, aendret, tekst?, detaljer?, paamindelse?, liste?, fjern_kryds?)` retter kun de felter, der er med. Påmindelsen skrives i dansk tid.
-- `vis_sektioner()`, `opret_liste(navn)`, `opret_sektion(navn)` og `omdoeb(type, navn, nyt_navn)`.
-- `laeg_i_papirkurv(type, id)`, `gendan(type, id)` og `vis_papirkurv(antal?)` for noter, opgaver og lister.
+- `vis_sektioner()`, `opret_liste(navn)`, `opret_sektion(navn)` og `omdoeb_sektion(navn, nyt_navn)`.
+- `laeg_i_papirkurv(id)` og `gendan(id)` for noter, og `vis_papirkurv(antal?)` for noter, opgaver og lister.
 
 Broen kan ikke slette noget permanent, tømme papirkurven eller ændre nøgler og adgang.
 

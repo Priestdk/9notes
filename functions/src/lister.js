@@ -1,7 +1,7 @@
-/* Opgavelister og notesektioner i 9Notes: vis og opret, og omdøb sektioner. */
+/* Opgavelister og notesektioner i 9Notes: vis og opret, omdøb sektioner, og flyt en opgave til en anden liste. */
 import { randomUUID } from 'node:crypto';
 import Ai from './ai.cjs';
-import { isLive, sammeNavn, listOrder, nyTid, OpgaveFejl } from './opgaver.js';
+import { isLive, sammeNavn, listOrder, nyTid, tjekOpgaveId, opgaveIkkeFundet, OpgaveFejl } from './opgaver.js';
 
 const sectionOrder = (s) => s.order ?? s.createdAt;
 const TYPER = {
@@ -67,6 +67,26 @@ export async function omdoebSektion(lager, { navn, nyt_navn } = {}) {
     return {
       ...(rec.name !== name && { aendringer: { name, updatedAt: nyTid(rec) } }),
       svar: { omdoebt: true, id: rec.id, fra: rec.name, til: name },
+    };
+  });
+}
+
+/* Kun listId ændres, som moveTask i app.js: tekst, detaljer, afkrydsning og påmindelse følger med. */
+export async function flytOpgave(lager, { id, liste } = {}) {
+  tjekOpgaveId(id);
+  const alle = await hentAlle(lager, 'liste');
+  const valgt = find(alle, 'liste', liste);
+  return lager.ret('tasks', id, async (task, hent) => {
+    if (!task || !isLive(task)) throw opgaveIkkeFundet();
+    const l = await hent('lists', valgt.id);
+    if (!l || !isLive(l)) throw new OpgaveFejl('Listen er lige blevet slettet. Intet er ændret.');
+    const flyttes = task.listId !== valgt.id;
+    return {
+      ...(flyttes && { aendringer: { listId: valgt.id, updatedAt: nyTid(task) } }),
+      svar: {
+        flyttet: flyttes, id, tekst: task.text, fra: alle.find((x) => x.id === task.listId)?.name ?? 'Slettet liste', til: valgt.name,
+        ...(!flyttes && { bemaerkning: 'Den lå allerede i den liste.' }),
+      },
     };
   });
 }

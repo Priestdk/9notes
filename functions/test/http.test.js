@@ -43,7 +43,7 @@ const initialize = (path, headers = {}) => fetch(base + path, {
 test('nøgle i adressen: opret, og vis', async () => {
   const client = await connect(`/${KEY}/mcp`);
   const tools = (await client.listTools()).tools;
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['flyt_note', 'gendan', 'laeg_i_papirkurv', 'laes_note', 'omdoeb_sektion', 'opret_liste', 'opret_note', 'opret_opgave', 'opret_sektion', 'ret_note', 'saet_ai_links', 'soeg_noter', 'tilfoej_til_note', 'vis_links', 'vis_noter', 'vis_opgaver', 'vis_papirkurv', 'vis_sektioner', 'vis_vejledning']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['flyt_note', 'flyt_opgave', 'gendan', 'laeg_i_papirkurv', 'laes_note', 'omdoeb_sektion', 'opret_liste', 'opret_note', 'opret_opgave', 'opret_sektion', 'ret_note', 'saet_ai_links', 'slet_opgave', 'soeg_noter', 'tilfoej_til_note', 'vis_links', 'vis_noter', 'vis_opgaver', 'vis_papirkurv', 'vis_sektioner', 'vis_vejledning']);
   assert.deepEqual(tools.find((t) => t.name === 'opret_opgave').inputSchema.required, ['tekst']);
   assert.match(client.getInstructions(), /9Notes/);
 
@@ -57,7 +57,7 @@ test('nøgle i adressen: opret, og vis', async () => {
   const vist = json(await client.callTool({ name: 'vis_opgaver', arguments: {} }));
   assert.deepEqual(vist.lister[0].opgaver.map((o) => [o.id, o.tekst]), [[id, 'Ring til revisoren fredag']]);
 
-  // AI må oprette opgaver, men aldrig rette dem: de gamle værktøjer findes ikke.
+  // AI må oprette, flytte og slette opgaver, men aldrig rette dem: de gamle værktøjer findes ikke.
   for (const name of ['marker_faerdig', 'ret_opgave', 'omdoeb']) {
     const r = await client.callTool({ name, arguments: { id } }).catch(() => ({ isError: true }));
     assert.equal(r.isError, true, name);
@@ -122,7 +122,7 @@ test('ret, flyt, omdøb, papirkurv og gendan gennem MCP', async () => {
   const { tools } = await client.listTools();
   for (const t of tools) {
     assert.equal(t.annotations.readOnlyHint, /^(vis|laes|soeg)_/.test(t.name), t.name);
-    assert.equal(!!t.annotations.destructiveHint, ['ret_note', 'laeg_i_papirkurv'].includes(t.name), t.name);
+    assert.equal(!!t.annotations.destructiveHint, ['ret_note', 'laeg_i_papirkurv', 'slet_opgave'].includes(t.name), t.name);
   }
   assert.deepEqual(tools.find((t) => t.name === 'ret_note').inputSchema.required.sort(), ['aendret', 'gammel', 'id', 'ny']);
 
@@ -151,6 +151,12 @@ test('ret, flyt, omdøb, papirkurv og gendan gennem MCP', async () => {
   assert.equal(vaek.isError, true);
   assert.equal(db.read(`users/${UID}/tasks/${o.id}`).trashedAt, undefined);
 
+  assert.equal((await kald('flyt_opgave', { id: o.id, liste: 'Opgaver' })).til, 'Opgaver');
+  assert.equal(db.read(`users/${UID}/tasks/${o.id}`).listId, 'b');
+  assert.equal((await kald('slet_opgave', { id: o.id })).tekst, 'Slå græs');
+  assert.ok(db.read(`users/${UID}/tasks/${o.id}`).trashedAt);
+  assert.ok((await kald('vis_papirkurv')).indhold.some((x) => x.type === 'opgave' && x.id === o.id));
+
   const { aendret } = await kald('laes_note', { id });
   assert.deepEqual((await kald('saet_ai_links', { id, aendret, links: [{ titel: 'Plan', forklaring: 'samme emne' }] })).ai_links, ['[[Plan]]: samme emne']);
   await client.close();
@@ -159,7 +165,7 @@ test('ret, flyt, omdøb, papirkurv og gendan gennem MCP', async () => {
 test('nøgle i headeren og adressen med /ninemcp/ foran virker også', async () => {
   for (const [path, headers] of [['/mcp', { authorization: `Bearer ${KEY}` }], [`/ninemcp/${KEY}/mcp`, {}], [`/${KEY}`, {}]]) {
     const client = await connect(path, headers);
-    assert.equal((await client.listTools()).tools.length, 19);
+    assert.equal((await client.listTools()).tools.length, 21);
     await client.close();
   }
 });

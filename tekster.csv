@@ -356,6 +356,15 @@ overblik;Menuen og overskrift på siden med dagens briefing;Overblik;Overview
 overblik_tip;Overblik i menuen (værktøjstip);Vis dagens briefing;Show today's briefing
 overblik_aabn;Overskriften på et kort (værktøjstip);Åbn briefingen;Open the briefing
 overblik_gammel;Øverst på Overblik, når briefingen er fra en anden dag;Ikke fra i dag;Not from today
+second_brain;Overskrift på Overblik, under briefingen;Din second brain;Your second brain
+aktivitet;Kort på Overblik med det nyeste fra Ændringslog;Aktivitet;Activity
+aktivitet_tid;Tidspunktet for en linje under Aktivitet. {dag} er fx I dag;{dag} kl. {tid};{dag} at {tid}
+log_aabn;Overskriften på kortene Aktivitet og Scannet i alt (værktøjstip);Åbn ændringsloggen;Open the change log
+scannet;Kort på Overblik: hvor meget den daglige kørsel har læst;Scannet i alt;Scanned in total
+scannet_siden;Under tallet på kortet Scannet i alt;Talt siden {dato};Counted since {dato}
+forbindelser;Kort på Overblik med de kilder, den daglige kørsel bruger;Forbindelser;Connections
+virker;Status ud for en forbindelse på Overblik;Virker;Working
+virker_ikke;Status ud for en forbindelse på Overblik;Virker ikke;Not working
 kryds_af;Feltet ud for en linje på Overblik (skærmlæser). {tekst} er linjen;Markér som færdig: {tekst};Mark as done: {tekst}
 opgave_faerdig;Besked, når en opgave krydses af på Overblik;Opgaven er færdig;Task completed
 husk_fjernet;Besked, når et punkt under Husk krydses af på Overblik;Fjernet fra briefingen;Removed from the briefing

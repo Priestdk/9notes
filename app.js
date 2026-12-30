@@ -606,13 +606,14 @@ function taskGone(id, written) {
 function renderOverview(note) {
   const head = Overblik.parse(note.html), today = Overblik.isToday(head.date, note.updatedAt);
   const written = Overblik.writtenAt(head.date, head.meta, note.updatedAt);
-  const { date, meta, cards } = Overblik.parse(note.html, (id) => taskGone(id, written));
+  const { date, meta, cards, sources } = Overblik.parse(note.html, (id) => taskGone(id, written));
   for (const row of cards.flatMap((c) => c.rows)) if (row.task && !usableTask(row.task)) delete row.task;
-  const shown = note.html, drawn = JSON.stringify([today, shown, cards]);
+  const log = Overblik.find(notes, Md.title, Overblik.LOG);
+  const shown = note.html, drawn = JSON.stringify([new Date().toDateString(), today, shown, cards, log?.id, log?.html]);
   overviewSeen(note);
   if (drawn === overviewDrawn) return;
   overviewDrawn = drawn;
-  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const el = overviewEl;
   const top = el('div', 'overview-top');
   const status = el('p', `overview-status${today ? '' : ' old'}`, [today ? '' : txt('overblik_gammel'), meta && meta[0].toUpperCase() + meta.slice(1)].filter(Boolean).join(' · '));
   // Dagens dato skrives kort: "Mandag 4. maj". En ældre vises, som den står.
@@ -629,12 +630,7 @@ function renderOverview(note) {
     for (const r of c.rows) {
       const row = el('p', `overview-row ${r.kind}${r.when ? ' timed' : ''}`), body = el('span');
       if (r.when) row.append(el('span', 'when', r.when), ' ');
-      for (const part of r.parts) {
-        if (!part.target) { body.append(part.text); continue; }
-        const b = el('button', 'overview-link', part.text);
-        b.type = 'button'; b.dataset.target = part.target;
-        body.append(b);
-      }
+      overviewParts(body, r.parts);
       row.append(body); card.append(row);
       if (!r.task && !r.cut) continue;
       const box = el('input'), field = el('label', 'overview-check');
@@ -648,7 +644,73 @@ function renderOverview(note) {
     }
     grid.append(card);
   }
-  $('overview').replaceChildren(top, grid);
+  $('overview').replaceChildren(top, grid, ...brainCards(log, sources));
+}
+
+function overviewEl(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function overviewParts(body, parts) {
+  for (const part of parts) {
+    if (!part.target) { body.append(part.text); continue; }
+    const b = overviewEl('button', 'overview-link', part.text);
+    b.type = 'button'; b.dataset.target = part.target;
+    body.append(b);
+  }
+}
+
+const firstUpper = (s) => s[0].toUpperCase() + s.slice(1);
+// "I dag", "I går" og ellers "Man. 28. dec."
+function dayName(day) {
+  const days = Math.round((day - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return firstUpper(days === 0 || days === -1 ? new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' }).format(days, 'day') : reminderDate(day.getTime()));
+}
+
+/* "Din second brain" under briefingen: Aktivitet og Scannet i alt fra noten Ændringslog og Forbindelser fra
+ * briefingen. Kun visning. Et kort uden indhold er væk, og uden kort er overskriften det også. */
+const ACTIVITY_ROWS = 5;
+function brainCards(log, sources) {
+  const el = overviewEl;
+  const grid = el('div', 'overview-brain');
+  const add = (cls, title, note) => {
+    const card = el('section', `overview-card ${cls}`), h = el('h3'), b = el('button', '', title);
+    b.type = 'button'; b.title = txt(note ? 'log_aabn' : 'overblik_aabn');
+    if (note) card.dataset.note = note.id;
+    h.append(b); card.append(h); grid.append(card);
+    return card;
+  };
+  const list = log ? Overblik.activity(log.html) : [], scanned = Overblik.scanned(list);
+  if (list.length) {
+    const ol = el('ol');
+    for (const a of list.slice(0, ACTIVITY_ROWS)) {
+      const li = el('li'), body = el('p');
+      li.append(el('span', 'when', a.at ? txt('aktivitet_tid', { dag: dayName(a.day), tid: reminderTime(a.at.getTime()) }) : dayName(a.day)), body);
+      overviewParts(body, a.parts);
+      ol.append(li);
+    }
+    add('activity', txt('aktivitet'), log).append(ol);
+  }
+  if (scanned) {
+    const card = add('scanned', txt('scannet'), log);
+    card.append(el('p', 'number', scanned.total.toLocaleString(LOCALE)));
+    if (scanned.items.length) card.append(el('p', 'note', `${dayName(scanned.day)}: ${scanned.items.map(([n, what]) => `${n.toLocaleString(LOCALE)} ${what}`).join(', ')}`));
+    const dato = scanned.since.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
+    card.append(el('p', 'note', txt('scannet_siden', { dato })));
+  }
+  if (sources.length) {
+    const ul = el('ul');
+    for (const s of sources) {
+      const li = el('li', s.ok ? '' : 'bad');
+      li.append(el('span', '', s.name), el('span', 'state', txt(s.ok ? 'virker' : 'virker_ikke')));
+      ul.append(li);
+    }
+    add('sources', txt('forbindelser')).append(ul);
+  }
+  return grid.childElementCount ? [el('h2', 'overview-title', txt('second_brain')), grid] : [];
 }
 
 async function finishTask(id) {
@@ -677,12 +739,13 @@ async function dropLine(note, drawn, cut) {
   if (await write(drawn, after)) showInfo(txt('husk_fjernet'), () => write(after, drawn));
 }
 
-// Et link åbner noten eller opgaven, resten af kortet åbner briefingen. Markerer man tekst, sker der ingenting.
+// Et link åbner noten eller opgaven, resten af kortet åbner briefingen eller loggen. Markerer man tekst, sker der ingenting.
 function overviewClick(e) {
   if (e.target.closest('.overview-check')) return;
   const link = e.target.closest('.overview-link');
   if (link) { followTarget(link.dataset.target, link); return; }
-  const note = e.target.closest('.overview-card') && getSelection().isCollapsed && briefing();
+  const card = e.target.closest('.overview-card');
+  const note = card && getSelection().isCollapsed && (notes.find((n) => n.id === card.dataset.note) || briefing());
   if (note) visitNote(note.id);
 }
 

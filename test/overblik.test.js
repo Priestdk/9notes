@@ -46,7 +46,7 @@ test('tid og links findes i linjerne', () => {
 });
 
 test('en note uden dato, overskrifter eller indhold giver ingen fejl', () => {
-  assert.deepEqual(O.parse(''), { date: '', meta: '', cards: [] });
+  assert.deepEqual(O.parse(''), { date: '', meta: '', cards: [], sources: [] });
   assert.deepEqual(O.parse('<h1>Briefing</h1>').cards, []);
   const o = O.parse('<h1>Briefing</h1><p>Hej</p><ul><li><p>En</p><ul><li>To</li></ul></li></ul>');
   assert.equal(o.date, 'Hej');
@@ -131,4 +131,50 @@ test('briefingens tidspunkt læses i teksten', () => {
   assert.equal(at('Mandag d. 4. maj 2026', 'opdateret kl. 7:05'), new Date(2026, 4, 4, 7, 5).getTime());
   assert.equal(at('Mandag d. 4. maj 2026', ''), 7);
   assert.equal(at('', 'opdateret kl. 07.15'), 7);
+});
+
+const LOG = html(`# Ændringslog
+
+Hvad der er rettet i 2026.
+
+## Maj 2026
+
+- 4. maj 2026 kl. 07.15: Daglig kørsel. Rettede [[Have]] og [[Briefing]]. Læste: 22 mails, 5 aftaler, 1 fil.
+- 4. maj 2026: Lagde 12 links: alle i feltet for sig.
+- Uden dato
+- 3. maj 2026 kl. 07.15: Daglig kørsel. Intet nyt. Indtalinger ikke læst. Læste: 1.200 mails, 0 filer.
+
+## April 2026
+
+- 30. april 2026: Læste: bogen helt.
+`);
+
+test('loggens linjer får dag, tid og links, og tallene står for sig', () => {
+  const list = O.activity(LOG);
+  assert.deepEqual(list.map((a) => [a.day.toDateString(), a.at && [a.at.getHours(), a.at.getMinutes()], a.parts.map((p) => p.text).join('')]), [
+    [new Date(2026, 4, 4).toDateString(), [7, 15], 'Daglig kørsel. Rettede Have og Briefing.'],
+    [new Date(2026, 4, 4).toDateString(), null, 'Lagde 12 links: alle i feltet for sig.'],
+    [new Date(2026, 4, 3).toDateString(), [7, 15], 'Daglig kørsel. Intet nyt. Indtalinger ikke læst.'],
+    [new Date(2026, 3, 30).toDateString(), null, 'Læste: bogen helt.']]);
+  assert.equal(list[0].parts[1].target, 'Have');
+  assert.deepEqual(O.activity(''), []);
+});
+
+test('det scannede lægges sammen, og den seneste dag står for sig', () => {
+  const s = O.scanned(O.activity(LOG));
+  assert.equal(s.total, 1228);
+  assert.equal(s.day.toDateString(), new Date(2026, 4, 4).toDateString());
+  assert.equal(s.since.toDateString(), new Date(2026, 4, 3).toDateString());
+  assert.deepEqual(s.items, [[22, 'mails'], [5, 'aftaler'], [1, 'fil']]);
+  const two = O.scanned(O.activity(html('- 4. maj 2026 kl. 9.00: A. Læste: 2 mails, 0 filer.\n- 4. maj 2026 kl. 7.15: B. Læste: 3 mails, 1 møde.\n')));
+  assert.deepEqual([two.total, two.items], [6, [[5, 'mails'], [1, 'møde']]]);
+  assert.equal(O.scanned(O.activity(html('- 4. maj 2026: Rettede [[Have]].'))), null);
+});
+
+test('forbindelserne er ikke et almindeligt kort', () => {
+  const o = O.parse(DAY + html('## Forbindelser\n\n- 9Notes: virker\n- Wispr Flow: Virker ikke\n- Mail: virker ikke i dag\n- noget andet\n'));
+  assert.deepEqual(o.sources, [{ name: '9Notes', ok: true }, { name: 'Wispr Flow', ok: false }, { name: 'Mail', ok: false }]);
+  assert.equal(o.cards.some((c) => c.title === 'Forbindelser'), false);
+  assert.equal(o.cards.length, 4);
+  assert.equal(O.find([{ id: 'l', html: LOG, updatedAt: 1 }], Md.title, O.LOG).id, 'l');
 });

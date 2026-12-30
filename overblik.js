@@ -3,7 +3,9 @@
 (function (root) {
   const Net = typeof module !== 'undefined' && module.exports ? require('./net.js') : root.Net;
   const TITLE = 'Briefing';
+  const LOG = 'Ændringslog'; // her står, hvad der er oprettet og rettet, og hvor meget der er læst
   const URGENT = ['virker ikke', 'not working'];
+  const SOURCES = ['forbindelser', 'connections']; // bliver til kortet med kilderne, se parse
   const KEEP = ['husk', 'remember']; // her kan linjer uden en opgave også krydses af
   const TAG_RE = /<(\/?)([a-zA-Z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/g;
 
@@ -11,8 +13,8 @@
   const taskId = (target) => /^\s*opgave:\s*([\w-]+)\s*$/i.exec(target || '')?.[1] ?? null;
 
   // Er der flere med titlen, gælder den nyeste.
-  const find = (notes, titleOf) => notes
-    .filter((n) => !n.deleted && !n.trashedAt && !n.archivedAt && Net.key(titleOf(n.html)) === Net.key(TITLE))
+  const find = (notes, titleOf, title = TITLE) => notes
+    .filter((n) => !n.deleted && !n.trashedAt && !n.archivedAt && Net.key(titleOf(n.html)) === Net.key(title))
     .sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
 
   // Notens linjer: { tag: 'h1' … 'h6' | 'li' | 'p', text, strong }, hvor strong er det fremhævede i starten.
@@ -75,7 +77,7 @@
     return { kind: /^h/.test(l.tag) ? 'head' : l.tag, when: m ? m[1].trim() : '', parts: list, ...(task && { task }) };
   }
 
-  /* { date, meta, cards: [{ title, urgent, first, wide, short, rows }] }. hidden(id): om linjen med den
+  /* { date, meta, cards: [{ title, urgent, first, wide, short, rows }], sources: [{ name, ok }] }. hidden(id): om linjen med den
    * opgave skal udelades. En række har task (opgavens id) eller cut (kan fjernes, se remove), når den
    * kan krydses af. */
   function parse(html, hidden = () => false) {
@@ -88,7 +90,15 @@
       meta = strong ? text.slice(strong.length).replace(/^[\s,.:;–-]+/, '') : '';
     }
     let cards = [];
+    const sources = [];
+    let inSources = false;
     for (const l of all) {
+      if (l.tag === 'h1' || l.tag === 'h2') inSources = SOURCES.includes(Net.key(l.text));
+      if (inSources) {
+        const m = /^([^:]+): *(\S.*)$/.exec(l.text); // "Google Kalender: virker"
+        if (m) sources.push({ name: m[1].trim(), ok: !URGENT.some((u) => Net.key(m[2]).startsWith(u)) });
+        continue;
+      }
       if (l.tag === 'h1' || l.tag === 'h2') { cards.push({ title: l.text, rows: [], size: 0 }); continue; }
       if (!cards.length) cards.push({ title: '', rows: [], size: 0 });
       const c = cards.at(-1);
@@ -105,7 +115,7 @@
     cards.sort((a, b) => b.urgent - a.urgent);
     const first = cards.find((c) => !c.urgent);
     if (first) Object.assign(first, { first: true, wide: true });
-    return { date, meta, cards };
+    return { date, meta, cards, sources };
   }
 
   // Er briefingen fra i dag? Datoen i teksten gælder. Uden en dato gælder, hvornår noten er ændret.
@@ -121,6 +131,36 @@
   function writtenAt(date, meta, updatedAt) {
     const day = dayOf(date), m = /\bkl\. ?(\d{1,2})[.:](\d{2})/.exec(meta);
     return day && m ? day.setHours(Number(m[1]), Number(m[2])) : updatedAt;
+  }
+
+  /* Loggens linjer i notens rækkefølge: { day, at, parts, read }. at er null uden et klokkeslæt. read er det, der
+   * står efter "Læste:" til sidst i linjen: [[22, 'mails'], …]. Punkter uden en dato springes over. */
+  const STAMP_RE = /^(\d{1,2}\. ?\p{L}+ \d{4})(?: kl\. ?(\d{1,2})[.:](\d{2}))?: +(?=\S)/u;
+  const READ_RE = /(?:^|\s)Læste: ?(\d[\d.]* \p{L}+(?:(?:, | og )\d[\d.]* \p{L}+)*)\.?$/u;
+  function activity(html) {
+    const out = [];
+    for (const l of lines(html)) {
+      const m = l.tag === 'li' && STAMP_RE.exec(l.text), day = m && dayOf(m[1]);
+      if (!day) continue;
+      const text = l.text.slice(m[0].length), r = READ_RE.exec(text);
+      const read = r ? [...r[1].matchAll(/(\d[\d.]*) (\p{L}+)/gu)].map((x) => [Number(x[1].replace(/\./g, '')), x[2]]) : [];
+      const at = m[2] ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(m[2]), Number(m[3])) : null;
+      out.push({ day, at, parts: parts(r ? text.slice(0, r.index).trim() : text), read });
+    }
+    return out;
+  }
+
+  // Alt det læste lagt sammen, og den seneste dag for sig. null, hvis der ikke er talt endnu.
+  function scanned(list) {
+    const counted = list.filter((a) => a.read.length);
+    if (!counted.length) return null;
+    const days = counted.map((a) => a.day.getTime()), last = Math.max(...days);
+    const items = new Map();
+    for (const a of counted) if (a.day.getTime() === last) for (const [n, what] of a.read) items.set(what, (items.get(what) || 0) + n);
+    return {
+      total: counted.flatMap((a) => a.read).reduce((sum, [n]) => sum + n, 0),
+      since: new Date(Math.min(...days)), day: new Date(last), items: [...items].filter(([, n]) => n).map(([what, n]) => [n, what]),
+    };
   }
 
   // Noten uden det punkt. Var det listens eneste, går listen med.
@@ -140,7 +180,7 @@
     return `${html.length}-${h.toString(36)}`;
   }
 
-  const Overblik = { find, parse, taskId, isToday, writtenAt, remove, mark };
+  const Overblik = { LOG, find, parse, taskId, isToday, writtenAt, activity, scanned, remove, mark };
   if (typeof module !== 'undefined' && module.exports) module.exports = Overblik;
   else root.Overblik = Overblik;
 })(typeof self !== 'undefined' ? self : globalThis);

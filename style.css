@@ -854,8 +854,8 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .overview-card.wide { grid-column: span 2; }
 .overview-card.urgent { grid-column: 1 / -1; border-color: var(--danger); }
 .overview-card.first { background: var(--secondary-brown-light); border-color: transparent; }
-.overview-card h2 { margin: 0 0 var(--space-2); font-size: 13px; line-height: 18px; }
-.overview-card h2 button { padding: 0; border: 0; background: none; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; color: var(--ink-muted); }
+.overview-card :is(h2, h3) { margin: 0 0 var(--space-2); font-size: 13px; line-height: 18px; }
+.overview-card :is(h2, h3) button { padding: 0; border: 0; background: none; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; color: var(--ink-muted); }
 .overview-card.first h2 button { color: var(--secondary-brown-dark); }
 .overview-card.urgent h2 button { color: var(--danger); }
 .overview-row { margin: 0; font-size: 15px; line-height: 22px; }
@@ -871,14 +871,41 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .overview-check input { width: 17px; height: 17px; margin: 0; accent-color: var(--secondary-brown); cursor: pointer; }
 .overview-link { display: inline; padding: 0; border: 0; background: none; color: var(--secondary-brown-dark); text-align: left; }
 @media (hover: hover) { .overview-card:hover { border-color: var(--secondary-brown); } .overview-link:hover { text-decoration: underline; text-underline-offset: 2px; } }
+/* Din second brain: tidslinjen til venstre, tallet og forbindelserne til højre. */
+.overview > .overview-title { margin-top: 32px; margin-bottom: 12px; font-size: 20px; line-height: 28px; font-weight: 300; }
+.overview-brain { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto 1fr; gap: 12px; }
+.overview-brain .activity { grid-column: 1 / span 2; grid-row: 1 / span 2; }
+.overview-brain .activity:only-child { grid-column: 1 / -1; }
+.overview-brain :is(.scanned, .sources) { align-self: start; }
+.overview-brain :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
+.overview-brain p { margin: 0; }
+.activity li { position: relative; padding: 0 0 14px 20px; font-size: 15px; line-height: 22px; }
+.activity li:last-child { padding-bottom: 0; }
+.activity li::before { content: ""; position: absolute; left: 0; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--secondary-brown); }
+.activity li:not(:last-child)::after { content: ""; position: absolute; left: 3.5px; top: 17px; bottom: -1px; width: 1px; background: var(--line); }
+.activity .when, .overview-brain .note { display: block; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.activity li p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.scanned .number { font-size: 34px; line-height: 40px; font-weight: 300; }
+.scanned .note { margin-top: 4px; }
+.sources li { display: flex; align-items: baseline; gap: var(--space-2); padding: 5px 0; font-size: 15px; line-height: 22px; }
+.sources li + li { border-top: 1px solid var(--line); }
+.sources li::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--secondary-brown); }
+.sources .state { margin-left: auto; font-size: 13px; line-height: 18px; color: var(--ink-muted); white-space: nowrap; }
+.sources .bad::before { background: var(--danger); }
+.sources .bad .state { color: var(--danger); }
 /* Bredden på selve siden afgør antallet af kolonner, ikke skærmens. */
-@container (max-width: 680px) { .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 680px) {
+  .overview-grid, .overview-brain { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-brain .activity { grid-row: auto; }
+}
 @media (max-width: 700px) {
   .overview { padding: var(--space-6) var(--space-4) 40px; }
   .overview-top h1 { font-size: 28px; line-height: 34px; }
   #overviewNav { min-height: 40px; align-items: center; margin-top: 0; margin-bottom: -8px; }
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
   .overview-card.wide { grid-column: auto; }
+  .overview-brain { display: flex; flex-direction: column; }
+  .overview-brain :is(.scanned, .sources) { align-self: stretch; }
   .overview-row.timed { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .overview-row .when { font-size: 13px; line-height: 18px; }
   .overview-link { padding: 9px 0; margin: -9px 0; }

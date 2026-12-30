@@ -15,7 +15,9 @@
       const targets = new Set(net.links(n.id).flatMap((t) => {
         const found = net.ids(t);
         if (found.length || !missing) return found.map((id) => at.get(id));
-        const { key, title } = missing(t);
+        const gap = missing(t);
+        if (!gap) return [];
+        const { key, title } = gap;
         if (!key) return [];
         if (!gone.has(key)) gone.set(key, nodes.push({ id: `?${key}`, title, sectionId: '', mentions: 0, missing: true }) - 1);
         return [gone.get(key)];

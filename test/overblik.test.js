@@ -72,3 +72,63 @@ test('mærket skifter med indholdet', () => {
   assert.equal(O.mark(DAY), O.mark(DAY));
   assert.notEqual(O.mark(DAY), O.mark(DAY.replace('7.17', '7.18')));
 });
+
+const TODO = html(`# Briefing
+
+**Mandag d. 4. maj 2026**, opdateret kl. 07.15
+
+## Vigtigst i dag
+
+- [[opgave:a1|Vand planterne]] i drivhuset
+- Ring til Bo
+
+## På vej
+
+- Tor 7/5 kl. 8: [[opgave:b2|Bestil brænde]]
+
+## Husk
+
+- Løb en tur & stræk ud
+- [[opgave:c3|Køb frø]]
+- Se [[Pakkeliste]]
+`);
+const texts = (o) => o.cards.map((c) => [c.title, ...c.rows.map((r) => r.parts.map((p) => p.text).join(''))]);
+
+test('en linje med et link til en opgave får opgavens id', () => {
+  const [now, soon, keep] = O.parse(TODO).cards;
+  assert.deepEqual(now.rows.map((r) => r.task), ['a1', undefined]);
+  assert.deepEqual(soon.rows, [{ kind: 'li', when: 'Tor 7/5 kl. 8', parts: [{ text: 'Bestil brænde', target: 'opgave:b2' }], task: 'b2' }]);
+  assert.deepEqual(keep.rows.map((r) => [r.task, !!r.cut]), [[undefined, true], ['c3', false], [undefined, true]]);
+  assert.equal(O.taskId('Opgave: a1 '), 'a1');
+  assert.equal(O.taskId('Opgaver'), null);
+});
+
+test('skjulte opgaver er væk, og et tomt kort udelades', () => {
+  assert.deepEqual(texts(O.parse(TODO, (id) => id !== 'c3')),
+    [['Vigtigst i dag', 'Ring til Bo'], ['Husk', 'Løb en tur & stræk ud', 'Køb frø', 'Se Pakkeliste']]);
+  assert.equal(O.parse(TODO, (id) => id === 'a1').cards[0].wide, true);
+});
+
+test('en linje under Husk kan fjernes, og resten af noten er tegn for tegn den samme', () => {
+  const row = O.parse(TODO).cards[2].rows[0];
+  const after = O.remove(TODO, row.cut);
+  assert.equal(after, TODO.replace('<li>Løb en tur &amp; stræk ud</li>', ''));
+  assert.equal(O.mark(after), O.mark(TODO), 'er ikke en ny briefing');
+  const one = '<h1>Briefing</h1><h2>Husk</h2><ul><li><p>En</p></li></ul><h2>Mail</h2><p>Tom</p>';
+  const gone = O.remove(one, O.parse(one).cards[0].rows[0].cut);
+  assert.equal(gone, '<h1>Briefing</h1><h2>Husk</h2><h2>Mail</h2><p>Tom</p>');
+  assert.equal(O.mark(gone), O.mark(one));
+});
+
+test('et punkt med underpunkter kan ikke fjernes, men det kan underpunkterne', () => {
+  const o = O.parse('<h1>Briefing</h1><h2>Husk</h2><ul><li>En<ul><li>To</li></ul></li></ul><p>Tre</p>');
+  assert.deepEqual(o.cards[0].rows.map((r) => !!r.cut), [false, true, false]);
+});
+
+test('briefingens tidspunkt læses i teksten', () => {
+  const at = (date, meta) => O.writtenAt(date, meta, 7);
+  assert.equal(at('Mandag d. 4. maj 2026', 'opdateret kl. 07.15'), new Date(2026, 4, 4, 7, 15).getTime());
+  assert.equal(at('Mandag d. 4. maj 2026', 'opdateret kl. 7:05'), new Date(2026, 4, 4, 7, 5).getTime());
+  assert.equal(at('Mandag d. 4. maj 2026', ''), 7);
+  assert.equal(at('', 'opdateret kl. 07.15'), 7);
+});

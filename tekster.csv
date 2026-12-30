@@ -356,3 +356,9 @@ overblik;Menuen og overskrift på siden med dagens briefing;Overblik;Overview
 overblik_tip;Overblik i menuen (værktøjstip);Vis dagens briefing;Show today's briefing
 overblik_aabn;Overskriften på et kort (værktøjstip);Åbn briefingen;Open the briefing
 overblik_gammel;Øverst på Overblik, når briefingen er fra en anden dag;Ikke fra i dag;Not from today
+kryds_af;Feltet ud for en linje på Overblik (skærmlæser). {tekst} er linjen;Markér som færdig: {tekst};Mark as done: {tekst}
+opgave_faerdig;Besked, når en opgave krydses af på Overblik;Opgaven er færdig;Task completed
+husk_fjernet;Besked, når et punkt under Husk krydses af på Overblik;Fjernet fra briefingen;Removed from the briefing
+fortryd;Knap i en besked;Fortryd;Undo
+aabn_opgave_tip;Et link til en opgave (værktøjstip);Åbn opgaven;Open the task
+opgave_mangler;Et link til en opgave, der er slettet;Opgaven findes ikke længere;The task no longer exists

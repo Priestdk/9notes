@@ -738,6 +738,9 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .move-menu .move-title { padding: 6px var(--space-2) 2px; font-size: 13px; line-height: 18px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
 .move-menu .nav-item { width: 100%; }
 #infoToast { z-index: 25; }
+#infoToast:has(.toast-undo) { width: max-content; }
+.toast-undo { pointer-events: auto; margin: -6px -14px -6px 2px; padding: 6px 14px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+@media (max-width: 700px) { .toast-undo { margin: -12px -14px -12px 2px; padding: 12px 14px; } }
 
 /* Fastgjorte noter: øverst under "Noter", ude på sektionernes niveau, med udfyldt hjerte */
 .side-notes li.pinned-note { align-items: center; gap: var(--space-2); }
@@ -862,6 +865,10 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .overview-row.timed + .timed { border-top: 1px solid var(--line); padding-top: 6px; }
 .overview-row .when { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .overview-card.first .overview-row, .overview-card.short .overview-row { font-size: 20px; line-height: 28px; font-weight: 300; }
+/* Feltet til at krydse af er større end det, man ser. */
+.overview-row.checkable > :last-child { display: flex; align-items: flex-start; gap: 10px; }
+.overview-check { flex: none; display: inline-flex; align-items: center; height: 1lh; margin: 0 -10px 0 -12px; padding: 0 10px 0 12px; cursor: pointer; }
+.overview-check input { width: 17px; height: 17px; margin: 0; accent-color: var(--secondary-brown); cursor: pointer; }
 .overview-link { display: inline; padding: 0; border: 0; background: none; color: var(--secondary-brown-dark); text-align: left; }
 @media (hover: hover) { .overview-card:hover { border-color: var(--secondary-brown); } .overview-link:hover { text-decoration: underline; text-underline-offset: 2px; } }
 /* Bredden på selve siden afgør antallet af kolonner, ikke skærmens. */
@@ -875,4 +882,5 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
   .overview-row.timed { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .overview-row .when { font-size: 13px; line-height: 18px; }
   .overview-link { padding: 9px 0; margin: -9px 0; }
+  .overview-check { height: calc(1lh + 14px); margin-top: -7px; margin-bottom: -7px; }
 }

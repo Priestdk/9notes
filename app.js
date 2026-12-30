@@ -211,16 +211,29 @@ window.addEventListener('popstate', (e) => {
 /* Et link til en anden note er også et skridt i historikken, på computer og mobil: trail[dybde] er
  * noten, man kom fra, og to den, linket førte til. */
 const trail = [];
-function visitNote(id) {
-  if (id === currentId && view !== 'overview') { $('noteScroll').scrollTop = 0; return; }
+function stepTo(id) {
   const depth = screens.length - 1;
   trail.length = depth;
   trail[depth] = { id: currentId, view: ['notes', 'overview'].includes(view) ? view : 'note', to: id };
   screens.push('detail');
   history.pushState({ depth: depth + 1 }, '');
+}
+function visitNote(id) {
+  if (id === currentId && view !== 'overview') { $('noteScroll').scrollTop = 0; return; }
+  stepTo(id);
   editor.blur(); // på mobil åbner tastaturet ikke, før man selv trykker i noten
   if (view !== 'notes' && view !== 'note') setView('note');
   openNote(id);
+  setScreen('detail');
+}
+
+// Et link til en opgave åbner den i sin liste, og tilbage fører til siden, man kom fra.
+function visitTask(id) {
+  const t = usableTask(id);
+  if (!t) { showInfo(txt('opgave_mangler')); return; }
+  stepTo(id);
+  editor.blur();
+  showTask(t);
   setScreen('detail');
 }
 
@@ -250,6 +263,7 @@ function togglePeek(id) {
 }
 
 function renderLists() {
+  if (view === 'overview') updateOverview(); // en opgave kan være færdig eller udsat
   const nav = $('listNav');
   nav.innerHTML = '';
   for (const l of liveLists()) {
@@ -533,7 +547,7 @@ function renderNoteList() {
 }
 
 /* ---------- Overblik ----------
- * Noten "Briefing" som kort (se overblik.js). Siden læser kun. Den åbner af sig selv én gang pr.
+ * Noten "Briefing" som kort (se overblik.js). Opgaver og punkter under Husk kan krydses af. Den åbner af sig selv én gang pr.
  * briefing, når man kommer til appen, men aldrig, mens man er i gang. */
 const AWAY = 30 * 60000; // så længe skal man have været væk, før siden må åbne igen
 const ARRIVAL = 60000;   // så længe må en ny briefing være om at komme med synkroniseringen
@@ -580,14 +594,25 @@ function wireOverview(arrived) {
   openFreshOverview();
 }
 
+/* Skal linjen med opgaven være væk? Ja, når den er færdig, slettet eller udsat, efter at briefingen blev
+ * skrevet. En opgave, enheden ikke kender (endnu), vises uden et felt. */
+const undone = new Map(); // id → påmindelsen, den fik tilbage ved Fortryd: den er ikke udsat
+function taskGone(id, written) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return false;
+  return t.done || !usableTask(id) || (isWaiting(t) && t.updatedAt > written && undone.get(id) !== t.remindAt);
+}
+
 function renderOverview(note) {
-  const today = Overblik.isToday(Overblik.parse(note.html).date, note.updatedAt);
-  const drawn = `${today}${note.html}`;
+  const head = Overblik.parse(note.html), today = Overblik.isToday(head.date, note.updatedAt);
+  const written = Overblik.writtenAt(head.date, head.meta, note.updatedAt);
+  const { date, meta, cards } = Overblik.parse(note.html, (id) => taskGone(id, written));
+  for (const row of cards.flatMap((c) => c.rows)) if (row.task && !usableTask(row.task)) delete row.task;
+  const shown = note.html, drawn = JSON.stringify([today, shown, cards]);
   overviewSeen(note);
   if (drawn === overviewDrawn) return;
   overviewDrawn = drawn;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-  const { date, meta, cards } = Overblik.parse(note.html);
   const top = el('div', 'overview-top');
   const status = el('p', `overview-status${today ? '' : ' old'}`, [today ? '' : txt('overblik_gammel'), meta && meta[0].toUpperCase() + meta.slice(1)].filter(Boolean).join(' · '));
   // Dagens dato skrives kort: "Mandag 4. maj". En ældre vises, som den står.
@@ -611,14 +636,50 @@ function renderOverview(note) {
         body.append(b);
       }
       row.append(body); card.append(row);
+      if (!r.task && !r.cut) continue;
+      const box = el('input'), field = el('label', 'overview-check');
+      box.type = 'checkbox';
+      box.setAttribute('aria-label', txt('kryds_af', { tekst: r.parts.map((p) => p.text).join('') }));
+      box.addEventListener('change', () => (r.task ? finishTask(r.task) : dropLine(note, shown, r.cut)));
+      field.append(box);
+      row.classList.add('checkable');
+      const text = el('span'); text.append(...body.childNodes);
+      body.append(field, text);
     }
     grid.append(card);
   }
   $('overview').replaceChildren(top, grid);
 }
 
-// Et link åbner noten, resten af kortet åbner briefingen. Markerer man tekst, sker der ingenting.
+async function finishTask(id) {
+  const t = usableTask(id);
+  if (!t) { updateOverview(); return; }
+  const remindAt = reminderOf(t);
+  await updateTask(id, { done: true });
+  showInfo(txt('opgave_faerdig'), () => {
+    if (!usableTask(id)) return;
+    undone.set(id, remindAt);
+    updateTask(id, { done: false, remindAt });
+  });
+}
+
+// Fjerner et punkt under Husk fra briefingen. drawn: noten, som den så ud, da punktet blev vist.
+async function dropLine(note, drawn, cut) {
+  const write = async (from, to) => {
+    if (note.html !== from || !inUse(note)) { overviewDrawn = ''; updateOverview(); return false; } // rettet imens
+    Object.assign(note, { html: to, order: noteOrder(note), updatedAt: Math.max(Date.now(), note.updatedAt + 1) });
+    await save('notes', note);
+    if (note.id === currentId) refreshOpenNote(true);
+    renderNoteList();
+    return true;
+  };
+  const after = Overblik.remove(drawn, cut);
+  if (await write(drawn, after)) showInfo(txt('husk_fjernet'), () => write(after, drawn));
+}
+
+// Et link åbner noten eller opgaven, resten af kortet åbner briefingen. Markerer man tekst, sker der ingenting.
 function overviewClick(e) {
+  if (e.target.closest('.overview-check')) return;
   const link = e.target.closest('.overview-link');
   if (link) { followTarget(link.dataset.target, link); return; }
   const note = e.target.closest('.overview-card') && getSelection().isCollapsed && briefing();
@@ -813,6 +874,13 @@ function makeLink(text, l, net) {
 }
 
 function markMissing(a, l, net) {
+  const task = Overblik.taskId(l.target);
+  if (task) {
+    const found = !!usableTask(task);
+    a.classList.toggle('missing', !found);
+    a.title = txt(found ? 'aabn_opgave_tip' : 'opgave_mangler');
+    return;
+  }
   const missing = !net.ids(l.target).length;
   a.classList.toggle('missing', missing);
   a.title = txt(missing ? 'note_mangler_tip' : 'aabn_note_tip', { titel: l.target });
@@ -932,6 +1000,8 @@ async function followLink(a) {
   if (target) await followTarget(target, a);
 }
 async function followTarget(target, from) {
+  const task = Overblik.taskId(target);
+  if (task) { visitTask(task); return; }
   const ids = network().ids(target);
   if (ids.length > 1) { openLinkMenu({ mode: 'follow', ids, rect: from.getBoundingClientRect() }); return; }
   if (ids.length) { visitNote(ids[0]); return; }
@@ -2081,9 +2151,16 @@ function openHit(row) {
     showHits(words);
     return;
   }
-  const waiting = isWaiting(rec);
-  if (waiting) setView('reminders'); else openList(rec.listId);
+  showTask(rec);
   go('detail');
+}
+
+// En opgave, der kan åbnes: den og dens liste er ikke slettet.
+const usableTask = (id) => tasks.find((t) => t.id === id && isLive(t) && liveLists().some((l) => l.id === t.listId));
+
+function showTask(rec) {
+  const { id } = rec, waiting = isWaiting(rec);
+  if (waiting) setView('reminders'); else openList(rec.listId);
   if (rec.done) $('doneSection').open = true;
   const li = $(waiting ? 'remindersList' : rec.done ? 'doneTasks' : 'openTasks').querySelector(`li[data-id="${CSS.escape(id)}"]`);
   if (!li) return;
@@ -2168,7 +2245,7 @@ function loadGraph() {
   const live = new Set(liveSections().map((s) => s.id));
   for (const id of graphOff) if (id && !live.has(id)) graphOff.delete(id);
   graphWhole = Graf.graph(notes.filter(inUse).map((n) => ({ ...n, sectionId: live.has(n.sectionId) ? n.sectionId : '' })), network(), {
-    missing: graphShow.missing ? (t) => { const title = Net.lastPart(t).trim(); return { key: Net.key(title), title }; } : null,
+    missing: graphShow.missing ? (t) => { if (Overblik.taskId(t)) return null; const title = Net.lastPart(t).trim(); return { key: Net.key(title), title }; } : null,
   });
 }
 
@@ -2590,13 +2667,19 @@ async function moveTask(id, listId) {
   showInfo(txt('flyttet_til', { navn: list.name }));
 }
 
-// Kort besked, der forsvinder af sig selv og ikke tager imod klik.
+// Kort besked, der forsvinder af sig selv. Den tager kun imod klik på Fortryd, når undo er givet.
 let infoTimer = null;
-function showInfo(text) {
+function showInfo(text, undo = null) {
   const el = $('infoToast');
   el.textContent = text; el.hidden = false;
+  if (undo) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-undo'; b.textContent = txt('fortryd');
+    b.addEventListener('click', () => { el.hidden = true; undo(); }, { once: true });
+    el.append(b);
+  }
   clearTimeout(infoTimer);
-  infoTimer = setTimeout(() => { el.hidden = true; }, 3000);
+  infoTimer = setTimeout(() => { el.hidden = true; }, undo ? 7000 : 3000);
 }
 
 const isWaiting = (t, now = Date.now()) => isLive(t) && !t.done && t.remindAt > now;

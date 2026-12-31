@@ -865,6 +865,7 @@ body.can-return .toolbar .back-btn { display: inline-flex; box-shadow: none; }
 .overview-row.timed + .timed { border-top: 1px solid var(--line); padding-top: 6px; }
 .overview-row .when { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .overview-card.first .overview-row, .overview-card.short .overview-row { font-size: 20px; line-height: 28px; font-weight: 300; }
+.overview-card.first .when { display: block; font-size: 13px; line-height: 18px; font-weight: 400; }
 /* Feltet til at krydse af er større end det, man ser. */
 .overview-row.checkable > :last-child { display: flex; align-items: flex-start; gap: 10px; }
 .overview-check { flex: none; display: inline-flex; align-items: center; height: 1lh; margin: 0 -10px 0 -12px; padding: 0 10px 0 12px; cursor: pointer; }

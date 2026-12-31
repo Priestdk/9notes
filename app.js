@@ -628,9 +628,11 @@ function renderOverview(note) {
       h.append(b); card.append(h);
     }
     for (const r of c.rows) {
-      const row = el('p', `overview-row ${r.kind}${r.when ? ' timed' : ''}`), body = el('span');
-      if (r.when) row.append(el('span', 'when', r.when), ' ');
+      const row = el('p', `overview-row ${r.kind}${r.when && !c.first ? ' timed' : ''}`), body = el('span');
+      const when = r.when && el('span', 'when', r.when);
+      if (when && !c.first) row.append(when, ' ');
       overviewParts(body, r.parts);
+      if (when && c.first) body.append(' ', when); // under teksten, så linjerne flugter
       row.append(body); card.append(row);
       if (!r.task && !r.cut) continue;
       const box = el('input'), field = el('label', 'overview-check');
